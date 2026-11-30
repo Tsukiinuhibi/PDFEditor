@@ -3,7 +3,7 @@
 // a page number in a chosen place and format, header and footer texts with {頁碼} {總頁數} {日期} {檔名}, a watermark
 // (size, colour, opacity, angle, over or under the page), on all pages, a range, odd or even pages, the first left out.
 import { launchPath, TMP } from './_env.mjs';
-import { PDFDocument, StandardFonts, degrees } from 'pdf-lib';
+import { PDFDocument, StandardFonts, degrees, PDFName, PDFDict, PDFArray, decodePDFRawStream } from 'pdf-lib';
 import fs from 'fs';
 import path from 'path';
 
@@ -14,6 +14,15 @@ const doc = await PDFDocument.create(), helv = await doc.embedFont(StandardFonts
 for (let k = 0; k < 4; k++) { const p = doc.addPage([595, 842]); p.drawText(`Body ${k + 1}`, {x:200, y:420, size:30, font:helv}); }
 doc.getPage(2).setRotation(degrees(90));
 const file = path.join(TMP, '施工規範.pdf'); fs.writeFileSync(file, await doc.save());
+// each page's q count and the names in its Font and ExtGState resources, in the document as it is now (or in a file)
+const shape = async bytes => { const d = await PDFDocument.load(bytes), out = [];
+  for (const pg of d.getPages()) { const c = pg.node.lookup(PDFName.of('Contents')), list = c instanceof PDFArray ? c.asArray().map(r => d.context.lookup(r)) : [c];
+    const text = list.map(st => Buffer.from(decodePDFRawStream(st).decode()).toString('latin1')).join('\n'), res = pg.node.Resources();
+    const keys = k => { const v = res && res.lookup(PDFName.of(k)); return v instanceof PDFDict ? v.keys().map(String).sort() : []; };
+    out.push({q:(text.match(/(^|\s)q(?=\s)/g) || []).length, font:keys('Font'), gs:keys('ExtGState')}); }
+  return out; };
+const before = await shape(fs.readFileSync(file));
+const nowBytes = async () => Buffer.from(await Ev(() => { let s = ''; const b = window.__pdfapp.S.bytes; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); }), 'base64');
 
 const { app } = await launchPath(file);
 const win = await app.firstWindow(); win.on('pageerror', e => console.log('PAGEERR', e.message)); win.on('console', m => { if (m.type() === 'error') console.log('C', m.text().slice(0, 300)); });
@@ -47,6 +56,9 @@ check('the header: the file\'s name and the date, at the top right', t[1].some(x
 check('the watermark 草稿 on pages 2–4 (not 1)', /草稿/.test(all(1)) && /草稿/.test(all(3)) && !/草稿/.test(all(0)), t.map((_, i) => all(i)));
 check('one undo step', await Ev(() => window.__pdfapp.S.undo.length) === 1);
 
+// an edit that writes into the page's content (text added, text hidden) makes it one stream: the marks still known
+await Ev(async () => { for (let i = 0; i < 4; i++) await window.__pdfapp.appendContent(i, ''); });
+await win.waitForTimeout(1500);
 // put again with another format: replaced, not doubled
 await open(); await set('#hfNumFmt', '{頁碼}'); await set('#hfSkipFirst', false); await set('#hfWm', ''); await set('#hf_hr', '');
 await press('套用'); await win.waitForTimeout(3500);
@@ -62,6 +74,8 @@ check('odd pages only: pages 1 and 3 numbered, 2 and 4 not', t[0].some(x => x.s.
 await open(); await press('移除全部'); await win.waitForTimeout(3500);
 t = await texts();
 check('移除全部: every page as it was (only its own text)', t.every((p, i) => p.length === 1 && p[0].s === `Body ${i + 1}`), t.map((_, i) => all(i)));
+{ const now = await shape(await nowBytes());
+  check('…nothing of the marks left in the pages: no more q … Q than before, no font or opacity of theirs left in the resources', JSON.stringify(now) === JSON.stringify(before), {before, now}); }
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 await app.evaluate(({app}) => app.exit(0)).catch(() => {});

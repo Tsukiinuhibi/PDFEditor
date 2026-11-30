@@ -1893,14 +1893,54 @@ const hfFill = (t, i, o) => String(t || '').replace(/\{頁碼\}/g, String(i + (o
   .replace(/\{日期\}/g, (() => { const d = new Date(), p = v => String(v).padStart(2, '0'); return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())}`; })())
   .replace(/\{檔名\}/g, S.name.replace(/\.pdf$/i, ''));
 const hfRgb = h => { const m = /^#?([0-9a-f]{6})$/i.exec(h || ''); const v = m ? parseInt(m[1], 16) : 0; return [(v >> 16 & 255) / 255, (v >> 8 & 255) / 255, (v & 255) / 255]; };
-// a page's streams marked PDFE_HF taken off (its own drawing as it was)
+// the marks taken off a page (its own drawing as it was): their streams (marked PDFE_HF), or, once an edit has made the
+// page's content one stream, what in it is marked: the marks /PDFE_HF BMC … EMC, the q … Q around the page's own drawing
+// (/PDFE_HFq MP q … Q /PDFE_HFQ MP); and their font and opacity in the page's resources
 function hfStrip(doc, page){
-  const ctx = doc.context, c = page.node.get(PDFName.of('Contents')); if (!c) return false;
+  const ctx = doc.context, N = n => PDFName.of(n), c = page.node.get(N('Contents'));
+  let changed = false;
+  const res = page.node.Resources();
+  if (res instanceof PDFDict) for (const [cat, pre] of [['Font', 'PDFE_HFF'], ['ExtGState', 'PDFE_HFG']]) {
+    const d = res.lookupMaybe(N(cat), PDFDict); if (d) for (const k of d.keys()) if (k.asString().slice(1).startsWith(pre)) { d.delete(k); changed = true; }
+  }
+  if (!c) return changed;
   const list = ctx.lookup(c) instanceof PDFArray ? ctx.lookup(c).asArray() : [c];
-  const keep = list.filter(r => { const st = ctx.lookup(r); return !(st && st.dict && st.dict.get(PDFName.of('PDFE_HF'))); });
-  if (keep.length === list.length) return false;
-  page.node.set(PDFName.of('Contents'), keep.length === 1 ? keep[0] : ctx.obj(keep));
-  return true;
+  const keep = list.filter(r => { const st = ctx.lookup(r); return !(st && st.dict && st.dict.get(N('PDFE_HF'))); });
+  if (keep.length !== list.length) { page.node.set(N('Contents'), keep.length === 1 ? keep[0] : ctx.obj(keep)); changed = true; }
+  const bytes = pageContentBytes(doc, page), cut = bytes && indexOfBytes(bytes, enc8('PDFE_HF')) >= 0 && hfCut(bytes);
+  if (cut) { page.node.set(N('Contents'), ctx.register(ctx.flateStream(cut))); changed = true; }
+  return changed;
+}
+// where the bytes n first are in b (-1: not there)
+function indexOfBytes(b, n){ outer: for (let i = 0, e = b.length - n.length; i <= e; i++) { if (b[i] !== n[0]) continue; for (let k = 1; k < n.length; k++) if (b[i + k] !== n[k]) continue outer; return i; } return -1; }
+// the marked parts of one page's content cut out (null: none there)
+function hfCut(bytes){
+  const ops = csTokens(bytes), marks = [], qs = [], Qs = [], tag = o => o && o.args && o.args[0] && o.args[0].name;
+  for (let k = 0; k < ops.length; k++) {
+    const o = ops[k];
+    if (o.op === 'BMC' && tag(o) === 'PDFE_HF') {
+      let d = 1, j = k + 1; for (; j < ops.length && d; j++) { if (ops[j].op === 'BMC' || ops[j].op === 'BDC') d++; else if (ops[j].op === 'EMC') d--; }
+      if (d) break;   // (not closed: left as it is)
+      marks.push([o.s, ops[j - 1].e]); k = j - 1;
+    } else if (o.op === 'MP' && tag(o) === 'PDFE_HFq' && ops[k + 1] && ops[k + 1].op === 'q') { qs.push([o.s, ops[k + 1].e]); k++; }
+    else if (o.op === 'Q' && ops[k + 1] && ops[k + 1].op === 'MP' && tag(ops[k + 1]) === 'PDFE_HFQ') { Qs.push([o.s, ops[k + 1].e]); k++; }
+  }
+  const cut = [...marks, ...(qs.length === Qs.length ? [...qs, ...Qs] : [])].sort((a, b) => a[0] - b[0]);
+  if (!cut.length) return null;
+  const parts = []; let at = 0;
+  for (const [a, b] of cut) { parts.push(bytes.subarray(at, a), enc8(' ')); at = b; }
+  parts.push(bytes.subarray(at));
+  return concatBytes(parts);
+}
+// a resource of the page's own under a name of ours (inherited resources copied to the page first; pdf-lib's
+// newFontDictionary would also wrap the page's content in another q … Q each time)
+function hfRes(doc, page, cat, name, ref){
+  const ctx = doc.context, N = n => PDFName.of(n);
+  let res = page.node.lookupMaybe(N('Resources'), PDFDict);
+  if (!res) { const inh = page.node.Resources(); res = inh instanceof PDFDict ? inh.clone(ctx) : ctx.obj({}); page.node.set(N('Resources'), res); }
+  let d = res.lookupMaybe(N(cat), PDFDict); if (!d) { d = ctx.obj({}); res.set(N(cat), d); }
+  d.set(N(name), ref);
+  return '/' + name;
 }
 async function applyPageMarks(o){
   const targets = hfPages(o, S.pages.length), slots = {}, N = n => PDFName.of(n);
@@ -1917,9 +1957,10 @@ async function applyPageMarks(o){
     doc.registerFontkit(fontkit);
     const fi = await realFontInfo('', false), font = await doc.embedFont(fi.bytes, {subset:await subsetIsSound(fi.fk, all)});
     const size = +o.size || 10, margin = 24, color = hfRgb(o.color || '#000000');
+    const gsRef = wm ? ctx.register(ctx.obj({Type:'ExtGState', ca:Math.max(.02, Math.min(1, (+o.wmOp || 30) / 100)), CA:1, BM:'Normal'})) : null;
     for (const t of texts) {
       const page = pages[t.i], pg = S.pages[t.i], vp = pg.vp1, P = (x, y) => vp.convertToPdfPoint(x, y);
-      const fname = page.node.newFontDictionary('PDFE_HFF', font.ref).toString(), f2 = v => (+v).toFixed(3);
+      const fname = hfRes(doc, page, 'Font', 'PDFE_HFF', font.ref), f2 = v => (+v).toFixed(3);
       // text drawn from s along d (d: the baseline, n: up, both on the page as seen) → the operators
       const run = (str, fs, s, d, n) => { const o0 = P(s.x, s.y), a = P(s.x + d.x, s.y + d.y), b = P(s.x + n.x, s.y + n.y);
         return `BT ${fname} ${f2(fs)} Tf ${[a[0] - o0[0], a[1] - o0[1], b[0] - o0[0], b[1] - o0[1], o0[0], o0[1]].map(f2).join(' ')} Tm ${font.encodeText(str).toString()} Tj ET\n`; };
@@ -1934,16 +1975,16 @@ async function applyPageMarks(o){
       if (t.wm) {
         const ws = +o.wmSize || 60, a = (+o.wmAng || 0) * Math.PI / 180, d = {x:Math.cos(a), y:-Math.sin(a)}, n = {x:-Math.sin(a), y:-Math.cos(a)};
         const w = font.widthOfTextAtSize(t.wm, ws), c = {x:pg.w / 2, y:pg.h / 2}, s = {x:c.x - d.x * w / 2 - n.x * ws * .35, y:c.y - d.y * w / 2 - n.y * ws * .35};
-        const gs = page.node.newExtGState('PDFE_HFG', ctx.register(ctx.obj({Type:'ExtGState', ca:Math.max(.02, Math.min(1, (+o.wmOp || 30) / 100)), CA:1, BM:'Normal'}))).toString();
+        const gs = hfRes(doc, page, 'ExtGState', 'PDFE_HFG', gsRef);
         const wc = hfRgb(o.wmColor || '#808080');
         wmOps = `q ${gs} gs ${wc.map(f2).join(' ')} rg ${run(t.wm, ws, s, d, n)}Q\n`;
       }
-      const mark = body => ctx.register(ctx.flateStream(enc8(`q\n${body}Q\n`), {PDFE_HF:true}));
+      const mark = body => ctx.register(ctx.flateStream(enc8(`/PDFE_HF BMC q\n${body}Q EMC\n`), {PDFE_HF:true}));
       // the page's own drawing wrapped in q … Q (whatever it leaves set does not move the marks), the marks after (or the
       // watermark before, under the page)
       const own = page.node.get(N('Contents')), list = own ? (ctx.lookup(own) instanceof PDFArray ? ctx.lookup(own).asArray() : [own]) : [];
-      const pre = [], post = [ctx.register(ctx.flateStream(enc8('\nQ\n'), {PDFE_HF:true}))];
-      pre.push(ctx.register(ctx.flateStream(enc8('q\n'), {PDFE_HF:true})));
+      const pre = [], post = [ctx.register(ctx.flateStream(enc8('\nQ /PDFE_HFQ MP\n'), {PDFE_HF:true}))];
+      pre.push(ctx.register(ctx.flateStream(enc8('/PDFE_HFq MP q\n'), {PDFE_HF:true})));
       if (wmOps && o.wmUnder) pre.unshift(mark(wmOps)); else if (wmOps) post.push(mark(wmOps));
       if (over) post.push(mark(`${color.map(f2).join(' ')} rg\n${over}`));
       page.node.set(N('Contents'), ctx.obj([...pre, ...list, ...post]));
@@ -14357,7 +14398,7 @@ window.__pdfapp = {
       groups:[...p.querySelectorAll('.fi-img .fi-grp')].map(g => ({title:(g.querySelector('.fi-h') || {}).textContent || '', rows:[...g.querySelectorAll('.fi-row')].map(row)}))}; },
   fontIdGoogle:(fn, {timeout = 8000, deadline = 12000} = {}) => { FONTID.fetchCss = fn || null; FONTID.timeout = timeout; FONTID.deadline = deadline; },
   fontIdRecent:() => FONTID.recent.map(r => ({...r})),
-  slowOpenAfter:ms => { SLOW_OPEN = ms; }, menuItems:m => (ACTION_MENUS[m] || []).map(x => x.label), backupNow:() => backupTick(true), recentFiles, pageCacheAfter:ms => { PAGE_CACHE_MS = ms; }, closeTab:i => closeTab(i), activeIndex:() => active, splitMin:n => { SPLIT_MIN = n; RW.split.clear(); }, splitPlan:i => splitPlan(i).then(p => p && p.parts.length), readWay:() => READ_WAY, rangeBytes:() => RANGE_BYTES, breakGeo:() => { GEO_DOC = {bytes:S.bytes, p:Promise.reject(new Error('test'))}; GEO_DOC.p.catch(() => {}); },
+  slowOpenAfter:ms => { SLOW_OPEN = ms; }, menuItems:m => (ACTION_MENUS[m] || []).map(x => x.label), backupNow:() => backupTick(true), recentFiles, pageCacheAfter:ms => { PAGE_CACHE_MS = ms; }, closeTab:i => closeTab(i), activeIndex:() => active, splitMin:n => { SPLIT_MIN = n; RW.split.clear(); }, splitPlan:i => splitPlan(i).then(p => p && p.parts.length), readWay:() => READ_WAY, rangeBytes:() => RANGE_BYTES, appendContent:(i, t) => mutate("", doc => appendPageContent(doc, i, t)), breakGeo:() => { GEO_DOC = {bytes:S.bytes, p:Promise.reject(new Error('test'))}; GEO_DOC.p.catch(() => {}); },
   rw:{stats:() => ({...RW.stats, worker:RW.ok && !!RW.w}), fail:why => rwFail(why || 'test'), probe:rwProbe}, detectImages,
   S, setTool, renderForExport, renderRegion, setTheme, setPageColor, actions, scrollToPage, makeSample, pageChars:i => pageChars(i), getAnns, TBE:() => TBE && {i:TBE.i, html:TBE.el.innerHTML}, sel:() => AS && {id:AS.a.id, sub:AS.a.subtype, box:AS.box, rot:AS.rot || 0}, annRot, recolorShape, pdfeBlocks, applyTextFormat, textItems:i => pageTextItems(i), readRegion, ocrText:() => OCR.panel && OCR.panel.querySelector('.ocr-tx').value, ocrBox:() => OCR.box, tidyOcr, denoiseCanvas,
   fontCat:() => ({ok:FONTCAT.ok, fams:FONTCAT.fams.map(f => ({...f}))}), fontLoad:loadFontCatalog,
