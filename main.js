@@ -353,9 +353,9 @@ ipcMain.handle('export:default-dir', (_e, pdfPath, last) => {
   if (pdfPath && isAllowed(path.dirname(pdfPath))) return path.dirname(pdfPath);
   const pics = app.getPath('pictures'); allowDir(pics); return pics;
 });
-ipcMain.handle('export:choose-dir', async (_e, current) => {
+ipcMain.handle('export:choose-dir', async (_e, current, title) => {
   const r = await dialog.showOpenDialog(win, {
-    title: '選擇圖片輸出位置', defaultPath: current || app.getPath('pictures'),
+    title: typeof title === 'string' && title ? title.slice(0, 80) : '選擇圖片輸出位置', defaultPath: current || app.getPath('pictures'),
     properties: ['openDirectory', 'createDirectory', 'promptToCreate'],
   });
   if (r.canceled || !r.filePaths.length) return null;

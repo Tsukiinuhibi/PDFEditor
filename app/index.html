@@ -1985,6 +1985,102 @@ async function showPageMarks(){
   try { localStorage.setItem(HF_KEY, JSON.stringify(v)); } catch (_) {}
   return applyPageMarks(v);
 }
+/* 分割與合併 (加頁 ▾). 分割: the open document cut into several files — every N pages, each page, or ranges (1-3, 4-6, 7-)
+   — written in a chosen folder (the file's own at first) under names that are not taken (never over a file). 合併: open
+   documents and files from the disk, in the order set, put together into a new tab (not saved yet). */
+// '1, 3-4, 6-' → [[0], [2, 3], [5]] (pages counted from 1; 「6-」: to the end); null when it does not read
+function splitRanges(txt, n){
+  const out = [];
+  for (const part of String(txt || '').split(/[,，、;；]+/).map(x => x.trim()).filter(Boolean)) {
+    const m = /^(\d+)\s*(?:[-~－～]\s*(\d*))?$/.exec(part); if (!m) return null;
+    const a = +m[1], b = m[2] === undefined ? a : m[2] === '' ? n : +m[2];
+    if (a < 1 || a > n || b < a) return null;
+    out.push([...Array(Math.min(b, n) - a + 1).keys()].map(k => a - 1 + k));
+  }
+  return out.length ? out : null;
+}
+const pagesLabel = g => g.length === 1 ? `第${g[0] + 1}頁` : `第${g[0] + 1}-${g[g.length - 1] + 1}頁`;
+async function showSplit(){
+  if (!S.pdf) { toast('請先開啟檔案'); return; }
+  if (!DESK) { toast('分割 PDF 只在電腦版程式裡有'); return; }
+  const n = S.pages.length, base = S.name.replace(/\.pdf$/i, '');
+  let dir = await DESK.exportImages.defaultDir(S.handle && S.handle.path, null);
+  const body = document.createElement('div'); body.style.cssText = 'width:min(520px,84vw);display:grid;gap:10px';
+  body.innerHTML = `<div>「${esc(S.name)}」共 ${n} 頁，分割成幾個檔案：</div>
+    <label class="set-opt"><input type="radio" name="spm" id="spEvery" checked> 每 <input type="number" id="spN" min="1" max="${n}" value="${Math.min(n, 10)}" style="width:64px"> 頁一個檔案</label>
+    <label class="set-opt"><input type="radio" name="spm" id="spEach"> 每一頁各一個檔案</label>
+    <label class="set-opt"><input type="radio" name="spm" id="spRanges"> 依範圍：<input id="spR" class="ex-in" placeholder="例如 1-3, 4-6, 7-" style="width:200px"></label>
+    <div class="note">檔名會加上頁碼，例如「${esc(base)}_第1-3頁.pdf」；同名的檔案不會被覆蓋。</div>
+    <div class="hf-row">存到：<span id="spDir" style="flex:1;word-break:break-all">${esc(dir)}</span><button class="btn" id="spPick">選擇資料夾…</button></div>`;
+  body.querySelector('#spPick').onclick = async () => { const d = await DESK.exportImages.chooseDir(dir, '選擇分割後的檔案要存到哪裡'); if (d) { dir = d; body.querySelector('#spDir').textContent = d; } };
+  body.querySelector('#spR').onfocus = () => { body.querySelector('#spRanges').checked = true; };
+  body.querySelector('#spN').onfocus = () => { body.querySelector('#spEvery').checked = true; };
+  const groups = () => {
+    if (body.querySelector('#spEach').checked) return [...Array(n).keys()].map(i => [i]);
+    if (body.querySelector('#spRanges').checked) return splitRanges(body.querySelector('#spR').value, n);
+    const k = Math.max(1, parseInt(body.querySelector('#spN').value, 10) || 0), out = [];
+    for (let a = 0; a < n; a += k) out.push([...Array(Math.min(k, n - a)).keys()].map(x => a + x));
+    return out;
+  };
+  const gs = await openModal({title:'分割 PDF', body, buttons:[{label:'取消', value:null}, {label:'分割', primary:true, handler:() => {
+    const g = groups(); if (!g) { toast(`範圍看不懂：請用「1-3, 4-6, 7-」這樣的寫法（1 到 ${n}）`, 'err'); return undefined; }
+    if (g.length < 2 && g[0].length === n) { toast('這樣只會得到一個和原本一樣的檔案', 'err'); return undefined; }
+    return g; }}]});
+  if (!gs) return;
+  busy(true, '分割中…');
+  try {
+    const src = await PDFDocument.load(S.bytes, {ignoreEncryption:true, updateMetadata:false});
+    const plan = await DESK.exportImages.plan(dir, '', gs.map(g => `${base}_${pagesLabel(g)}.pdf`), 'rename');
+    for (let k = 0; k < gs.length; k++) {
+      const out = await PDFDocument.create(); (await out.copyPages(src, gs[k])).forEach(p => out.addPage(p));
+      await DESK.exportImages.write(dir, '', plan.files[k].name, await out.save());
+    }
+    toast(`已分割成 ${gs.length} 個檔案，存在「${dir}」`, 'long');
+  } catch (e) { toast('分割失敗：' + (e.message || e), 'err'); }
+  finally { busy(false); }
+}
+async function showMerge(){
+  if (!DESK) { toast('合併 PDF 只在電腦版程式裡有'); return; }
+  // the list: the open documents first (in their tabs' order), then files added from the disk
+  const items = docs.filter(d => docField(d, 'bytes')).map(d => ({name:docField(d, 'name'), get bytes(){ return docField(d, 'bytes'); }, on:true}));
+  const body = document.createElement('div'); body.style.cssText = 'width:min(560px,86vw);display:grid;gap:8px';
+  const paint = () => {
+    body.innerHTML = `<div>依照下面的順序合併成一份新的 PDF（勾選要合併的；原本的檔案都不會改變）：</div>
+      <div class="mg-list" style="max-height:46vh;overflow:auto">${items.map((it, k) => `<div class="rf-row" data-mg="${k}"><label class="set-opt" style="flex:1;min-width:0"><input type="checkbox"${it.on ? ' checked' : ''}> <b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.name)}</b></label>
+        <button class="rf-x" data-up title="往上"${k ? '' : ' disabled'}>↑</button><button class="rf-x" data-down title="往下"${k < items.length - 1 ? '' : ' disabled'}>↓</button><button class="rf-x" data-del title="從清單拿掉">×</button></div>`).join('') || '<div class="empty-note">還沒有檔案</div>'}</div>
+      <div><button class="btn" data-add>加入檔案…</button></div>`;
+  };
+  body.addEventListener('click', async e => {
+    const row = e.target.closest('[data-mg]'), k = row ? +row.dataset.mg : -1;
+    if (e.target.closest('[data-up]') && k > 0) { [items[k - 1], items[k]] = [items[k], items[k - 1]]; paint(); return; }
+    if (e.target.closest('[data-down]') && k >= 0 && k < items.length - 1) { [items[k + 1], items[k]] = [items[k], items[k + 1]]; paint(); return; }
+    if (e.target.closest('[data-del]') && k >= 0) { items.splice(k, 1); paint(); return; }
+    if (e.target.closest('[data-add]')) {
+      const list = await DESK.openDialog();
+      for (const p of (Array.isArray(list) ? list : list ? [list] : [])) {
+        if (WORD_EXT.test(p)) { toast('Word 檔請先開啟成分頁，再合併', 'err'); continue; }
+        try { const r = await readLocal(p), rd = await readablePdf(r.data); if (rd.state === 'unsupported') { toast(`「${r.name}」有密碼保護，無法合併`, 'err'); continue; } items.push({name:r.name, bytes:rd.bytes, on:true}); } catch (err) { toast(`讀不到「${baseName(p)}」`, 'err'); }
+      }
+      paint();
+    }
+  });
+  body.addEventListener('change', e => { const row = e.target.closest('[data-mg]'); if (row && e.target.type === 'checkbox') items[+row.dataset.mg].on = e.target.checked; });
+  paint();
+  const go = await openModal({title:'合併 PDF', body, buttons:[{label:'取消', value:null}, {label:'合併', primary:true, handler:() => {
+    const use = items.filter(x => x.on); if (use.length < 2) { toast('至少要勾選兩個檔案', 'err'); return undefined; } return use; }}]});
+  if (!go) return;
+  busy(true, '合併中…');
+  let bytes;
+  try {
+    const out = await PDFDocument.create();
+    for (const it of go) { const src = await PDFDocument.load(it.bytes, {ignoreEncryption:true, updateMetadata:false}); (await out.copyPages(src, src.getPageIndices())).forEach(p => out.addPage(p)); }
+    bytes = await out.save();
+  } catch (e) { toast('合併失敗：' + (e.message || e), 'err'); return; }
+  finally { busy(false); }
+  await openInNewTab(bytes, '合併.pdf', null);
+  S.dirty = true; updateUI(); renderTabs();
+  toast(`已合併 ${go.length} 個檔案（共 ${S.pages.length} 頁），請另存新檔`, 'long');
+}
 // the same file: Windows paths ignore case and the slash's direction
 const samePath = (a, b) => !!a && !!b && (a === b || (/^[A-Za-z]:[\\/]/.test(a) && a.replace(/\//g, '\\').toLowerCase() === String(b).replace(/\//g, '\\').toLowerCase()));
 // t0: when opening began (檔案資訊; openPath: before the file was read from disk). Waiting for a change or the print
@@ -5080,6 +5176,8 @@ const actions = {
   fileInfo(){ return showFileInfo(); },
   recent(){ return showRecent(); },
   pageMarks(){ return showPageMarks(); },
+  splitPdf(){ return showSplit(); },
+  mergePdf(){ return showMerge(); },
   aids(){ showAidsMenu(); },
   keySettings(){ return openSettings('keys'); },
   copyPages(){ return copySelected(false); },
@@ -8533,7 +8631,7 @@ const ACTION_MENUS = {
   insert:[{tool:'image', ic:'insImg', label:'插入圖片', long:'插入圖片…（也可以把圖片檔拖到頁面上）'}, {tool:'link', ic:'link', label:'連結', long:'連結（網址、本文件的頁面、電子郵件）'}, {act:'imageUrl', ic:'web', label:'網址圖片', long:'從網址插入圖片…'}],   // (new items at the end: the last action is kept by its place)
   openm:[{act:'open', ic:'open', label:'開啟', long:'開啟檔案…（Ctrl+O）'}, {act:'recent', ic:'open', label:'最近開啟', long:'最近開啟的檔案…'}, {act:'openUrl', ic:'web', label:'從網址', long:'從網址開啟…（Ctrl+Shift+O）'}, {act:'fileInfo', ic:'image', label:'檔案資訊', long:'檔案資訊（開啟花的時間、圖片格式）…'}],
   output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成可編輯的 Word 檔（.docx）…'}],
-  pageAdd:[{act:'addPage', ic:'pageAdd', label:'加頁', long:'加入空白頁…'}, {act:'insertPdf', ic:'pageIns', label:'插入PDF', long:'從 PDF 插入頁面…'}, {act:'pageMarks', ic:'text', label:'頁碼浮水印', long:'頁碼、頁首頁尾、浮水印…'}],
+  pageAdd:[{act:'addPage', ic:'pageAdd', label:'加頁', long:'加入空白頁…'}, {act:'insertPdf', ic:'pageIns', label:'插入PDF', long:'從 PDF 插入頁面…'}, {act:'pageMarks', ic:'text', label:'頁碼浮水印', long:'頁碼、頁首頁尾、浮水印…'}, {act:'splitPdf', ic:'pageDel', label:'分割', long:'分割成多個 PDF…'}, {act:'mergePdf', ic:'pageIns', label:'合併', long:'合併多個 PDF…'}],
   rotate:[{act:'rotL', ic:'rotL', label:'左轉', long:'向左轉 90°'}, {act:'rotR', ic:'rotR', label:'右轉', long:'向右轉 90°'}],
   sign:[{tool:'signature', ic:'pen', label:'手寫簽名', long:'手寫簽名'}, {tool:'digisign', ic:'shield', label:'數位簽章', long:'數位簽章（憑證）'}, {act:'attach', ic:'clip', label:'附加檔案', long:'附加檔案到 PDF 內'}],
 };

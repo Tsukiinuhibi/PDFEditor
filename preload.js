@@ -31,7 +31,7 @@ contextBridge.exposeInMainWorld('desktop', {
   capture: () => ipcRenderer.invoke('app:capture'),
   exportImages: {
     defaultDir: (pdfPath, last) => ipcRenderer.invoke('export:default-dir', pdfPath, last),
-    chooseDir: current => ipcRenderer.invoke('export:choose-dir', current),
+    chooseDir: (current, title) => ipcRenderer.invoke('export:choose-dir', current, title),
     plan: (root, sub, names, policy) => ipcRenderer.invoke('export:plan', root, sub, names, policy),
     write: (root, sub, name, data) => ipcRenderer.invoke('export:write', root, sub, name, data),
     openFolder: dir => ipcRenderer.invoke('export:open-folder', dir),
