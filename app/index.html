@@ -2193,6 +2193,64 @@ async function showCompress(){
     toast(`已另存壓縮版：${baseName(where)}（${fmtBytes(before)} → ${fmtBytes(bytes.length)}）`, 'long');
   } else await saveFile(fn, new Blob([bytes], {type:'application/pdf'}));
 }
+/* 塗黑 (the 塗黑 tool, in 標示 ▾): boxes marked first (a red dashed square marked PDFE_Redact: moved, resized, deleted
+   like any object), then 套用塗黑: each page with marks is drawn as one picture (300 dpi at most) with the boxes black
+   and becomes that picture alone — its text, pictures, drawn lines and notes are no longer in the file at all (what was
+   under a box cannot be copied, searched or uncovered); the other pages are untouched. One undo step. */
+async function addRedactMark(i, box){
+  await mutate('已標記塗黑範圍（尚未套用）', doc => {
+    const g = visToPdf(i, box), w = box.w.toFixed(2), h = box.h.toFixed(2);
+    const ap = formAP(doc, `/GS0 gs .86 .1 .1 rg 0 0 ${w} ${h} re f /GS1 gs .86 .1 .1 RG 1.5 w [4 3] 0 d .75 .75 ${(box.w - 1.5).toFixed(2)} ${(box.h - 1.5).toFixed(2)} re S`, box.w, box.h, g.rot,
+      {ExtGState:{GS0:{Type:'ExtGState', ca:.15}, GS1:{Type:'ExtGState', ca:1, CA:1}}});
+    addAnnot(doc, i, {Type:'Annot', Subtype:'Square', Rect:g.rect, C:[.86, .1, .1], BS:{W:1.5, D:[4, 3]}, F:4, PDFE:true, PDFE_Redact:true,
+      Subj:PDFHexString.fromText('塗黑'), Contents:PDFHexString.fromText('塗黑範圍（尚未套用）'), T:PDFHexString.fromText(AUTHOR), M:nowStr(), AP:{N:ap}});
+  });
+  paintRedactCount();
+}
+// the marks: [{i, boxes:[{x, y, w, h} as seen]}]
+async function redactMarks(){
+  const doc = await geoDoc(), out = [];
+  for (let i = 0; i < doc.getPageCount(); i++) {
+    const annots = doc.getPage(i).node.lookupMaybe(PDFName.of('Annots'), PDFArray), boxes = [];
+    if (annots) for (const r of annots.asArray()) {
+      const d = doc.context.lookup(r); if (!(d instanceof PDFDict) || !d.get(PDFName.of('PDFE_Redact'))) continue;
+      const rect = d.lookup(PDFName.of('Rect'), PDFArray).asArray().map(v => v.asNumber()), v = S.pages[i].vp1.convertToViewportRectangle(rect);
+      boxes.push({x:Math.min(v[0], v[2]), y:Math.min(v[1], v[3]), w:Math.abs(v[2] - v[0]), h:Math.abs(v[3] - v[1])});
+    }
+    if (boxes.length) out.push({i, boxes});
+  }
+  return out;
+}
+async function paintRedactCount(){
+  const b = $('#hint [data-h="redact"]'); if (!b) return;
+  const n = (await redactMarks()).reduce((t, p) => t + p.boxes.length, 0);
+  b.textContent = n ? `套用塗黑（${n} 處）` : '套用塗黑'; b.disabled = !n;
+}
+async function applyRedact(){
+  if (!S.pdf) return;
+  const marks = await redactMarks();
+  if (!marks.length) { toast('還沒有標記塗黑範圍：用「塗黑」工具在頁面上拖曳框選', 'err'); return; }
+  const pages = marks.map(m => m.i + 1).join('、'), n = marks.reduce((t, p) => t + p.boxes.length, 0);
+  const ok = await openModal({title:'套用塗黑', body:`<div style="max-width:440px">共 ${n} 處、在第 ${pages} 頁。<br><br>這幾頁會整頁轉成圖片，框住的地方塗黑：框內的文字、圖片和手寫都會從檔案裡永久刪除，無法再複製或搜尋；這幾頁其他的文字也不能再選取。其他頁不受影響。<br><br>可以按 Ctrl+Z 復原；原本的檔案不會被改動。</div>`,
+    buttons:[{label:'取消', value:false}, {label:'套用塗黑', value:true, primary:true}]});
+  if (!ok) return;
+  await mutate(`已套用塗黑（${n} 處）`, async doc => {
+    for (const {i, boxes} of marks) {
+      const pg = S.pages[i], k = Math.min(300 / 72, Math.sqrt(40e6 / (pg.w * pg.h))), vp = pg.page.getViewport({scale:k});
+      const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      await pg.page.render({canvasContext:g, viewport:vp, annotationMode:pdfjsLib.AnnotationMode.ENABLE}).promise;
+      g.fillStyle = '#000'; boxes.forEach(b => g.fillRect(Math.floor(b.x * k) - 1, Math.floor(b.y * k) - 1, Math.ceil(b.w * k) + 2, Math.ceil(b.h * k) + 2));
+      const jpg = new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/jpeg', .92))).arrayBuffer()); c.width = c.height = 0;
+      const img = await doc.embedJpg(jpg), page = doc.getPage(i), N = n => PDFName.of(n), ctx = doc.context;
+      for (const key of ['Annots', 'Thumb', 'PieceInfo', 'CropBox', 'BleedBox', 'TrimBox', 'ArtBox', 'Group', 'StructParents', 'Metadata']) page.node.delete(N(key));
+      page.node.set(N('MediaBox'), ctx.obj([0, 0, pg.w, pg.h])); page.node.set(N('Rotate'), ctx.obj(0));
+      page.node.set(N('Resources'), ctx.obj({XObject:{RdIm:img.ref}}));
+      page.node.set(N('Contents'), ctx.register(ctx.flateStream(enc8(`q ${pg.w} 0 0 ${pg.h} 0 0 cm /RdIm Do Q\n`))));
+    }
+  });
+  paintRedactCount();
+}
 // the same file: Windows paths ignore case and the slash's direction
 const samePath = (a, b) => !!a && !!b && (a === b || (/^[A-Za-z]:[\\/]/.test(a) && a.replace(/\//g, '\\').toLowerCase() === String(b).replace(/\//g, '\\').toLowerCase()));
 // t0: when opening began (檔案資訊; openPath: before the file was read from disk). Waiting for a change or the print
@@ -2937,6 +2995,7 @@ const HINTS = {
   textbox:'點一下 PDF 上的文字即可修改那一行，拖曳可選取多行文字；點空白處在十字處新增文字；反白文字可修改字級、顏色、底色。',
   image:'在頁面上點一下放置圖片，或拖曳決定寬度；放好後可直接拖曳移動、拉把手調整大小。',
   highlight:'在頁面上拖曳要標示的範圍。',
+  redact:'在頁面上拖曳框住要塗黑的地方（可以框很多處，框好後還能移動、調整、刪除）；全部框好後按「套用塗黑」，框內的內容會從檔案裡永久刪除。',
   signature:'在頁面上點一下要放置簽名的位置。',
   digisign:'在頁面上拖曳出簽章外觀要顯示的位置（或點一下使用預設大小）。',
   hand:'拖曳即可移動頁面。任何工具下按住空白鍵也可以拖曳。',
@@ -2986,6 +3045,7 @@ function setTool(t){
   if (t === 'highlight') extra = ['#ffd43b', '#8ce99a', '#74c0fc', '#ffa8a8'].map(c => `<button class="swatch${c === S.hlColor ? ' on' : ''}" data-c="${c}" style="background:${c}"></button>`).join('') +
     `<button class="cpick" data-hlpick="1" title="更多顏色（色環、滴管、我的最愛）" style="--c:${S.hlColor}"><i></i>▾</button>`;
   if (t === 'signature') extra = `<button data-h="resign">重新簽名</button>`;
+  if (t === 'redact') { extra = `<button data-h="redact" disabled>套用塗黑</button>`; setTimeout(paintRedactCount, 0); }
   const swh = t === 'highlight' ? toolSwitcher(t) : '';
   h.classList.toggle('styl', !!swh);
   h.innerHTML = `${swh}<span${swh ? ' class="sb-tip"' : ''}>${HINTS[t]}</span><span class="sp"></span>${extra}<button data-h="done" title="回到選取工具（Esc，或在頁面空白處按右鍵）">完成 (Esc)</button>`;
@@ -2999,6 +3059,7 @@ $('#hint').addEventListener('click', e => {
   if (b.dataset.hlpick) openColorPicker({anchor:b, value:S.hlColor, title:'螢光筆顏色', onPick:v => { S.hlColor = v; setTool('highlight'); }});
   if (b.dataset.h === 'done') setTool('select');
   if (b.dataset.h === 'resign') openSigPad();
+  if (b.dataset.h === 'redact') applyRedact();
   if (b.dataset.h === 'pickimg') chooseImage();
 });
 
@@ -3736,10 +3797,11 @@ pagesEl.addEventListener('pointerdown', e => {
   if (t === 'ocr') { e.preventDefault(); startOcrDraw(i, e); return; }
   if (t === 'link') { e.preventDefault(); startLinkDraw(i, e); return; }
   if (t === 'textbox') { e.preventDefault(); textboxDown(i, e); return; }
-  if (t === 'image' || t === 'highlight' || t === 'digisign') {
+  if (t === 'image' || t === 'highlight' || t === 'digisign' || t === 'redact') {
     e.preventDefault();
     const p0 = snapPoint(i, pagePoint(i, e));
     const d = document.createElement('div'); d.className = 'draft' + (t === 'highlight' ? ' hl' : '');
+    if (t === 'redact') { d.style.background = 'rgba(220,30,30,.15)'; d.style.outline = '1.5px dashed #d61f1f'; }
     if (t === 'highlight') d.style.background = S.hlColor + '88';
     pel.querySelector('.ovl').appendChild(d);
     let box = {x:p0.x, y:p0.y, w:0, h:0};
@@ -3755,6 +3817,7 @@ pagesEl.addEventListener('pointerdown', e => {
       d.remove(); clearSnapMarks();
       const pg = S.pages[i], tiny = box.w < 5 || box.h < 5;
       if (t === 'highlight') { if (!tiny) addHighlight(i, box); return; }
+      if (t === 'redact') { if (!tiny) addRedactMark(i, box); return; }
       if (t === 'image') { if (PENDING_IMG) insertImage(i, box.w < 8 ? {cx:p0.x, cy:p0.y} : box, PENDING_IMG); return; }
       if (tiny) { const dw = t === 'digisign' ? 190 : 200, dh = t === 'digisign' ? 64 : 60; box = {x:clamp(p0.x, 0, pg.w - dw), y:clamp(p0.y, 0, pg.h - dh), w:dw, h:dh}; }
       if (t === 'digisign') openDigiSign(i, box);
@@ -5290,6 +5353,7 @@ const actions = {
   pageMarks(){ return showPageMarks(); },
   splitPdf(){ return showSplit(); },
   compressPdf(){ return showCompress(); },
+  applyRedact(){ return applyRedact(); },
   mergePdf(){ return showMerge(); },
   aids(){ showAidsMenu(); },
   keySettings(){ return openSettings('keys'); },
@@ -8701,10 +8765,10 @@ pagesEl.addEventListener('pointermove', e => {
 
 /* ---------- tool dropdown menus in the ribbon ---------- */
 const TOOL_MENUS = {
-  markText:['hlText', 'strike', 'underline', 'highlight'],
+  markText:['hlText', 'strike', 'underline', 'highlight', 'redact'],
   drawMenu:['arrow', 'line', 'rect', 'ellipse', 'polyline', 'polygon', 'cloud'],
 };
-const SHORT = {hlText:'高亮', strike:'刪除線', underline:'底線', highlight:'螢光筆', arrow:'箭頭', line:'線條', rect:'矩形', ellipse:'橢圓',
+const SHORT = {redact:'塗黑', hlText:'高亮', strike:'刪除線', underline:'底線', highlight:'螢光筆', arrow:'箭頭', line:'線條', rect:'矩形', ellipse:'橢圓',
   polyline:'折線', polygon:'多邊形', cloud:'雲狀', pen:'畫筆', eraser:'橡皮擦'};
 const TOOL_GROUPS = {...TOOL_MENUS, inkGroup:['pen', 'eraser']};
 const groupOf = t => Object.keys(TOOL_GROUPS).find(g => TOOL_GROUPS[g].includes(t));
@@ -8727,8 +8791,8 @@ function toolSwitcher(t){
   return `<span class="tsw">${TOOL_GROUPS[g].map(x => `<button class="tsb${x === t ? ' on' : ''}" data-sw="${x}" title="${toolLabel(x)}">${icon(toolIcon(x))}<span>${SHORT[x] || toolLabel(x)}</span></button>`).join('')}</span>`;
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-sw]'); if (b) { e.stopPropagation(); setTool(b.dataset.sw); } }, true);
-const toolLabel = t => DRAW_TOOLS[t] ? DRAW_TOOLS[t].label : t === 'highlight' ? '區域螢光筆' : t;
-const toolIcon = t => DRAW_TOOLS[t] ? DRAW_TOOLS[t].ic : t === 'highlight' ? 'hl' : 'select';
+const toolLabel = t => DRAW_TOOLS[t] ? DRAW_TOOLS[t].label : t === 'highlight' ? '區域螢光筆' : t === 'redact' ? '塗黑' : t;
+const toolIcon = t => DRAW_TOOLS[t] ? DRAW_TOOLS[t].ic : t === 'highlight' ? 'hl' : t === 'redact' ? 'rectI' : 'select';
 function showToolMenu(btn, which){
   const m = $('#toolMenu');
   if (m.style.display === 'block' && m.dataset.w === which) { m.style.display = 'none'; return; }
