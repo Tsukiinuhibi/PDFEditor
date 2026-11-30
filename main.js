@@ -185,6 +185,7 @@ ipcMain.handle('file:url', (_e, p, opts) => {
   fileTokens.set(t, p); setTimeout(() => fileTokens.delete(t), 60000);
   return `app://bundle/__file/${t}/${encodeURIComponent(path.basename(p))}`;
 });
+ipcMain.handle('file:exists', async (_e, p) => typeof p === 'string' && !!p && fs.stat(p).then(st => st.isFile(), () => false));
 ipcMain.handle('file:read', async (_e, p, opts) => {
   if (!(opts && opts.quiet)) allowDir(path.dirname(p));   // (quiet: a file Claude asked for; its folder is not added)
   const data = await fs.readFile(p);

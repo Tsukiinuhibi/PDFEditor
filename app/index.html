@@ -569,6 +569,18 @@ svg.dsvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;ov
 .ar-mark{position:absolute;width:4px;margin-left:-2px;background:var(--seal);border-radius:2px;display:none;pointer-events:none}
 .ar-sum{margin-top:10px;font-size:13px}
 .ar-sum b{color:var(--seal-ink)}
+/* 最近開啟的檔案 */
+.recent-wel{margin:14px auto 0;max-width:520px;text-align:left}
+.recent-wel:empty{display:none}
+.recent-wel .rf-h{font-size:12px;opacity:.65;margin:0 0 4px 4px}
+.rf-row{display:flex;align-items:center;gap:6px;border-radius:6px}
+.rf-row:hover{background:rgba(127,127,127,.12)}
+.rf-open{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:5px 8px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.rf-open b{font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rf-dir{font-size:11px;opacity:.65;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rf-t{font-size:11px;opacity:.65;white-space:nowrap}
+.rf-x{border:0;background:none;color:inherit;opacity:.5;cursor:pointer;font-size:15px;padding:2px 8px}
+.rf-x:hover{opacity:1}
 .page canvas.pc{position:absolute;inset:0;width:100%;height:100%;display:block}
 .page .ovl{position:absolute;inset:0}
 .page .ld{position:absolute;inset:0;display:grid;place-items:center;color:#c9c5bc;font-size:12px}
@@ -1086,6 +1098,7 @@ html[data-page="sepia"] .tbveil{filter:sepia(.55) saturate(1.2) brightness(.95)}
           <button class="btn" data-act="openUrl"><i data-i="web"></i>從網址開啟</button>
           <button class="btn" data-act="sample">使用範例文件試用</button>
         </div>
+        <div id="recentWel" class="recent-wel"></div>
         <div class="keys">
           <span><kbd>滾輪</kbd></span><span>上下捲動閱讀</span>
           <span><kbd>Ctrl</kbd> + <kbd>滾輪</kbd></span><span>以滑鼠位置為中心縮放</span>
@@ -1479,7 +1492,7 @@ function showWelcome(){
   FIND.hits = []; FIND.cur = -1; FIND.done = ''; buildFindPanel();
   applyDoc(blankDoc());
   pagesEl.innerHTML = ''; S.els = []; S.st = []; S.pos = []; S.rows = [];
-  $('#welcome').style.display = '';
+  $('#welcome').style.display = ''; paintRecentWelcome();
   $$('[data-need]').forEach(b => b.disabled = true);
   $('#p-thumbs').innerHTML = ''; ['images', 'anns', 'atts'].forEach(t => { const pn = $('#p-' + t); pn.innerHTML = ''; delete pn.dataset.ver; });
   setTool('select'); $('#hint').classList.remove('show');
@@ -1765,6 +1778,52 @@ async function showFileInfo(){
     {label:'複製文字', handler:async () => { try { await navigator.clipboard.writeText(text); toast('已複製檔案資訊，可以貼給我們看'); } catch (_) { toast('無法複製，請手動選取文字', 'err'); } return undefined; }},
     {label:'關閉', value:null, primary:true}]});
 }
+/* 最近開啟的檔案: files opened from the disk (PDF, Word), newest first, at most 15 — in 開啟 ▾ → 最近開啟 and on the
+   welcome screen. Kept on this computer only (localStorage; not in an exported settings file: SETTINGS_SKIP). */
+const RECENT_KEY = 'pdfeditor.recent.v1', RECENT_MAX = 15;
+function recentFiles(){
+  try { const r = JSON.parse(localStorage.getItem(RECENT_KEY)); return Array.isArray(r) ? r.filter(x => x && typeof x.path === 'string' && x.path) : []; } catch (_) { return []; }
+}
+function saveRecent(list){ try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, RECENT_MAX))); } catch (_) {} paintRecentWelcome(); }
+const baseName = p => String(p).split(/[\\/]/).pop(), folderOf = p => String(p).replace(/[\\/][^\\/]*$/, '');
+function addRecent(p){ saveRecent([{path:p, name:baseName(p), t:Date.now()}, ...recentFiles().filter(x => !samePath(x.path, p))]); }
+function dropRecent(p){ saveRecent(recentFiles().filter(x => !samePath(x.path, p))); }
+function whenText(t){
+  const d = new Date(t), now = new Date(), pad = n => String(n).padStart(2, '0'), hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (d.toDateString() === now.toDateString()) return '今天 ' + hm;
+  const y = new Date(now); y.setDate(now.getDate() - 1); if (d.toDateString() === y.toDateString()) return '昨天 ' + hm;
+  return `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
+}
+// the rows of a list (data-recent: its place in the list): a click opens it, × takes it off the list
+function recentRows(list){
+  return list.map((r, k) => `<div class="rf-row" data-recent="${k}"><button class="rf-open" title="${esc(r.path)}"><b>${esc(r.name)}</b><span class="rf-dir">${esc(folderOf(r.path))}</span></button><span class="rf-t">${esc(whenText(r.t))}</span><button class="rf-x" title="從清單移除">×</button></div>`).join('');
+}
+function recentClick(e, list, before){
+  const row = e.target.closest('[data-recent]'); if (!row) return;
+  const r = list[+row.dataset.recent]; if (!r) return;
+  if (e.target.closest('.rf-x')) { dropRecent(r.path); row.style.display = 'none'; return; }
+  if (e.target.closest('.rf-open')) { if (before) before(); openRecent(r.path); }
+}
+async function openRecent(p){
+  if (DESK && DESK.fileExists && !(await DESK.fileExists(p))) { dropRecent(p); toast('找不到這個檔案（可能已被移動或刪除），已從最近開啟的清單移除：' + baseName(p), 'err'); return; }
+  queueOpenPath(p);
+}
+function paintRecentWelcome(){
+  const box = $('#recentWel'); if (!box) return;
+  const list = DESK ? recentFiles().slice(0, 6) : [];
+  box.innerHTML = list.length ? `<div class="rf-h">最近開啟</div>${recentRows(list)}` : '';
+  box.onclick = e => recentClick(e, list);
+}
+async function showRecent(){
+  if (!DESK) { toast('最近開啟的檔案只在電腦版程式裡有'); return; }
+  const list = recentFiles(), body = document.createElement('div'), none = '<div class="empty-note">還沒有開啟過檔案</div>';
+  body.style.cssText = 'width:min(560px,80vw);max-height:60vh;overflow:auto';
+  body.innerHTML = list.length ? recentRows(list) : none;
+  body.onclick = e => recentClick(e, list, () => closeModal(null));
+  await openModal({title:'最近開啟的檔案', body, buttons:[
+    {label:'清除全部', handler:() => { saveRecent([]); body.innerHTML = none; return undefined; }},
+    {label:'關閉', value:null, primary:true}]});
+}
 // the same file: Windows paths ignore case and the slash's direction
 const samePath = (a, b) => !!a && !!b && (a === b || (/^[A-Za-z]:[\\/]/.test(a) && a.replace(/\//g, '\\').toLowerCase() === String(b).replace(/\//g, '\\').toLowerCase()));
 // t0: when opening began (檔案資訊; openPath: before the file was read from disk). Waiting for a change or the print
@@ -1786,6 +1845,7 @@ async function openFile(file, handle = null, {rethrow = false, said = '', t0 = n
     const bytes = file.bytes instanceof Uint8Array ? file.bytes : new Uint8Array(await file.arrayBuffer());
     await openInNewTab(bytes, file.name, handle, {t0:start});
     toast(said || '已開啟 ' + file.name + '（修改不會動到原檔，完成後請另存新檔）', said ? 'long' : undefined);
+    if (handle && handle.path && DESK) addRecent(handle.path);
   } catch (e) {
     console.error(e);
     toast(e && e.name === 'PasswordException' ? '此 PDF 受密碼保護，目前版本尚不支援' : '無法開啟此檔案：' + (e.message || e), 'err');
@@ -4857,6 +4917,7 @@ const actions = {
   themeMenu(){ return openSettings('look'); },
   settings(){ return openSettings(); },
   fileInfo(){ return showFileInfo(); },
+  recent(){ return showRecent(); },
   aids(){ showAidsMenu(); },
   keySettings(){ return openSettings('keys'); },
   copyPages(){ return copySelected(false); },
@@ -8308,7 +8369,7 @@ document.addEventListener('pointerdown', e => { const m = $('#toolMenu'); if (m.
 /* buttons that gather a few related actions (加頁、旋轉、簽署): the main part repeats the one used last, ▾ lists them all */
 const ACTION_MENUS = {
   insert:[{tool:'image', ic:'insImg', label:'插入圖片', long:'插入圖片…（也可以把圖片檔拖到頁面上）'}, {tool:'link', ic:'link', label:'連結', long:'連結（網址、本文件的頁面、電子郵件）'}, {act:'imageUrl', ic:'web', label:'網址圖片', long:'從網址插入圖片…'}],   // (new items at the end: the last action is kept by its place)
-  openm:[{act:'open', ic:'open', label:'開啟', long:'開啟檔案…（Ctrl+O）'}, {act:'openUrl', ic:'web', label:'從網址', long:'從網址開啟…（Ctrl+Shift+O）'}, {act:'fileInfo', ic:'image', label:'檔案資訊', long:'檔案資訊（開啟花的時間、圖片格式）…'}],
+  openm:[{act:'open', ic:'open', label:'開啟', long:'開啟檔案…（Ctrl+O）'}, {act:'recent', ic:'open', label:'最近開啟', long:'最近開啟的檔案…'}, {act:'openUrl', ic:'web', label:'從網址', long:'從網址開啟…（Ctrl+Shift+O）'}, {act:'fileInfo', ic:'image', label:'檔案資訊', long:'檔案資訊（開啟花的時間、圖片格式）…'}],
   output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成可編輯的 Word 檔（.docx）…'}],
   pageAdd:[{act:'addPage', ic:'pageAdd', label:'加頁', long:'加入空白頁…'}, {act:'insertPdf', ic:'pageIns', label:'插入PDF', long:'從 PDF 插入頁面…'}],
   rotate:[{act:'rotL', ic:'rotL', label:'左轉', long:'向左轉 90°'}, {act:'rotR', ic:'rotR', label:'右轉', long:'向右轉 90°'}],
@@ -13159,6 +13220,7 @@ window.addEventListener('drop', e => {
 });
 window.addEventListener('beforeunload', e => { if (anyDirty()) { e.preventDefault(); e.returnValue = ''; } });
 $$('[data-need]').forEach(b => b.disabled = true);
+paintRecentWelcome();   // (the welcome screen at start: the recent files)
 updateUI();
 
 /* ====================================================================
@@ -13336,7 +13398,7 @@ function applyRibbon(){ $('#ribbon').classList.toggle('icons-only', !!RIBBON.ico
 let SET = null;   // the open settings window
 /* 設定檔: the program's settings — the localStorage keys starting with pdfeditor. — saved to a .json file as they are
    stored, and read back (importSettings) */
-const SETTINGS_SKIP = new Set(['pdfeditor.fontcat.v3', 'pdfeditor.fontcat.v2', 'pdfeditor.seenversion.v1']);   // this computer's font list cache; which version's notes were seen
+const SETTINGS_SKIP = new Set(['pdfeditor.fontcat.v3', 'pdfeditor.fontcat.v2', 'pdfeditor.seenversion.v1', 'pdfeditor.recent.v1']);   // (and the recent files: this computer's paths)   // this computer's font list cache; which version's notes were seen
 function settingsSnapshot(){
   const settings = {}; let read = true;
   try {
@@ -13806,7 +13868,7 @@ window.__pdfapp = {
       groups:[...p.querySelectorAll('.fi-img .fi-grp')].map(g => ({title:(g.querySelector('.fi-h') || {}).textContent || '', rows:[...g.querySelectorAll('.fi-row')].map(row)}))}; },
   fontIdGoogle:(fn, {timeout = 8000, deadline = 12000} = {}) => { FONTID.fetchCss = fn || null; FONTID.timeout = timeout; FONTID.deadline = deadline; },
   fontIdRecent:() => FONTID.recent.map(r => ({...r})),
-  slowOpenAfter:ms => { SLOW_OPEN = ms; }, pageCacheAfter:ms => { PAGE_CACHE_MS = ms; }, closeTab:i => closeTab(i), activeIndex:() => active, splitMin:n => { SPLIT_MIN = n; RW.split.clear(); }, splitPlan:i => splitPlan(i).then(p => p && p.parts.length), readWay:() => READ_WAY, rangeBytes:() => RANGE_BYTES, breakGeo:() => { GEO_DOC = {bytes:S.bytes, p:Promise.reject(new Error('test'))}; GEO_DOC.p.catch(() => {}); },
+  slowOpenAfter:ms => { SLOW_OPEN = ms; }, recentFiles, pageCacheAfter:ms => { PAGE_CACHE_MS = ms; }, closeTab:i => closeTab(i), activeIndex:() => active, splitMin:n => { SPLIT_MIN = n; RW.split.clear(); }, splitPlan:i => splitPlan(i).then(p => p && p.parts.length), readWay:() => READ_WAY, rangeBytes:() => RANGE_BYTES, breakGeo:() => { GEO_DOC = {bytes:S.bytes, p:Promise.reject(new Error('test'))}; GEO_DOC.p.catch(() => {}); },
   rw:{stats:() => ({...RW.stats, worker:RW.ok && !!RW.w}), fail:why => rwFail(why || 'test'), probe:rwProbe}, detectImages,
   S, setTool, renderForExport, renderRegion, setTheme, setPageColor, actions, scrollToPage, makeSample, pageChars:i => pageChars(i), getAnns, TBE:() => TBE && {i:TBE.i, html:TBE.el.innerHTML}, sel:() => AS && {id:AS.a.id, sub:AS.a.subtype, box:AS.box, rot:AS.rot || 0}, annRot, recolorShape, pdfeBlocks, applyTextFormat, textItems:i => pageTextItems(i), readRegion, ocrText:() => OCR.panel && OCR.panel.querySelector('.ocr-tx').value, ocrBox:() => OCR.box, tidyOcr, denoiseCanvas,
   fontCat:() => ({ok:FONTCAT.ok, fams:FONTCAT.fams.map(f => ({...f}))}), fontLoad:loadFontCatalog,
