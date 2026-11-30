@@ -1844,7 +1844,7 @@ async function backupDoc(d, force = false){
   const h = docField(d, 'handle');
   try {
     const u = await DESK.recovery.url(bkId(d), {name:docField(d, 'name'), path:h ? h.orig || h.path || null : null});
-    if (u) await fetch(u, {method:'POST', body:bytes});
+    if (u) { const r = await fetch(u, {method:'POST', body:bytes}); if (!r.ok && r.status !== 409) throw new Error(`${r.status} ${await r.text()}`); }   // (409: dropped meanwhile)
   } catch (e) { console.warn('備份失敗', e); BK.delete(d.id); }
 }
 function backupTick(force = false){ return Promise.all(docs.map(d => backupDoc(d, force))); }
@@ -1866,6 +1866,7 @@ async function offerRecovery(){
       const got = await readLocal(r.file, {quiet:true});
       await openInNewTab(got.data, r.name || '恢復的檔案.pdf', r.path ? {kind:'file', name:r.name, path:r.path, recovered:true} : null);
       S.dirty = true; updateUI(); renderTabs();
+      await backupDoc(activeDoc(), true);   // (backed up again as this run's before the old backup goes)
       await DESK.recovery.drop(r.id);
     } catch (e) { toast(`無法恢復「${r.name}」：${e.message || e}`, 'err'); }
   }
@@ -1891,7 +1892,7 @@ function hfPages(o, n){
 }
 const hfFill = (t, i, o) => String(t || '').replace(/\{頁碼\}/g, String(i + (o.start || 1))).replace(/\{總頁數\}/g, String(S.pages.length + (o.start || 1) - 1))
   .replace(/\{日期\}/g, (() => { const d = new Date(), p = v => String(v).padStart(2, '0'); return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())}`; })())
-  .replace(/\{檔名\}/g, S.name.replace(/\.pdf$/i, ''));
+  .replace(/\{檔名\}/g, () => S.name.replace(/\.pdf$/i, ''));   // (a function: a name with $ in it stays as it is)
 const hfRgb = h => { const m = /^#?([0-9a-f]{6})$/i.exec(h || ''); const v = m ? parseInt(m[1], 16) : 0; return [(v >> 16 & 255) / 255, (v >> 8 & 255) / 255, (v & 255) / 255]; };
 // the marks taken off a page (its own drawing as it was): their streams (marked PDFE_HF), or, once an edit has made the
 // page's content one stream, what in it is marked: the marks /PDFE_HF BMC … EMC, the q … Q around the page's own drawing

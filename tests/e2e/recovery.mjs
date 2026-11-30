@@ -29,6 +29,10 @@ check('a change not saved: backed up in the program\'s folder (not next to the f
 const firstBefore = fs.readFileSync(path.join(TMP, 'first.pdf'));
 app.process().kill('SIGKILL'); await new Promise(r => setTimeout(r, 1500));
 check('the program stopped: the backup is still there', backups().length === 1);
+// left over from an earlier run: a half-written backup and a backup without its notes
+fs.writeFileSync(path.join(dir, 'old-run-1.pdf.0123456789abcdef0123456789abcdef.tmp'), 'half');
+fs.writeFileSync(path.join(dir, 'old-run-2.pdf'), '%PDF-1.7 no notes with it');
+const firstBackup = backups().find(n => !n.startsWith('old-run'));
 
 // ---- the next start asks -------------------------------------------------------------------------------------------
 ({ app, win, Ev } = await start());
@@ -39,6 +43,9 @@ await Ev(() => [...document.querySelectorAll('#modal .mf button')].find(b => b.t
 { const s = await Ev(() => ({tabs:[...document.querySelectorAll('.dtab .nm')].map(x => x.textContent), w:window.__pdfapp.S.pages[0].w, h:window.__pdfapp.S.pages[0].h, dirty:window.__pdfapp.S.dirty, path:window.__pdfapp.S.handle && window.__pdfapp.S.handle.path}));
   check('恢復: opened with the change (the page turned), as not saved, belonging to its file', s.tabs.length === 2 && Math.abs(s.w - orig.h) < 1 && Math.abs(s.h - orig.w) < 1 && s.dirty && s.path === path.join(TMP, 'first.pdf'), s); }
 check('the file itself was never written', fs.readFileSync(path.join(TMP, 'first.pdf')).length > 0 && firstBefore.length > 0);
+{ const all = fs.readdirSync(dir);
+  check('…the restored document backed up again at once (this run), the old backup gone', backups().length === 1 && backups()[0] !== firstBackup && all.some(n => n === backups()[0].replace(/\.pdf$/, '.json')), all);
+  check('…what an earlier run left half-written or without its notes swept away', !all.some(n => n.startsWith('old-run')), all); }
 
 // ---- the tab closed without saving: its backup goes --------------------------------------------------------------------
 await Ev(() => window.__pdfapp.backupNow()); await win.waitForTimeout(2000);

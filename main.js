@@ -180,27 +180,33 @@ ipcMain.handle('pagecache:clear', async () => {   // → how many pictures were 
    backups (the window said which run it is: recovery:begin); a crash of the window keeps them; the next start offers them
    (recovery:list). The bytes come in as a stream (a one-time app://bundle/__backup/<token> the window posts to). */
 const rcDir = () => path.join(app.getPath('userData'), 'recovery');
-const rcTokens = new Map();   // token → {id, meta}
+const rcTokens = new Map();   // token → {id, gen, meta}
+const rcGen = new Map();      // id → how many times its backup was dropped (a write asked for before a drop is not kept)
 let recoveryRun = null, recoveryKeep = false;
 const rcId = id => typeof id === 'string' && /^[0-9a-z-]{1,64}$/i.test(id);
-ipcMain.handle('recovery:begin', (_e, run) => { if (rcId(run)) recoveryRun = run; });
+ipcMain.handle('recovery:begin', (_e, run) => { if (rcId(run)) { recoveryRun = run; recoveryKeep = false; } });   // (a window loaded again after a crash: a new run)
 ipcMain.handle('recovery:url', (_e, id, meta) => {
   if (!rcId(id) || !meta || typeof meta !== 'object') return null;
   const t = require('crypto').randomBytes(16).toString('hex');
-  rcTokens.set(t, { id, meta: { name: String(meta.name || '').slice(0, 300), path: typeof meta.path === 'string' ? meta.path : null, time: Date.now() } });
+  rcTokens.set(t, { id, gen: rcGen.get(id) || 0, meta: { name: String(meta.name || '').slice(0, 300), path: typeof meta.path === 'string' ? meta.path : null, time: Date.now() } });
   setTimeout(() => rcTokens.delete(t), 600000);
   return `app://bundle/__backup/${t}`;
 });
 ipcMain.handle('recovery:drop', async (_e, id) => {
   if (!rcId(id)) return;
+  rcGen.set(id, (rcGen.get(id) || 0) + 1);
+  for (const [t, j] of rcTokens) if (j.id === id) rcTokens.delete(t);
   for (const x of ['.pdf', '.json']) await fs.unlink(path.join(rcDir(), id + x)).catch(() => {});
 });
 ipcMain.handle('recovery:list', async () => {   // [{id, name, path, time, size, file}] of earlier runs
   const out = [];
   try {
-    for (const n of await fs.readdir(rcDir())) {
-      if (!n.endsWith('.json')) continue;
-      const id = n.slice(0, -5); if (recoveryRun && id.startsWith(recoveryRun + '-')) continue;
+    const names = await fs.readdir(rcDir()), has = new Set(names), mine = n => recoveryRun && n.startsWith(recoveryRun + '-');
+    // what an earlier run left half-written, or a backup without its notes (or notes without it): swept away
+    for (const n of names) if (!mine(n) && (n.endsWith('.tmp') || (n.endsWith('.pdf') && !has.has(n.slice(0, -4) + '.json')) || (n.endsWith('.json') && !has.has(n.slice(0, -5) + '.pdf')))) await fs.unlink(path.join(rcDir(), n)).catch(() => {});
+    for (const n of names) {
+      if (!n.endsWith('.json') || !has.has(n.slice(0, -5) + '.pdf')) continue;
+      const id = n.slice(0, -5); if (mine(id)) continue;
       try { const meta = JSON.parse(await fs.readFile(path.join(rcDir(), n), 'utf8')), file = path.join(rcDir(), id + '.pdf'), st = await fs.stat(file); out.push({ id, name: meta.name, path: meta.path, time: meta.time, size: st.size, file }); } catch (_) {}
     }
   } catch (_) {}
@@ -210,9 +216,14 @@ async function rcSave(tok, req){
   const job = rcTokens.get(tok); rcTokens.delete(tok);
   if (!job) return new Response('gone', { status: 410 });
   await fs.mkdir(rcDir(), { recursive: true });
-  const f = path.join(rcDir(), job.id + '.pdf'), tmp = f + '.tmp';
-  await fs.writeFile(tmp, Buffer.from(await req.arrayBuffer())); await fs.rename(tmp, f);
-  await fs.writeFile(path.join(rcDir(), job.id + '.json'), JSON.stringify(job.meta));
+  const f = path.join(rcDir(), job.id + '.pdf'), tmp = `${f}.${tok}.tmp`, meta = path.join(rcDir(), job.id + '.json');
+  const live = () => (rcGen.get(job.id) || 0) === job.gen;   // (dropped meanwhile: saved or closed)
+  const data = Buffer.from(await req.arrayBuffer());
+  if (!live()) return new Response('dropped', { status: 409 });
+  await fs.writeFile(tmp, data);
+  if (!live()) { await fs.unlink(tmp).catch(() => {}); return new Response('dropped', { status: 409 }); }
+  await fs.rename(tmp, f); await fs.writeFile(meta, JSON.stringify(job.meta));
+  if (!live()) { for (const x of [f, meta]) await fs.unlink(x).catch(() => {}); return new Response('dropped', { status: 409 }); }
   return new Response('ok');
 }
 // a normal quit: this run's backups go (a crash of the window keeps them)
