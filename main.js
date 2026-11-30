@@ -137,6 +137,36 @@ function safeName(n) {
   return s.slice(0, 200);
 }
 
+// 記住畫好的畫面: pictures of pages slow to draw, kept in the program's folder (userData/page-cache) and shown at once
+// when the same file is opened again (same path, size and time it was changed) until the page is drawn anew; at most
+// 300 MB, the least recently used go first. Only for the screen: printing and saving use the file itself.
+const PC_MAX = 300 << 20;
+const pcDir = () => path.join(app.getPath('userData'), 'page-cache');
+async function pcKey(p, size, page){
+  if (typeof p !== 'string' || !p || !Number.isInteger(page) || page < 0) return null;
+  const st = await fs.stat(p); if (!st.isFile() || st.size !== size) return null;   // (not the bytes the window has)
+  return require('crypto').createHash('sha1').update(`${path.resolve(p)}|${st.size}|${st.mtimeMs}|${page}`).digest('hex');
+}
+ipcMain.handle('pagecache:get', async (_e, p, size, page) => {
+  try {
+    const k = await pcKey(p, size, page); if (!k) return null;
+    const f = path.join(pcDir(), k + '.jpg'), b = await fs.readFile(f), now = new Date();
+    fs.utimes(f, now, now).catch(() => {});   // (used: kept longer)
+    return new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
+  } catch (_) { return null; }
+});
+ipcMain.handle('pagecache:put', async (_e, p, size, page, data) => {
+  try {
+    const k = await pcKey(p, size, page); if (!k) return false;
+    await fs.mkdir(pcDir(), { recursive: true });
+    await fs.writeFile(path.join(pcDir(), k + '.jpg'), toBuf(data));
+    const files = [];
+    for (const n of await fs.readdir(pcDir())) { try { const st = await fs.stat(path.join(pcDir(), n)); files.push({ n, size: st.size, t: st.mtimeMs }); } catch (_) {} }
+    let total = files.reduce((t, f) => t + f.size, 0);
+    for (const f of files.sort((a, b) => a.t - b.t)) { if (total <= PC_MAX) break; await fs.unlink(path.join(pcDir(), f.n)).catch(() => {}); total -= f.size; }
+    return true;
+  } catch (_) { return false; }
+});
 // a file read straight into the window: a one-time address (app://bundle/__file/<token>/…) the window fetches as a
 // stream — a large file copied through ipc messages is slow (600 MB: 10 s). Good for one read within a minute.
 const fileTokens = new Map();

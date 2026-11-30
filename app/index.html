@@ -1567,7 +1567,7 @@ async function loadDoc(bytes, {name, keepView = false, scrollToCurrent = false, 
     if (map) map.forEach((j, k) => { if (j >= 0 && old.has(j)) m.set(k, old.get(j)); });
     S.renderMs = m;
   }
-  if (!keepView) { S.hasGroups = null; S.pageFilter = 'all'; S.timing = T; S.renderMs = new Map(); }   // (an edit, undo or redo keeps both: only grouping and pasting make groups, and they say so)
+  if (!keepView) { S.hasGroups = null; S.pageFilter = 'all'; S.timing = T; S.renderMs = new Map(); if (T) T.ver = S.version; }   // (an edit, undo or redo keeps both: only grouping and pasting make groups, and they say so)
   else if (S.pageFilter && S.pageFilter !== 'all' && !shownPages().includes(S.current)) { const v = shownPages(); S.current = v.find(k => k > S.current) ?? v[v.length - 1]; }   // (pages added or taken away: a page shown)
   if (name) S.name = name;
   S.imgCache.clear(); S.annCache.clear(); S.linkCache.clear();
@@ -1576,6 +1576,7 @@ async function loadDoc(bytes, {name, keepView = false, scrollToCurrent = false, 
   const keepSel = keepView ? [...(S.thumbSel || [])].filter(i => i < pages.length) : [];
   S.thumbSel = new Set(keepSel.length ? keepSel : [S.current]);
   mountDoc({...(keepView && !scrollToCurrent ? {scroll:'anchor', anchorOffset} : {scroll:'current'}), prev});
+  if (!keepView) showKeptPages();
   if (old && old !== pdf) setTimeout(() => old.destroy(), 500);
 }
 // which old page each new page is: pdf-lib keeps a page's object number through an edit, so pages that
@@ -1646,7 +1647,40 @@ function mountDoc({scroll = 'current', anchorOffset = 0, scrollTop = 0, scrollLe
    where pages are drawn, and each picture on the pages (its kind, pixels, bytes; how long its page took to draw). A
    file whose first page took long (SLOW_OPEN) says so once and points here. */
 let SLOW_OPEN = 4000;
+/* 記住畫好的畫面 (main.js pagecache:*): a page that took PAGE_CACHE_MS or more to draw, in a file opened from the disk and
+   not edited, is kept as a picture (at most 2400 px across); opened again, the kept pictures of the pages in view are
+   put up at once and the pages drawn anew over them. Only for the screen. */
+let PAGE_CACHE_MS = 1500;
+const KEPT = new Set();   // 'version:page' kept already
+function keepable(){ const h = S.handle; return !!(DESK && DESK.pageCache && h && h.path && !h.word && S.timing && S.version === S.timing.ver); }
+async function keepPage(i){
+  const key = S.version + ':' + i, c = S.els[i] && S.els[i].querySelector('canvas.pc'); if (KEPT.has(key) || !c || !keepable()) return;
+  KEPT.add(key);
+  const k = Math.min(1, 2400 / Math.max(c.width, c.height)), oc = new OffscreenCanvas(Math.max(1, Math.round(c.width * k)), Math.max(1, Math.round(c.height * k)));
+  oc.getContext('2d').drawImage(c, 0, 0, oc.width, oc.height);
+  try {
+    const data = new Uint8Array(await (await oc.convertToBlob({type:'image/jpeg', quality:.85})).arrayBuffer());
+    if (await DESK.pageCache.put(S.handle.path, S.bytes.length, i, data)) RW.stats.cachePut = (RW.stats.cachePut || 0) + 1;
+  } catch (_) {}
+}
+async function showKeptPages(){
+  if (!keepable()) return;
+  const ver = S.version, path = S.handle.path, size = S.bytes.length;
+  for (const i of pagesInView(viewer.clientHeight * 0.6).slice(0, 4)) {
+    let data = null; try { data = await DESK.pageCache.get(path, size, i); } catch (_) {}
+    if (!data || ver !== S.version) continue;
+    const el = S.els[i]; if (!el || el.querySelector('canvas.pc')) continue;   // (drawn already)
+    try {
+      const bmp = await createImageBitmap(new Blob([data], {type:'image/jpeg'}));
+      if (ver !== S.version || el.querySelector('canvas.pc')) { bmp.close(); continue; }
+      const c = bitmapCanvas(bmp); c.className = 'pc';
+      el.insertBefore(c, el.firstChild); const ld = el.querySelector('.ld'); if (ld) ld.remove();
+      RW.stats.cacheHit = (RW.stats.cacheHit || 0) + 1;
+    } catch (_) {}
+  }
+}
 function pageDrawn(i, ms, r){
+  if (ms >= PAGE_CACHE_MS) keepPage(i);
   if (S.renderMs && !S.renderMs.has(i)) S.renderMs.set(i, ms);   // (its first drawing)
   const T = S.timing; if (!T) return;
   if (r && r.docMs != null && T.workerLoad == null) T.workerLoad = r.docMs;
@@ -1937,7 +1971,7 @@ const RW = {ws:[], ok:typeof Worker === 'function' && typeof OffscreenCanvas ===
   here:new Set(),   // 'version:page' drawn in the window (they need SVG filters: a soft mask, a transfer function)
   split:new Map(),  // 'version:page' → Promise<plan | null> (多核心解圖)
   nat:[],           // JPEGs each worker decoded with the browser's decoder
-  stats:{pages:0, thumbs:0, boxes:0, renderBoxes:0, native:0, main:0, fallback:0, here:0, hereDrawn:0, split:0, splitParts:0, thumbCopy:0, why:''}};   // (main: drawn in the window though the worker could have; hereDrawn: pages that need the window)
+  stats:{pages:0, thumbs:0, boxes:0, renderBoxes:0, native:0, main:0, fallback:0, here:0, hereDrawn:0, split:0, splitParts:0, thumbCopy:0, cachePut:0, cacheHit:0, why:''}};   // (main: drawn in the window though the worker could have; hereDrawn: pages that need the window)
 Object.defineProperty(RW, 'w', {get:() => RW.ws[0] || null});   // (worker 0: pages and thumbnails)
 const RW_LIMIT = 120000;   // (no answer for two minutes: the worker is taken to be stuck, the window draws)
 const RW_MAX = Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));   // workers drawing one page in parts
@@ -13723,7 +13757,7 @@ window.__pdfapp = {
       groups:[...p.querySelectorAll('.fi-img .fi-grp')].map(g => ({title:(g.querySelector('.fi-h') || {}).textContent || '', rows:[...g.querySelectorAll('.fi-row')].map(row)}))}; },
   fontIdGoogle:(fn, {timeout = 8000, deadline = 12000} = {}) => { FONTID.fetchCss = fn || null; FONTID.timeout = timeout; FONTID.deadline = deadline; },
   fontIdRecent:() => FONTID.recent.map(r => ({...r})),
-  slowOpenAfter:ms => { SLOW_OPEN = ms; }, splitMin:n => { SPLIT_MIN = n; RW.split.clear(); }, splitPlan:i => splitPlan(i).then(p => p && p.parts.length), readWay:() => READ_WAY, rangeBytes:() => RANGE_BYTES, breakGeo:() => { GEO_DOC = {bytes:S.bytes, p:Promise.reject(new Error('test'))}; GEO_DOC.p.catch(() => {}); },
+  slowOpenAfter:ms => { SLOW_OPEN = ms; }, pageCacheAfter:ms => { PAGE_CACHE_MS = ms; }, closeTab:i => closeTab(i), activeIndex:() => active, splitMin:n => { SPLIT_MIN = n; RW.split.clear(); }, splitPlan:i => splitPlan(i).then(p => p && p.parts.length), readWay:() => READ_WAY, rangeBytes:() => RANGE_BYTES, breakGeo:() => { GEO_DOC = {bytes:S.bytes, p:Promise.reject(new Error('test'))}; GEO_DOC.p.catch(() => {}); },
   rw:{stats:() => ({...RW.stats, worker:RW.ok && !!RW.w}), fail:why => rwFail(why || 'test'), probe:rwProbe}, detectImages,
   S, setTool, renderForExport, renderRegion, setTheme, setPageColor, actions, scrollToPage, makeSample, pageChars:i => pageChars(i), getAnns, TBE:() => TBE && {i:TBE.i, html:TBE.el.innerHTML}, sel:() => AS && {id:AS.a.id, sub:AS.a.subtype, box:AS.box, rot:AS.rot || 0}, annRot, recolorShape, pdfeBlocks, applyTextFormat, textItems:i => pageTextItems(i), readRegion, ocrText:() => OCR.panel && OCR.panel.querySelector('.ocr-tx').value, ocrBox:() => OCR.box, tidyOcr, denoiseCanvas,
   fontCat:() => ({ok:FONTCAT.ok, fams:FONTCAT.fams.map(f => ({...f}))}), fontLoad:loadFontCatalog,

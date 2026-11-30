@@ -559,6 +559,15 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 - 視窗的 pdf.js 不再拿整份複本：`rangeSource` 用 `PDFDataRangeTransport` 只給它要的段落（`disableAutoFetch`）；頁面與圖片在 render worker 畫，視窗只讀文字、註解、頁面大小、字型。
 - 量測（600 MB 類似檔案）：從磁碟讀取 5.8 → 2.5 秒、解析 0.57 → 0.1 秒；畫這頁約 8 秒（13 張大圖的解碼，檔案本身的成本）。
 
+### 3.9.39 多核心解圖、記住畫好的畫面（v4.15.0）
+- 使用者的海報（v4.14.1 後）：讀檔 1.8 秒，這頁畫了 26.2 秒（9 張 4961 × 3508 Flate 圖）。使用者選了「多核心解圖」與「記住畫好的畫面」；兩者都只影響螢幕，列印與存檔用檔案本身。
+- render worker 改成可以有好幾個（`RW.ws`，`rwWorker(k)`；`RW.w` 是第 0 個：頁面、縮圖、圖片位置）。worker 的文件都用 `PDFDataRangeTransport` 向視窗要段落（`range` → `rwServe` → `range-data`），不再傳整份複本；`RW.src` 記每個文件鍵的位元組（`base`，加上 `tail`）。
+- 多核心解圖（`splitRender`、`makeSplit`）：檔案 ≥ `SPLIT_MIN`（24 MB）時，頁面圖片總量 ≥ 24 MB 且有兩張以上，就在頁面繪圖指令的最外層（`q…Q`、`BT…ET`、`BMC/BDC…EMC`、單一指令）切成 `RW_MAX`（核心數 − 1，2～4）段，每段圖片量差不多；之前在最外層設定的狀態（cm、gs、顏色…）在每段開頭再設一次。每段是「原檔＋一段增量更新」（`incrementalTail`：新的內容串流、指向它的頁面、自己的 xref 與 trailer，/Prev 指回原本的；新物件號碼取 `/Size` 之後，pdf-lib 不算物件串流本身），各由一個 worker 畫在透明底上（`clear`），依序疊在白底上；只有最後一段畫註解。混合模式、柔和遮罩、最外層的裁切、沒關好的區塊、加密檔：不切。任一段失敗就整頁一次畫。圖片位置由各段合併。
+- 縮圖：頁面已經畫好就直接縮小（`thumbCopy`），不再畫一次。
+- 記住畫好的畫面（`keepPage`、`showKeptPages`；main.js `pagecache:get/put`）：從磁碟開啟、沒編輯過（`S.timing.ver`）的檔案，畫了 1.5 秒以上的頁面存成 JPEG（最長邊 2400 px）在 `userData/page-cache`，鍵是路徑＋大小＋修改時間＋頁碼（大小要等於視窗裡的位元組數）；再開時先把可見頁面的圖放上去，畫好再換掉。最多 300 MB，最久沒用的先刪。Word 轉來的不存。
+- 量測（600 MB、13 張圖、4 核心）：第一個頁面 11.8 → 5.4 秒（這頁 8.2 → 3.7 秒）；再開時 1.7 秒就看到記住的畫面。
+- 測試：`parallel-render.mjs`（切開畫與一次畫逐像素比對、混合模式不切、編輯後再切、縮圖直接縮小、圖片位置）、`page-cache.mjs`。
+
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
 - 檢視列（v1.0.25）：`#viewbar` 的項目不會被壓縮（`flex-shrink:0`）。`fitViewbar()`（ResizeObserver）在放不下時依序加上 `c1`～`c5`：拿掉「縮放」「檢視」小標籤、縮放按鈕只留圖示、檢視模式只留圖示（「封面單獨」→「封面」）、輔助工具與圖層只留圖示、縮小間距；還是放不下就用滾輪左右捲動（`wheelSideways`，和上方工具列共用）。按鈕文字包在 `<span class="vt">` 裡，新增按鈕時也要這樣包。

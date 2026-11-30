@@ -8,6 +8,10 @@ contextBridge.exposeInMainWorld('desktop', {
   openDialog: () => ipcRenderer.invoke('file:open-dialog'),
   readFile: (p, opts) => ipcRenderer.invoke('file:read', p, opts),
   fileUrl: (p, opts) => ipcRenderer.invoke('file:url', p, opts),
+  pageCache: {
+    get: (p, size, page) => ipcRenderer.invoke('pagecache:get', p, size, page),
+    put: (p, size, page, data) => ipcRenderer.invoke('pagecache:put', p, size, page, data),
+  },
   decryptPdf: bytes => ipcRenderer.invoke('pdf:decrypt', bytes),
   writeFile: (p, data) => ipcRenderer.invoke('file:write', p, data),
   saveAs: (name, data, opts) => ipcRenderer.invoke('file:save-as', name, data, opts),
