@@ -2052,7 +2052,7 @@ async function showSplit(){
     <label class="set-opt"><input type="radio" name="spm" id="spEvery" checked> 每 <input type="number" id="spN" min="1" max="${n}" value="${Math.min(n, 10)}" style="width:64px"> 頁一個檔案</label>
     <label class="set-opt"><input type="radio" name="spm" id="spEach"> 每一頁各一個檔案</label>
     <label class="set-opt"><input type="radio" name="spm" id="spRanges"> 依範圍：<input id="spR" class="ex-in" placeholder="例如 1-3, 4-6, 7-" style="width:200px"></label>
-    <div class="note">檔名會加上頁碼，例如「${esc(base)}_第1-3頁.pdf」；同名的檔案不會被覆蓋。</div>
+    <div class="note">檔名會加上頁碼，例如「${esc(base)}_第1-3頁.pdf」；同名的檔案不會被覆蓋。書籤、表單欄位和圖層不會帶到分割後的檔案。</div>
     <div class="hf-row">存到：<span id="spDir" style="flex:1;word-break:break-all">${esc(dir)}</span><button class="btn" id="spPick">選擇資料夾…</button></div>`;
   body.querySelector('#spPick').onclick = async () => { const d = await DESK.exportImages.chooseDir(dir, '選擇分割後的檔案要存到哪裡'); if (d) { dir = d; body.querySelector('#spDir').textContent = d; } };
   body.querySelector('#spR').onfocus = () => { body.querySelector('#spRanges').checked = true; };
@@ -2072,7 +2072,8 @@ async function showSplit(){
   busy(true, '分割中…');
   try {
     const src = await PDFDocument.load(S.bytes, {ignoreEncryption:true, updateMetadata:false});
-    const plan = await DESK.exportImages.plan(dir, '', gs.map(g => `${base}_${pagesLabel(g)}.pdf`), 'rename');
+    if (src.isEncrypted) { toast('這份 PDF 有加密保護，無法分割', 'err'); return; }
+    const plan = await DESK.exportImages.plan(dir, '', gs.map(g => `${base.slice(0, 120)}_${pagesLabel(g)}.pdf`), 'rename');
     for (let k = 0; k < gs.length; k++) {
       const out = await PDFDocument.create(); (await out.copyPages(src, gs[k])).forEach(p => out.addPage(p));
       await DESK.exportImages.write(dir, '', plan.files[k].name, await out.save());
@@ -2087,7 +2088,7 @@ async function showMerge(){
   const items = docs.filter(d => docField(d, 'bytes')).map(d => ({name:docField(d, 'name'), get bytes(){ return docField(d, 'bytes'); }, on:true}));
   const body = document.createElement('div'); body.style.cssText = 'width:min(560px,86vw);display:grid;gap:8px';
   const paint = () => {
-    body.innerHTML = `<div>依照下面的順序合併成一份新的 PDF（勾選要合併的；原本的檔案都不會改變）：</div>
+    body.innerHTML = `<div>依照下面的順序合併成一份新的 PDF（勾選要合併的；原本的檔案都不會改變。書籤、表單欄位和圖層不會帶過去）：</div>
       <div class="mg-list" style="max-height:46vh;overflow:auto">${items.map((it, k) => `<div class="rf-row" data-mg="${k}"><label class="set-opt" style="flex:1;min-width:0"><input type="checkbox"${it.on ? ' checked' : ''}> <b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.name)}</b></label>
         <button class="rf-x" data-up title="往上"${k ? '' : ' disabled'}>↑</button><button class="rf-x" data-down title="往下"${k < items.length - 1 ? '' : ' disabled'}>↓</button><button class="rf-x" data-del title="從清單拿掉">×</button></div>`).join('') || '<div class="empty-note">還沒有檔案</div>'}</div>
       <div><button class="btn" data-add>加入檔案…</button></div>`;
@@ -2101,7 +2102,7 @@ async function showMerge(){
       const list = await DESK.openDialog();
       for (const p of (Array.isArray(list) ? list : list ? [list] : [])) {
         if (WORD_EXT.test(p)) { toast('Word 檔請先開啟成分頁，再合併', 'err'); continue; }
-        try { const r = await readLocal(p), rd = await readablePdf(r.data); if (rd.state === 'unsupported') { toast(`「${r.name}」有密碼保護，無法合併`, 'err'); continue; } items.push({name:r.name, bytes:rd.bytes, on:true}); } catch (err) { toast(`讀不到「${baseName(p)}」`, 'err'); }
+        try { const r = await readLocal(p); if (!isPdfBytes(r.data)) { toast(`「${r.name}」不是 PDF 檔`, 'err'); continue; } const rd = await readablePdf(r.data); if (rd.state === 'unsupported') { toast(`「${r.name}」有密碼保護，無法合併`, 'err'); continue; } items.push({name:r.name, bytes:rd.bytes, on:true}); } catch (err) { toast(`讀不到「${baseName(p)}」`, 'err'); }
       }
       paint();
     }
@@ -2115,7 +2116,7 @@ async function showMerge(){
   let bytes;
   try {
     const out = await PDFDocument.create();
-    for (const it of go) { const src = await PDFDocument.load(it.bytes, {ignoreEncryption:true, updateMetadata:false}); (await out.copyPages(src, src.getPageIndices())).forEach(p => out.addPage(p)); }
+    for (const it of go) { const src = await PDFDocument.load(it.bytes, {ignoreEncryption:true, updateMetadata:false}); if (src.isEncrypted) { toast(`「${it.name}」有加密保護，無法合併`, 'err'); return; } (await out.copyPages(src, src.getPageIndices())).forEach(p => out.addPage(p)); }
     bytes = await out.save();
   } catch (e) { toast('合併失敗：' + (e.message || e), 'err'); return; }
   finally { busy(false); }

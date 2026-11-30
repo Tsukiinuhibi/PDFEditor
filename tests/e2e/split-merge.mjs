@@ -1,7 +1,7 @@
 // 分割與合併 (加頁 ▾): 分割 cuts the open document into several files (every N pages, each page, or ranges such as
 // 1-3, 4-6, 7-) in a chosen folder, never over a file that is there; 合併 puts open documents and files from the disk
 // together, in the order set, into a new tab (not saved yet: nothing on the disk changes).
-import { launchPath, TMP } from './_env.mjs';
+import { launchPath, TMP, ROOT } from './_env.mjs';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import fs from 'fs';
 import path from 'path';
@@ -62,6 +62,29 @@ await press('合併'); await win.waitForTimeout(3500);
   const t = await Ev(async () => { const S = window.__pdfapp.S, out = []; for (const pg of S.pages) out.push((await pg.page.getTextContent()).items.map(x => x.str).join('')); return out; });
   check('合併: a new tab, not saved yet, with B, then A, then C', st.name === '合併.pdf' && st.dirty && JSON.stringify(t) === JSON.stringify(['B1', 'B2', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'C1']), {st, t}); }
 check('the files merged are not changed', fs.readFileSync(A).equals(aBefore) && fs.existsSync(B) && fs.existsSync(C));
+
+// ---- what cannot be split or merged: a file still encrypted (a signed 「限制編輯」 one), a file that is not a PDF -----------
+await Ev(() => { window.__toasts = []; new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => n.classList && n.classList.contains('toast') && window.__toasts.push(n.textContent))))
+  .observe(document.querySelector('#toasts'), {childList:true}); });
+const toasts = () => Ev(() => window.__toasts.splice(0));
+const ENC = path.join(outDir, 'signed.pdf'); fs.copyFileSync(path.join(ROOT, 'tests', 'e2e', 'fixtures', 'encrypted', 'signed-aes128.pdf'), ENC);
+await app.evaluate(({BrowserWindow}, p) => BrowserWindow.getAllWindows()[0].webContents.send('open-path', p), ENC); await win.waitForTimeout(3000);
+await toasts();
+for (const n of files()) if (n !== 'signed.pdf') fs.unlinkSync(path.join(outDir, n));
+await Ev(() => { window.__pdfapp.actions.splitPdf(); }); await win.waitForTimeout(700);
+await set('#spEach', true); await press('分割'); await win.waitForTimeout(2500);
+{ const t = await toasts(), f = files().filter(n => n !== 'signed.pdf');
+  check('分割 an encrypted file: said so, nothing written', t.some(x => /加密/.test(x)) && f.length === 0, {t, f}); }
+const NOTPDF = path.join(TMP, '假的.pdf'); fs.writeFileSync(NOTPDF, 'just some text, not a PDF at all');
+await app.evaluate(({ipcMain}, p) => { ipcMain.removeHandler('file:open-dialog'); ipcMain.handle('file:open-dialog', () => [p]); }, NOTPDF);
+await Ev(() => { window.__pdfapp.actions.mergePdf(); }); await win.waitForTimeout(800);
+await Ev(() => [...document.querySelectorAll('#modal button')].find(b => /加入檔案/.test(b.textContent)).click()); await win.waitForTimeout(1500);
+{ const t = await toasts(), rows = await Ev(() => document.querySelectorAll('#modal [data-mg]').length);
+  check('加入檔案 that is not a PDF: said so, not listed', t.some(x => /不是 PDF/.test(x)) && rows === 4, {t, rows}); }
+const tabs0 = await Ev(() => document.querySelectorAll('.dtab').length);
+await press('合併'); await win.waitForTimeout(2500);
+{ const t = await toasts(), tabs = await Ev(() => document.querySelectorAll('.dtab').length);
+  check('合併 with the encrypted file: said so, no new tab', t.some(x => /加密/.test(x)) && tabs === tabs0, {t, tabs, tabs0}); }
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 await app.evaluate(({app}) => app.exit(0)).catch(() => {});
