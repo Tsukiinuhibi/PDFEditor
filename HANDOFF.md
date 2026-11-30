@@ -586,6 +586,15 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 - **塗黑**（工具在〔標示 ▾〕，`addRedactMark`、`applyRedact`）：先標記（Square 標 `PDFE_Redact`，內文「塗黑範圍…」，清單上叫「塗黑範圍」），〔套用塗黑（N 處）〕後，有標記的頁整頁畫成一張圖（最多 300 dpi、4000 萬像素），框塗黑，頁面只剩那張圖（Annots、Thumb、PieceInfo、各種 Box、Group、StructParents、Metadata、UserUnit 都刪，MediaBox＝CropBox，Rotate 0）。頁上的表單欄位拿掉（`dropWidget`：欄位沒有別頁的 widget 就整個從 AcroForm 移除，連值一起），文件的 StructTreeRoot、MarkInfo 刪掉（ActualText、Alt 會留著頁面的字），別頁註解指向被刪註解的 IRT／Popup／Parent 拿掉，最後把文件裡已經沒人指到的物件全部刪掉（不然 pdf-lib 照樣會寫出舊的頁面內容）。書籤、文件資訊不動（對話框有說）。有標記還沒套用就另存或列印，會先問（`redactPending`：返回／仍要…／先套用塗黑）。其他頁不動，一步復原。
 - 測試：`recent-files.mjs`、`recovery.mjs`、`page-marks.mjs`、`split-merge.mjs`、`compress.mjs`、`poster-size.mjs`、`redact.mjs`。
 
+### 3.9.41 填寫表單、比對兩個版本（v4.17.0）
+- **填寫表單**（〔簽名 ▾〕→〔填寫表單〕，或用選取工具點頁面上的欄位；`formWidgets`、`fieldClicked`、`formFields`、`showFillForm`、`fillFields`）：
+  - 欄位在頁面上有 `.fldhit` 點擊區（`ensureOverlay` 加，選取工具才看得到）。核取方塊／單選按鈕點一下直接改（`FF_BUSY` 防連點），其他欄位開視窗並跳到那一欄。
+  - 視窗的欄位用 pdf-lib 從目前的 bytes 讀（另外 load 一份，不動 S 的）：文字（多行、密碼、MaxLen）、核取方塊、同名但 on-state 不同的核取方塊（Yes／No）和單選按鈕都當成「選一個狀態」（有 /Opt 就用 /Opt 顯示）、下拉與清單（存的值 vs 顯示的字分開，可編輯下拉的自訂值也列出，多選清單）。隱藏欄位不列；按鈕、簽章欄位、rich text 不列。名稱用 /TU，沒有就用最後一段，重複時用全名。
+  - 只寫使用者改過的欄位（文字比較時 \r\n 正規化）：按鈕直接寫 /V 和每個 widget 的 /AS（pdf-lib 的 check() 只認第一個 on-state）；下拉／清單直接寫 /V（存的值）和清單的 /I（pdf-lib 的 select() 要顯示的字，存的值不同時會丟錯或把下拉變成可編輯）。
+  - 外觀只重畫改過的文字／選單欄位：字有非拉丁就嵌思源黑體子集，否則 Helvetica；選單暫時把 /V 換成顯示的字再畫，畫完 /V、/I、/DA 都還原。最後 `doc.formCache.value = undefined`，讓 `doc.save()` 不再用 Helvetica 重畫所有沒外觀的欄位（中文表單會丟 WinAnsi 錯）。一個都寫不進去就不算修改（不留復原步驟）。
+- **比對兩個版本**（〔開啟 ▾〕→〔比對版本〕；`showCompare`、`showCompareResult`、`cmpDiff`、`pixelDiff`）：目前的文件和另一個開著的分頁或磁碟上的 PDF 逐頁比（第 k 頁對第 k 頁）。文字：pdf.js 的文字切成字（中文一字一個），去掉頭尾相同的部分後做 LCS（超過 400 萬格就整段當不同）；畫面：兩頁用同一比例畫小（寬 600 px 以內），6 px 方格比色差，相鄰的方格合成一個框。結果視窗左邊頁面清單，右邊兩張圖加紅框、文字差異（只在另一版：紅色刪除線；只在目前的文件：綠色底線）。另一份用自己的 PDFWorker 開，視窗關掉就 destroy。
+- 測試：`forms.mjs`、`forms-tricky.mjs`、`compare.mjs`。
+
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
 - 檢視列（v1.0.25）：`#viewbar` 的項目不會被壓縮（`flex-shrink:0`）。`fitViewbar()`（ResizeObserver）在放不下時依序加上 `c1`～`c5`：拿掉「縮放」「檢視」小標籤、縮放按鈕只留圖示、檢視模式只留圖示（「封面單獨」→「封面」）、輔助工具與圖層只留圖示、縮小間距；還是放不下就用滾輪左右捲動（`wheelSideways`，和上方工具列共用）。按鈕文字包在 `<span class="vt">` 裡，新增按鈕時也要這樣包。
