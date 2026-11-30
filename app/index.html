@@ -2880,7 +2880,7 @@ async function getAllAnns(i){
     const o = {id:a.id, subtype:a.subtype, x, y, w:Math.abs(r[2] - r[0]), h:Math.abs(r[3] - r[1]),
       contents, author, sig:isSig, noap:a.subtype === 'Text' && !a.hasAppearance, flagHidden:!!(a.annotationFlags & 2), mdate:a.modificationDate || a.creationDate || null,
       popupBox:a.popupRef && popups[a.popupRef] ? vbox(popups[a.popupRef]) : null,
-      label: isSig ? '數位簽章欄位' : (ANN_LABEL[a.subtype] + (author ? ' · ' + author : ''))};
+      label: isSig ? '數位簽章欄位' : ((a.subtype === 'Square' && /^塗黑範圍/.test(contents) ? '塗黑範圍' : ANN_LABEL[a.subtype]) + (author ? ' · ' + author : ''))};   // (塗黑: a mark not applied yet)
     if (a.subtype === 'Ink' && a.inkLists) {
       o.ink = a.inkLists.map(fl => { const pts = []; for (let k = 0; k + 1 < fl.length; k += 2) { const v = pg.vp1.convertToViewportPoint(fl[k], fl[k + 1]); pts.push({x:v[0], y:v[1]}); } return pts; });
       o.inkColor = hex(a.color) || '#000000'; o.inkWidth = (a.borderStyle && a.borderStyle.width) || 1; o.inkOpacity = a.opacity ?? 1;

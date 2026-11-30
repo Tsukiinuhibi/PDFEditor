@@ -576,6 +576,16 @@ npm start          # 開啟程式（開發模式不會檢查更新）
   - 記住畫好的畫面：設定 → 外觀可以關掉（`pdfeditor.pagecache.v1`，關掉時一併清除）、〔清除記住的畫面〕（`pagecache:clear`）；30 天沒用自動刪除；先寫暫存檔再改名；放上的預覽圖標 `data-kept`，取色、快照、底圖都不讀它，頁面畫不出來時拿掉。
 - 測試：`parallel-render.mjs`（切開畫與一次畫逐像素比對、混合模式不切、編輯後再切、縮圖直接縮小、圖片位置）、`page-cache.mjs`。
 
+### 3.9.40 使用者要的七項功能（v4.16.0）
+- **最近開啟的檔案**（`recentFiles`、`addRecent`、`showRecent`、`paintRecentWelcome`）：從磁碟開啟的 PDF 與 Word（`openFile` 有 `handle.path` 時記下），最多 15 筆，在〔開啟 ▾〕→〔最近開啟〕與歡迎畫面；點了先 `file:exists`，不在就提示並移除。存 `pdfeditor.recent.v1`，在 `SETTINGS_SKIP`（不匯出）。
+- **自動備份未存檔的修改**（`backupDoc`、`backupTick`、`offerRecovery`；main.js `recovery:*`）：每 15 秒看一次，有未存修改且備份比修改舊的文件（一般 20 秒、50 MB 以上 2 分鐘一次）用 POST 串流寫到 `userData/recovery/<執行代號>-<文件 id>.pdf/.json`（`app://bundle/__backup/<token>`）。另存、關分頁、正常結束（main `will-quit` 刪這次執行的）就刪；畫面當掉（`render-process-gone`）會保留。下次啟動列出之前留下的，〔恢復〕開成未存檔的分頁（handle 指向原檔，另存時建議同一資料夾、不能覆蓋原檔），〔全部捨棄〕刪掉。注意：這不是「自動存檔」——原檔一律不寫。
+- **頁碼、頁首頁尾、浮水印**（`showPageMarks`、`applyPageMarks`，〔加頁 ▾〕）：每頁加獨立的內容串流（標 `PDFE_HF`），頁面原本的內容包在 q…Q 裡；再套用先拿掉舊的（`hfStrip`），〔移除全部〕全部拿掉。位置依看到的頁面（旋轉頁也正），思源黑體只嵌入用到的字；{頁碼} {總頁數} {日期} {檔名}；範圍：全部／指定／單數／雙數、第一頁不加。浮水印可設字級、顏色、透明度（ExtGState ca）、角度、放在內容下方。設定記在 `pdfeditor.pagemarks.v1`。
+- **分割與合併**（`showSplit`、`showMerge`，〔加頁 ▾〕）：分割每 N 頁／每頁／範圍（`splitRanges`：「1-3, 4-6, 7-」），檔名「原名_第1-3頁.pdf」，用 `export:plan`（rename）不覆蓋任何檔；資料夾預設原檔所在處。合併：開著的分頁與〔加入檔案…〕（Word 檔要先開成分頁；有密碼的拒絕），↑↓ 調順序，結果開成新分頁「合併.pdf」（未存）。
+- **壓縮另存**（`showCompress`，〔輸出 ▾〕）：另存新檔，目前的文件與原檔不變。保留文字：依圖片被畫出的最大尺寸算需要的像素（螢幕 100／一般列印 150／高品質 300 dpi），8 位元灰階或 RGB 的 JPEG／Flate（含 PNG 預測）縮小成 JPEG（`imageBitmapOf`、`compressKeep`，SMask 保留），變小不到 10% 就不換；每頁轉成一張圖（`compressFlat`，用 render worker 畫）。`stripExif` 搬到 `app/jpeg.mjs` 兩邊共用（視窗不能 import pdf-worker.mjs：那會讓 pdf.js 改成同執行緒）。
+- **海報列印 印成 A3～A0**（`POSTER_SIZES`、`posterPct`）：選了就算出第一頁要放大的 %（A4 → A1 = 283 %）。分割列印本身是原有的「海報」版面。
+- **塗黑**（工具在〔標示 ▾〕，`addRedactMark`、`applyRedact`）：先標記（Square 標 `PDFE_Redact`，內文「塗黑範圍…」，清單上叫「塗黑範圍」），〔套用塗黑（N 處）〕後，有標記的頁整頁畫成一張圖（最多 300 dpi、4000 萬像素），框塗黑，頁面只剩那張圖（Annots、Thumb、PieceInfo、各種 Box、Group、StructParents、Metadata 都刪，Rotate 0）。其他頁不動，一步復原。
+- 測試：`recent-files.mjs`、`recovery.mjs`、`page-marks.mjs`、`split-merge.mjs`、`compress.mjs`、`poster-size.mjs`、`redact.mjs`。
+
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
 - 檢視列（v1.0.25）：`#viewbar` 的項目不會被壓縮（`flex-shrink:0`）。`fitViewbar()`（ResizeObserver）在放不下時依序加上 `c1`～`c5`：拿掉「縮放」「檢視」小標籤、縮放按鈕只留圖示、檢視模式只留圖示（「封面單獨」→「封面」）、輔助工具與圖層只留圖示、縮小間距；還是放不下就用滾輪左右捲動（`wheelSideways`，和上方工具列共用）。按鈕文字包在 `<span class="vt">` 裡，新增按鈕時也要這樣包。
