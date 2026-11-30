@@ -1922,15 +1922,29 @@ async function drawSmall(page, k){
   await page.render({canvasContext:g, viewport:vp, annotationMode:pdfjsLib.AnnotationMode.ENABLE}).promise;
   return c;
 }
-// the squares (B × B pixels, at scale k) drawn differently: [[x, y]] in page units
+// the areas drawn differently (at scale k): squares of B × B pixels that differ, those next to each other (a square
+// apart at most) taken together, each area's box: [{x, y, w, h}] in page units
 function pixelDiff(ca, cb, k, B = 6){
   const w = Math.min(ca.width, cb.width), h = Math.min(ca.height, cb.height); if (!w || !h) return [];
-  const da = ca.getContext('2d').getImageData(0, 0, w, h).data, db = cb.getContext('2d').getImageData(0, 0, w, h).data, out = [];
-  for (let by = 0; by < h; by += B) for (let bx = 0; bx < w; bx += B) {
-    let hit = false;
-    for (let y = by; y < Math.min(h, by + B) && !hit; y++) for (let x = bx; x < Math.min(w, bx + B); x++) { const o = (y * w + x) * 4;
-      if (Math.abs(da[o] - db[o]) + Math.abs(da[o + 1] - db[o + 1]) + Math.abs(da[o + 2] - db[o + 2]) > 96) { hit = true; break; } }
-    if (hit) out.push([bx / k, by / k]);
+  const da = ca.getContext('2d').getImageData(0, 0, w, h).data, db = cb.getContext('2d').getImageData(0, 0, w, h).data;
+  const gw = Math.ceil(w / B), gh = Math.ceil(h / B), hit = new Uint8Array(gw * gh);
+  for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
+    let on = 0;
+    for (let y = gy * B; y < Math.min(h, gy * B + B) && !on; y++) for (let x = gx * B; x < Math.min(w, gx * B + B); x++) { const o = (y * w + x) * 4;
+      if (Math.abs(da[o] - db[o]) + Math.abs(da[o + 1] - db[o + 1]) + Math.abs(da[o + 2] - db[o + 2]) > 96) { on = 1; break; } }
+    hit[gy * gw + gx] = on;
+  }
+  const seen = new Uint8Array(gw * gh), out = [];
+  for (let s = 0; s < hit.length; s++) {
+    if (!hit[s] || seen[s]) continue;
+    let x0 = gw, y0 = gh, x1 = 0, y1 = 0; const stack = [s]; seen[s] = 1;
+    while (stack.length) {
+      const c = stack.pop(), cx = c % gw, cy = (c - cx) / gw;
+      x0 = Math.min(x0, cx); y0 = Math.min(y0, cy); x1 = Math.max(x1, cx); y1 = Math.max(y1, cy);
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const nx = cx + dx, ny = cy + dy, n = ny * gw + nx;
+        if (nx >= 0 && ny >= 0 && nx < gw && ny < gh && hit[n] && !seen[n]) { seen[n] = 1; stack.push(n); } }
+    }
+    out.push({x:x0 * B / k, y:y0 * B / k, w:(x1 - x0 + 1) * B / k, h:(y1 - y0 + 1) * B / k});
   }
   return out;
 }
@@ -1997,8 +2011,8 @@ async function showCompareResult(res, other, otherName){
       const page = await doc.getPage(k + 1); if (my !== job) return;
       const vp1 = page.getViewport({scale:1}), sc = Math.min(2, 520 * (window.devicePixelRatio || 1) / vp1.width), pic = await drawSmall(page, sc); if (my !== job) return;
       c.width = pic.width; c.height = pic.height; g.drawImage(pic, 0, 0); pic.width = pic.height = 0;
-      if (r.blocks && r.blocks.length) { g.strokeStyle = 'rgba(224,49,49,.9)'; g.fillStyle = 'rgba(224,49,49,.18)'; g.lineWidth = Math.max(1, sc / 1.5);
-        const bs = 6 / (Math.min(1.5, 600 / Math.max(vp1.width, 1))) * sc; for (const [x, y] of r.blocks) { g.fillRect(x * sc, y * sc, bs, bs); g.strokeRect(x * sc, y * sc, bs, bs); } }
+      if (r.blocks && r.blocks.length) { const lw = Math.max(1.5, sc * 1.2), pad = 3 * sc; g.strokeStyle = 'rgba(224,49,49,.95)'; g.fillStyle = 'rgba(224,49,49,.10)'; g.lineWidth = lw;
+        for (const b of r.blocks) { const x = b.x * sc - pad, y = b.y * sc - pad, bw = b.w * sc + 2 * pad, bh = b.h * sc + 2 * pad; g.fillRect(x, y, bw, bh); g.strokeRect(x, y, bw, bh); } }
     }
   };
   body.addEventListener('click', e => { const b = e.target.closest('[data-cmp]'); if (b) show(+b.dataset.cmp); });
