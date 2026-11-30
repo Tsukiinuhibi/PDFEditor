@@ -30,7 +30,7 @@ await win.waitForTimeout(1500);
 const Ev = win.evaluate.bind(win);
 // 另存新檔 answered here: written to the path the test names
 let target = '';
-await app.evaluate(({ipcMain}) => { ipcMain.removeHandler('file:save-as'); ipcMain.handle('file:save-as', (_e, suggested, data) => { const p = global.__saveTo; require('fs').writeFileSync(p, Buffer.from(data)); global.__suggested = suggested; return p; }); });
+await app.evaluate(({ipcMain}) => { ipcMain.removeHandler('file:save-as'); ipcMain.handle('file:save-as', (_e, suggested, data) => { const p = global.__saveTo; process.mainModule.require('fs').writeFileSync(p, Buffer.from(data)); global.__suggested = suggested; return p; }); });
 const saveTo = p => app.evaluate((_, p) => { global.__saveTo = p; }, p);
 const set = (sel, v) => Ev(([sel, v]) => { const el = document.querySelector(sel); if (el.type === 'radio' || el.type === 'checkbox') el.checked = !!v; else el.value = v; el.dispatchEvent(new Event('change', {bubbles:true})); }, [sel, v]);
 const press = label => Ev(l => [...document.querySelectorAll('#modal .mf button')].find(b => b.textContent.trim() === l).click(), label);
