@@ -38,6 +38,17 @@ const pics = [picture(800, 600, [200, 40, 40]), picture(800, 600, [40, 160, 40])
 { const p = doc.addPage([600, 800]);
   p.node.set(N('Resources'), ctx.obj({XObject:{Im0:pics[0], Im1:pics[1], Im2:pics[2], Im3:pics[3]}, ExtGState:{GM:{Type:'ExtGState', BM:'Multiply'}}}));
   p.node.set(N('Contents'), content('q 300 0 0 300 50 450 cm /Im0 Do Q\n/GM gs\nq 300 0 0 300 250 350 cm /Im1 Do Q\nq 300 0 0 300 50 150 cm /Im2 Do Q\nq 300 0 0 300 250 50 cm /Im3 Do Q\n')); }
+// (review) pages 3 and 4: two more pages cut in parts in the same file — page 3 with a state set inside a text block at the
+// top level (font, red) that a later text block uses; page 4 with a highlight (Multiply) over a picture
+{ const p = doc.addPage([600, 800]);
+  p.node.set(N('Resources'), ctx.obj({XObject:{Im0:pics[0], Im1:pics[1], Im2:pics[2], Im3:pics[3]}, Font:{F1:helv.ref}}));
+  p.node.set(N('Contents'), content(['BT /F1 40 Tf 1 0 0 rg 60 740 Td (Red) Tj ET\n', 'q 300 0 0 300 0 400 cm /Im0 Do Q\n', 'q 300 0 0 300 300 400 cm /Im1 Do Q\n',
+    'q 300 0 0 300 0 100 cm /Im2 Do Q\n', 'q 300 0 0 300 300 100 cm /Im3 Do Q\n', 'BT 60 40 Td (Still red) Tj ET\n'].join(''))); }
+{ const p = doc.addPage([600, 800]);
+  p.node.set(N('Resources'), ctx.obj({XObject:{Im0:pics[0], Im1:pics[1], Im2:pics[2], Im3:pics[3]}}));
+  p.node.set(N('Contents'), content('q 600 0 0 200 0 600 cm /Im0 Do Q\nq 600 0 0 200 0 400 cm /Im1 Do Q\nq 600 0 0 200 0 200 cm /Im2 Do Q\nq 600 0 0 200 0 0 cm /Im3 Do Q\n'));
+  const ap = ctx.register(ctx.stream('/GS0 gs 1 1 0 rg 0 0 300 200 re f\n', {Type:'XObject', Subtype:'Form', BBox:[0, 0, 300, 200], Resources:{ExtGState:{GS0:{Type:'ExtGState', BM:'Multiply'}}}}));
+  p.node.set(N('Annots'), ctx.obj([ctx.register(ctx.obj({Type:'Annot', Subtype:'Highlight', Rect:[100, 500, 400, 700], QuadPoints:[100, 700, 400, 700, 100, 500, 400, 500], C:[1, 1, 0], F:4, AP:{N:ap}}))])); }
 const file = path.join(TMP, 'parallel.pdf'); fs.writeFileSync(file, await doc.save());
 
 const { app } = await launch('first.pdf');
@@ -79,6 +90,14 @@ await Ev(() => window.__pdfapp.scrollToPage(0)); await win.waitForTimeout(800);
 const s2 = await stats();
 await Ev(() => window.__pdfapp.actions.rotR()); await win.waitForTimeout(4000);
 { const s = await stats(), r = await compare(0); check('after an edit (the page turned): cut again, and right', s.split > s2.split && !!r && r.share < .003, {s, r}); }
+
+// (review) two pages cut in parts in one file: each drawn from its own parts
+await Ev(() => window.__pdfapp.scrollToPage(2)); await win.waitForTimeout(4500);
+{ const s0 = await stats(), r = await compare(2);
+  check('(review) page 3, a second page cut in parts in the same file (a font and colour set in a text block, used by a later one): right', s0.split >= 3 && !!r && r.share < .003, {s0, r}); }
+await Ev(() => window.__pdfapp.scrollToPage(3)); await win.waitForTimeout(4500);
+{ const r = await compare(3);
+  check('(review) page 4, a highlight (Multiply) over the pictures: right (the pictures show through it)', !!r && r.share < .003, r); }
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 await app.evaluate(({app}) => app.exit(0)).catch(() => {});

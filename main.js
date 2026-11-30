@@ -140,7 +140,7 @@ function safeName(n) {
 // 記住畫好的畫面: pictures of pages slow to draw, kept in the program's folder (userData/page-cache) and shown at once
 // when the same file is opened again (same path, size and time it was changed) until the page is drawn anew; at most
 // 300 MB, the least recently used go first. Only for the screen: printing and saving use the file itself.
-const PC_MAX = 300 << 20;
+const PC_MAX = 300 << 20, PC_AGE = 30 * 86400e3;   // (at most 300 MB; unused for 30 days: gone)
 const pcDir = () => path.join(app.getPath('userData'), 'page-cache');
 async function pcKey(p, size, page){
   if (typeof p !== 'string' || !p || !Number.isInteger(page) || page < 0) return null;
@@ -150,7 +150,9 @@ async function pcKey(p, size, page){
 ipcMain.handle('pagecache:get', async (_e, p, size, page) => {
   try {
     const k = await pcKey(p, size, page); if (!k) return null;
-    const f = path.join(pcDir(), k + '.jpg'), b = await fs.readFile(f), now = new Date();
+    const f = path.join(pcDir(), k + '.jpg');
+    if (Date.now() - (await fs.stat(f)).mtimeMs > PC_AGE) { await fs.unlink(f).catch(() => {}); return null; }
+    const b = await fs.readFile(f), now = new Date();
     fs.utimes(f, now, now).catch(() => {});   // (used: kept longer)
     return new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
   } catch (_) { return null; }
@@ -159,13 +161,19 @@ ipcMain.handle('pagecache:put', async (_e, p, size, page, data) => {
   try {
     const k = await pcKey(p, size, page); if (!k) return false;
     await fs.mkdir(pcDir(), { recursive: true });
-    await fs.writeFile(path.join(pcDir(), k + '.jpg'), toBuf(data));
+    const f = path.join(pcDir(), k + '.jpg'), tmp = f + '.' + process.pid + '.tmp';
+    await fs.writeFile(tmp, toBuf(data)); await fs.rename(tmp, f);   // (whole or not at all: a read never sees half a picture)
     const files = [];
-    for (const n of await fs.readdir(pcDir())) { try { const st = await fs.stat(path.join(pcDir(), n)); files.push({ n, size: st.size, t: st.mtimeMs }); } catch (_) {} }
-    let total = files.reduce((t, f) => t + f.size, 0);
-    for (const f of files.sort((a, b) => a.t - b.t)) { if (total <= PC_MAX) break; await fs.unlink(path.join(pcDir(), f.n)).catch(() => {}); total -= f.size; }
+    for (const n of await fs.readdir(pcDir())) { if (!n.endsWith('.jpg')) continue; try { const st = await fs.stat(path.join(pcDir(), n)); files.push({ n, size: st.size, t: st.mtimeMs }); } catch (_) {} }
+    let total = files.reduce((t, x) => t + x.size, 0);
+    for (const x of files.sort((a, b) => a.t - b.t)) { if (total <= PC_MAX && Date.now() - x.t <= PC_AGE) continue; await fs.unlink(path.join(pcDir(), x.n)).catch(() => {}); total -= x.size; }
     return true;
   } catch (_) { return false; }
+});
+ipcMain.handle('pagecache:clear', async () => {   // → how many pictures were removed
+  let n = 0;
+  try { for (const x of await fs.readdir(pcDir())) { await fs.unlink(path.join(pcDir(), x)).then(() => { if (x.endsWith('.jpg')) n++; }, () => {}); } } catch (_) {}
+  return n;
 });
 // a file read straight into the window: a one-time address (app://bundle/__file/<token>/…) the window fetches as a
 // stream — a large file copied through ipc messages is slow (600 MB: 10 s). Good for one read within a minute.

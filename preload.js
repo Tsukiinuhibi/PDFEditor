@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('desktop', {
   pageCache: {
     get: (p, size, page) => ipcRenderer.invoke('pagecache:get', p, size, page),
     put: (p, size, page, data) => ipcRenderer.invoke('pagecache:put', p, size, page, data),
+    clear: () => ipcRenderer.invoke('pagecache:clear'),
   },
   decryptPdf: bytes => ipcRenderer.invoke('pdf:decrypt', bytes),
   writeFile: (p, data) => ipcRenderer.invoke('file:write', p, data),

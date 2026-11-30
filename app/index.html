@@ -1651,16 +1651,19 @@ let SLOW_OPEN = 4000;
    not edited, is kept as a picture (at most 2400 px across); opened again, the kept pictures of the pages in view are
    put up at once and the pages drawn anew over them. Only for the screen. */
 let PAGE_CACHE_MS = 1500;
+const PAGE_CACHE_KEY = 'pdfeditor.pagecache.v1';
+const pageCacheOn = () => { try { return localStorage.getItem(PAGE_CACHE_KEY) !== 'off'; } catch (_) { return true; } };
 const KEPT = new Set();   // 'version:page' kept already
-function keepable(){ const h = S.handle; return !!(DESK && DESK.pageCache && h && h.path && !h.word && S.timing && S.version === S.timing.ver); }
+function keepable(){ const h = S.handle; return !!(DESK && DESK.pageCache && pageCacheOn() && h && h.path && !h.word && S.timing && S.version === S.timing.ver); }
 async function keepPage(i){
-  const key = S.version + ':' + i, c = S.els[i] && S.els[i].querySelector('canvas.pc'); if (KEPT.has(key) || !c || !keepable()) return;
+  const key = S.version + ':' + i, c = S.els[i] && S.els[i].querySelector('canvas.pc'); if (KEPT.has(key) || !c || c.dataset.kept || !keepable()) return;
   KEPT.add(key);
+  const path = S.handle.path, size = S.bytes.length;   // (taken now: another tab may be shown while the picture is made)
   const k = Math.min(1, 2400 / Math.max(c.width, c.height)), oc = new OffscreenCanvas(Math.max(1, Math.round(c.width * k)), Math.max(1, Math.round(c.height * k)));
   oc.getContext('2d').drawImage(c, 0, 0, oc.width, oc.height);
   try {
     const data = new Uint8Array(await (await oc.convertToBlob({type:'image/jpeg', quality:.85})).arrayBuffer());
-    if (await DESK.pageCache.put(S.handle.path, S.bytes.length, i, data)) RW.stats.cachePut = (RW.stats.cachePut || 0) + 1;
+    if (await DESK.pageCache.put(path, size, i, data)) RW.stats.cachePut = (RW.stats.cachePut || 0) + 1;
   } catch (_) {}
 }
 async function showKeptPages(){
@@ -1673,7 +1676,7 @@ async function showKeptPages(){
     try {
       const bmp = await createImageBitmap(new Blob([data], {type:'image/jpeg'}));
       if (ver !== S.version || el.querySelector('canvas.pc')) { bmp.close(); continue; }
-      const c = bitmapCanvas(bmp); c.className = 'pc';
+      const c = bitmapCanvas(bmp); c.className = 'pc'; c.dataset.kept = '1';   // (a kept picture: not read as the page drawn)
       el.insertBefore(c, el.firstChild); const ld = el.querySelector('.ld'); if (ld) ld.remove();
       RW.stats.cacheHit = (RW.stats.cacheHit || 0) + 1;
     } catch (_) {}
@@ -1982,20 +1985,26 @@ function rwWorker(k){   // worker k (0: pages and thumbnails; 1 …: parts of a 
     const w = new Worker(new URL('render-worker.mjs', location.href), {type:'module'}); w.has = [];
     w.onmessage = e => {
       const m = e.data; if (!m || !m.type) return;   // (pdf.js's own messages from that thread are not for here)
-      if (m.type === 'fatal') { rwFail('worker: ' + m.err); return; }
+      if (m.type === 'fatal') { (k ? splitFail(k, 'worker: ' + m.err) : rwFail('worker: ' + m.err)); return; }
       if (m.type === 'range') { rwServe(w, m); return; }
       if (m.id == null) return;
       if (m.native != null) { RW.nat[k] = m.native; RW.stats.native = RW.nat.reduce((t, x) => t + (x || 0), 0); }
       const r = RW.wait.get(m.id); if (r) { RW.wait.delete(m.id); r(m); }
     };
-    w.onerror = e => rwFail('worker error: ' + (e && e.message || ''));
-    w.onmessageerror = () => rwFail('worker message error');
+    const fail = why => k ? splitFail(k, why) : rwFail(why);   // (a part's worker: parts are turned off, pages are still drawn in the background)
+    w.onerror = e => fail('worker error: ' + (e && e.message || ''));
+    w.onmessageerror = () => fail('worker message error');
     const {isEvalSupported, cMapUrl, cMapPacked, standardFontDataUrl, isImageDecoderSupported} = PDF_OPTS;
     w.postMessage({type:'init', opts:{isEvalSupported, cMapUrl, cMapPacked, standardFontDataUrl, isImageDecoderSupported}});
     RW.ws[k] = w; return w;
   } catch (e) { rwFail(String(e && e.message || e)); return null; }
 }
 const rwStart = () => !!rwWorker(0);
+function splitFail(k, why){
+  RW.noSplit = true; console.warn('多核心解圖停用：', why);
+  const w = RW.ws[k]; RW.ws[k] = null; try { w && w.terminate(); } catch (_) {}
+  for (const [id, r] of [...RW.wait]) if (r.w === w) { RW.wait.delete(id); r({ok:false, err:why, failed:true}); }
+}
 function rwFail(why){
   RW.ok = false; RW.stats.why = why; console.warn('頁面改在視窗裡畫：', why);
   RW.ws.forEach(w => { try { w && w.terminate(); } catch (_) {} });
@@ -2035,7 +2044,8 @@ function rwAsk(msg, w = RW.ws[0]){
   const id = ++RW.seq;
   const p = new Promise(res => {
     const t = setTimeout(() => { if (RW.wait.delete(id)) { res({ok:false, err:'no answer', failed:true}); rwFail('no answer from the worker'); } }, RW_LIMIT);
-    RW.wait.set(id, m => { clearTimeout(t); res(m); });
+    const done = m => { clearTimeout(t); res(m); }; done.w = w;
+    RW.wait.set(id, done);
   });
   w.postMessage({...msg, id});
   return {id, p, w};
@@ -2083,23 +2093,30 @@ async function makeSplit(i, ver, base){
     weight.set(String(k).slice(1), x.contents.length); total += x.contents.length;
   }
   if (total < SPLIT_MIN || weight.size < 2) return null;
-  const gsd = res.lookupMaybe(N('ExtGState'), PDFDict);
-  if (gsd) for (const [, v] of gsd.entries()) {
-    const g = ctx.lookup(v); if (!(g instanceof PDFDict)) continue;
-    const bm = g.lookup(N('BM')), modes = bm instanceof PDFArray ? bm.asArray().map(x => String(ctx.lookup(x))) : bm ? [String(bm)] : [];
-    if (modes.some(b => b !== '/Normal' && b !== '/Compatible')) return null;
-    const sm = g.lookup(N('SMask')); if (sm && String(sm) !== '/None') return null;
+  if (new TextDecoder('latin1').decode(base.subarray(0, 5)) !== '%PDF-') return null;   // (offsets: the header at 0)
+  if (blendsIn(ctx, res, new Set())) return null;
+  const annots = page.node.lookupMaybe(N('Annots'), PDFArray);
+  if (annots) for (const a of annots.asArray()) {
+    const d = ctx.lookup(a); if (!(d instanceof PDFDict)) continue;
+    if (String(d.lookup(N('Subtype'))) === '/Highlight') return null;   // (drawn multiplied over what is under it)
+    const ap = d.lookupMaybe(N('AP'), PDFDict), nn = ap && ap.lookup(N('N')), streams = !nn ? [] : nn.dict ? [nn] : nn instanceof PDFDict ? nn.values().map(x => ctx.lookup(x)).filter(x => x && x.dict) : [];
+    if (streams.some(st => blendsIn(ctx, st.dict.lookupMaybe(N('Resources'), PDFDict), new Set()))) return null;
   }
   const bytes = pageContentBytes(doc, page); if (!bytes) return null;
   const items = [], state = [], stack = []; let start = -1, w = 0, pathAt = -1;
-  const wOf = o => weight.get(o.args[0] && o.args[0].name) || 0;
+  const wOf = o => weight.get(o.args[0] && o.args[0].name) || 0, qDepth = () => stack.filter(x => x === 'Q').length;
   for (const o of csTokens(bytes)) {
     const op = o.op;
+    // set outside every q…Q (even inside a text or marked-content block): it lasts into the parts after
+    if (!qDepth()) {
+      if (op === 'W' || op === 'W*') return null;   // (a clip that lasts: kept to one drawing)
+      if (op === 'Tr' && +o.args[0] >= 4) return null;   // (a text clip)
+      if (stack.length && SPLIT_STATE.has(op)) state.push(o);
+    }
     if (SPLIT_OPEN[op]) { if (!stack.length) { start = pathAt >= 0 ? pathAt : o.s; w = 0; pathAt = -1; } stack.push(SPLIT_OPEN[op]); continue; }
     if (stack.length && op === stack[stack.length - 1]) { stack.pop(); if (!stack.length) items.push({s:start, e:o.e, w}); continue; }
     if (op === 'Q' || op === 'ET' || op === 'EMC') return null;   // (closes what it did not open)
     if (stack.length) { if (op === 'Do') w += wOf(o); continue; }
-    if (op === 'W' || op === 'W*') return null;
     if (SPLIT_STATE.has(op)) { state.push(o); continue; }
     if (SPLIT_PATH.has(op)) { if (pathAt < 0) pathAt = o.s; continue; }
     items.push({s:pathAt >= 0 ? pathAt : o.s, e:o.e, w:op === 'Do' ? wOf(o) : 0}); pathAt = -1;
@@ -2119,6 +2136,25 @@ async function makeSplit(i, ver, base){
     return concatBytes([...pre, bytes.subarray(from, to)]);
   });
   return {parts:parts.map(c => incrementalTail(doc, base, page, c))};
+}
+// a blend mode, a soft mask or a transfer function in these resources, their forms' and patterns' (parts laid over each
+// other would not look the same)
+function blendsIn(ctx, res, seen){
+  if (!(res instanceof PDFDict) || seen.has(res) || seen.size > 200) return false;
+  seen.add(res);
+  const N = n => PDFName.of(n), gsd = res.lookupMaybe(N('ExtGState'), PDFDict);
+  if (gsd) for (const [, v] of gsd.entries()) {
+    const g = ctx.lookup(v); if (!(g instanceof PDFDict)) continue;
+    const bm = g.lookup(N('BM')), modes = bm instanceof PDFArray ? bm.asArray().map(x => String(ctx.lookup(x))) : bm ? [String(bm)] : [];
+    if (modes.some(b => b !== '/Normal' && b !== '/Compatible')) return true;
+    const sm = g.lookup(N('SMask')); if (sm && String(sm) !== '/None') return true;
+    if (g.get(N('TR')) || g.get(N('TR2'))) return true;
+  }
+  for (const k of ['XObject', 'Pattern']) {
+    const d = res.lookupMaybe(N(k), PDFDict); if (!d) continue;
+    for (const [, v] of d.entries()) { const x = ctx.lookup(v), xd = x && (x.dict || (x instanceof PDFDict ? x : null)); if (xd && blendsIn(ctx, xd.lookupMaybe(N('Resources'), PDFDict), seen)) return true; }
+  }
+  return false;
 }
 // the bytes to add after the file's end so that its page has this drawing: the drawing, the page again pointing to it,
 // and a cross-reference section of its own (an incremental update)
@@ -2141,7 +2177,7 @@ function incrementalTail(doc, base, page, content){
 }
 // page i drawn in parts → a render task like rwRender's; drawn at once when the page is not cut, or a part fails
 function splitRender(i, scale){
-  if (!rwStart()) return null;
+  if (RW.noSplit || RW.here.has(S.version + ':' + i) || !rwStart()) return null;
   const ver = S.version, base = S.bytes, tasks = []; let stop = false;
   const once = () => { const t = rwRender(i, scale); if (!t) throw Object.assign(new Error('no worker'), {name:'RenderWorkerError', rw:true}); tasks.push(t); return t.promise; };
   RW.busy++;
@@ -2149,16 +2185,21 @@ function splitRender(i, scale){
     const t0 = performance.now(), plan = await splitPlan(i);
     if (stop) throw rwCancelled();
     if (!plan || ver !== S.version) return once();
-    const ws = plan.parts.map((_, g) => rwWorker(g)); if (ws.some(w => !w)) return once();
+    const ws = plan.parts.map((_, g) => rwWorker(g)); if (RW.noSplit || ws.some(w => !w)) return once();
     const last = plan.parts.length - 1;
     const got = await Promise.all(plan.parts.map((tail, g) => {
-      const key = `${ver}#${g}`; rwDocOn(ws[g], key, base, tail);
+      const key = `${ver}#${i}.${g}`; rwDocOn(ws[g], key, base, tail);   // (the page in the key: each page cut has its own parts)
       const {id, p, w} = rwAsk({type:'render', ver:key, i, scale, annotationMode:g === last ? pdfjsLib.AnnotationMode.ENABLE : pdfjsLib.AnnotationMode.DISABLE, clear:true}, ws[g]);
       tasks.push({cancel:() => w.postMessage({type:'cancel', id})});
       return p;
     }));
     const bad = got.find(m => !m.ok);
-    if (bad) { got.forEach(m => m.bmp && m.bmp.close()); if (stop || bad.cancelled) throw rwCancelled(); if (!bad.filters) console.warn('多核心解圖：', bad.err); return once(); }
+    if (bad) {
+      got.forEach(m => m.bmp && m.bmp.close());
+      if (stop || bad.cancelled) throw rwCancelled();
+      if (bad.filters) { RW.here.add(ver + ':' + i); RW.stats.here++; throw Object.assign(new Error('needs filters'), {name:'RenderWorkerError', rw:true}); }   // (the window draws it)
+      console.warn('多核心解圖：', bad.err); return once();
+    }
     const W = got[0].bmp.width, H = got[0].bmp.height, oc = new OffscreenCanvas(W, H), g2 = oc.getContext('2d');
     g2.fillStyle = '#fff'; g2.fillRect(0, 0, W, H);
     got.forEach(m => { g2.drawImage(m.bmp, 0, 0); m.bmp.close(); });
@@ -2229,7 +2270,7 @@ async function renderPage(i){
   c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
   const here = () => { RW.here.has(ver + ':' + i) ? RW.stats.hereDrawn++ : RW.stats.main++; return pg.page.render({canvasContext:c.getContext('2d'), viewport:vp, annotationMode:pdfjsLib.AnnotationMode.ENABLE}); };
   const tr = performance.now(); let drawnHow = null;
-  let task = (RW.ok && S.bytes.length >= SPLIT_MIN ? splitRender(i, rs) : null) || rwRender(i, rs) || here();
+  let task = (RW.ok && S.bytes.length >= SPLIT_MIN && S.bytes.length / S.pages.length >= SPLIT_MIN ? splitRender(i, rs) : null) || rwRender(i, rs) || here();   // (megabytes per page: a poster, not a long file)
   st.task = task; st.taskScale = want;
   try {
     let r;
@@ -2241,7 +2282,10 @@ async function renderPage(i){
     }
     if (r && r.bmp) { bitmapCanvas(r.bmp, c); drawnHow = r; }
   }
-  catch (e) { if (!e || e.name !== 'RenderingCancelledException') console.error(e); return; }
+  catch (e) {
+    if (!e || e.name !== 'RenderingCancelledException') { console.error(e); const k = S.els[i] && S.els[i].querySelector('canvas.pc[data-kept]'); if (k && ver === S.version) k.remove(); }   // (a kept picture does not stay up for a page that could not be drawn)
+    return;
+  }
   finally { if (st.task === task) st.task = null; }
   if (ver !== S.version) return;
   const el = S.els[i], oldC = el.querySelector('canvas.pc');
@@ -6733,7 +6777,7 @@ function showTextMarks(i, list, cls = 'txhov'){
 function clearTextMarks(){ if (TXH) TXH.forEach(d => d.remove()); TXH = null; }
 // colours under the text: the most common colour round the edge is the background, the most different one is the ink
 function sampleTextColors(i, v, src = null){
-  const c = src ? src.c : S.els[i] && S.els[i].querySelector('canvas.pc'); if (!c) return {fg:'#1f2328', bg:'#ffffff'};
+  const c = src ? src.c : S.els[i] && S.els[i].querySelector('canvas.pc:not([data-kept])'); if (!c) return {fg:'#1f2328', bg:'#ffffff'};
   const pg = S.pages[i], k = src ? src.k : c.width / pg.w, x = Math.max(0, Math.floor((v.x - 1) * k)), y = Math.max(0, Math.floor((v.y - 1) * k));
   const w = Math.max(1, Math.min(c.width - x, Math.ceil((v.w + 2) * k))), h = Math.max(1, Math.min(c.height - y, Math.ceil((v.h + 2) * k)));
   let d; try { d = c.getContext('2d').getImageData(x, y, w, h).data; } catch (_) { return {fg:'#1f2328', bg:'#ffffff'}; }
@@ -8320,7 +8364,7 @@ function prepUnder(i, ids){
   return e;
 }
 async function renderUnder(i, ids){
-  const src = S.els[i].querySelector('canvas.pc'), pg = S.pages[i], ver = S.version; if (!src) return null;
+  const src = S.els[i].querySelector('canvas.pc:not([data-kept])'), pg = S.pages[i], ver = S.version; if (!src) return null;
   const store = S.pdf.annotationStorage, keys = ids.map(() => 'pdfjs_internal_editor_pdfe_hide_' + (++HIDE_N));
   const vp = pg.page.getViewport({scale:src.width / pg.vp1.width});
   const c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
@@ -8629,7 +8673,7 @@ async function deleteMulti(){
   } finally { MS_DEL = false; }
 }
 function snapshot(i, box){
-  const src = S.els[i] && S.els[i].querySelector('canvas.pc'); if (!src) return null;
+  const src = S.els[i] && S.els[i].querySelector('canvas.pc:not([data-kept])'); if (!src) return null;   // (a kept picture is not the page)
   const pg = S.pages[i], k = src.width / pg.w;
   const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(box.w * k)); c.height = Math.max(1, Math.round(box.h * k));
   try { c.getContext('2d').drawImage(src, box.x * k, box.y * k, box.w * k, box.h * k, 0, 0, c.width, c.height); } catch (_) { return null; }
@@ -9331,7 +9375,7 @@ async function annRot(i, id){
 }
 // the canvas picture of a turned object, turned back upright (to drag around while moving or resizing it)
 function snapshotTurned(i, box, deg){
-  const src = S.els[i] && S.els[i].querySelector('canvas.pc'); if (!src) return null;
+  const src = S.els[i] && S.els[i].querySelector('canvas.pc:not([data-kept])'); if (!src) return null;   // (a kept picture is not the page)
   const k = src.width / S.pages[i].w, c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(box.w * k)); c.height = Math.max(1, Math.round(box.h * k));
   const g = c.getContext('2d'); g.translate(c.width / 2, c.height / 2); g.rotate(-deg * Math.PI / 180);
@@ -10398,8 +10442,8 @@ function buildThumbs(map = null, pre = null){
       if (ver !== S.version || !shown.isConnected) return;
       try {
         const pc = S.els[i] && S.els[i].querySelector('canvas.pc'), stI = S.st[i];
-        if (pc && stI && stI.ver === ver && stI.rendered) {   // (the page drawn already: made small, not drawn again)
-          c.getContext('2d').drawImage(pc, 0, 0, c.width, c.height); RW.stats.thumbCopy++;
+        if (pc && stI && stI.ver === ver && stI.rendered && pc.width >= c.width) {   // (the page drawn already: made small, not drawn again)
+          const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(pc, 0, 0, c.width, c.height); RW.stats.thumbCopy++;
           if (ver === S.version && shown.isConnected) shown.replaceWith(c);
           return;
         }
@@ -13400,7 +13444,10 @@ async function openSettings(tab = 'look'){
     look:() => `<div class="set-h">視窗顯示</div>
       ${[['system', 'themeAuto'], ['dark', 'moon'], ['light', 'sun']].map(([k, ic]) => opt('radio', 'th', k, THEME === k, `${icon(ic)}${THEME_NAMES[k]}`, k === 'system' ? `<small>目前：${darkMQ.matches ? '暗色' : '亮色'}</small>` : '')).join('')}
       <div class="set-h">頁面色彩 <small>只影響畫面顯示，不會改變檔案</small></div>
-      ${Object.entries(PAGE_NAMES).map(([k, n]) => opt('radio', 'pc', k, PAGECOLOR === k, `<span class="pcs pcs-${k}"></span>${n}`)).join('')}`,
+      ${Object.entries(PAGE_NAMES).map(([k, n]) => opt('radio', 'pc', k, PAGECOLOR === k, `<span class="pcs pcs-${k}"></span>${n}`)).join('')}
+      ${DESK && DESK.pageCache ? `<div class="set-h">記住畫好的畫面 <small>只存在這台電腦，只用來加快顯示</small></div>
+      ${opt('checkbox', 'pcOn', '1', pageCacheOn(), '畫得比較慢的頁面記住畫面，下次開同一份檔案時先顯示', '<small>檔案改過就不用；超過 30 天沒用的會自動刪除</small>')}
+      <div class="set-btns"><button class="btn" data-pcc>清除記住的畫面</button></div>` : ''}`,
     bar:() => `<div class="set-h">工具列</div>
       ${opt('checkbox', 'iconsOnly', '1', !!RIBBON.iconsOnly, '只顯示圖示，不顯示文字', '<small>滑鼠移到按鈕上會顯示名稱</small>')}
       <div class="note" style="margin-top:12px">「加頁」「旋轉」「簽署」按鈕的 ▾ 會列出同一類的其他功能，按鈕上會留著你最近用的那一個。工具列放不下時，把滑鼠移到工具列上滾動滾輪即可左右捲動。</div>`,
@@ -13450,6 +13497,7 @@ async function openSettings(tab = 'look'){
     const t = e.target.closest('[data-st]'); if (t) { show(t.dataset.st); return; }
     const pd = e.target.closest('[data-pdel]'); if (pd) { if (!pd.disabled && removePerson(pd.dataset.pdel)) show('people'); return; }
     if (e.target.closest('[data-padd]')) { addFromInput(); return; }
+    if (e.target.closest('[data-pcc]')) { DESK.pageCache.clear().then(n => toast(n ? `已清除記住的畫面（${n} 張）` : '沒有記住的畫面')); return; }
     const sf = e.target.closest('[data-sf]'); if (sf) { if (sf.dataset.sf === 'export') exportSettings(); if (sf.dataset.sf === 'import') chooseSettingsFile(); return; }
     const cl = e.target.closest('[data-cl]'); if (cl) { if (cl.disabled) return;
       if (cl.dataset.cl === 'mcpb') saveClaudeMcpb();
@@ -13473,6 +13521,7 @@ async function openSettings(tab = 'look'){
     if (el.name === 'pc') { setPageColor(el.value); toast('頁面色彩：' + PAGE_NAMES[el.value]); }
     if (el.name === 'pdef') { setDefaultPerson(el.value); show('people'); }
     if (el.id === 'clOn') { el.disabled = true; DESK.claude.setEnabled(el.checked).then(st => { CLAUDE_ST = st; if (SET && SET.tab === 'claude') show('claude'); }); }
+    if (el.name === 'pcOn') { try { localStorage.setItem(PAGE_CACHE_KEY, el.checked ? 'on' : 'off'); } catch (_) {} if (!el.checked) DESK.pageCache.clear(); toast(el.checked ? '會記住畫好的畫面' : '不再記住畫面（已清除記住的畫面）'); }
     if (el.name === 'iconsOnly') { RIBBON.iconsOnly = el.checked; try { localStorage.setItem(RIBBON_KEY, JSON.stringify(RIBBON)); } catch (_) {} applyRibbon(); }
   });
   await openModal({title:'設定', body, width:620, buttons:[{spacer:true}, {label:'關閉', value:true, primary:true}], onOpen:() => show(tab)});

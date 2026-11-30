@@ -52,5 +52,21 @@ await win.waitForFunction(() => window.__pdfapp.S.name === '海報.pdf', null, {
 await win.waitForTimeout(2500);
 check('the file changed on the disk (another time): the old picture not used', (await stats()).cacheHit === h1, await stats());
 
+// (review) 設定 → 外觀: turned off, nothing is kept or shown; 清除記住的畫面 empties the folder
+await closeActive(); await win.waitForTimeout(800);
+await Ev(() => { window.__pdfapp.actions.settings(); }); await win.waitForTimeout(800);
+const box = await Ev(() => { const c = document.querySelector('#modal input[name="pcOn"]'); return c ? c.checked : null; });
+check('(review) 設定 → 外觀 has 記住畫好的畫面 (on)', box === true, box);
+await Ev(() => document.querySelector('#modal [data-pcc]').click()); await win.waitForTimeout(1200);
+check('(review) 清除記住的畫面: the folder is empty', !fs.existsSync(cacheDir) || fs.readdirSync(cacheDir).length === 0, fs.existsSync(cacheDir) ? fs.readdirSync(cacheDir) : []);
+await Ev(() => { const c = document.querySelector('#modal input[name="pcOn"]'); c.checked = false; c.dispatchEvent(new Event('change', {bubbles:true})); }); await win.waitForTimeout(300);
+await win.keyboard.press('Escape'); await win.waitForTimeout(400);
+const p1 = (await stats()).cachePut;
+const other = path.join(TMP, '另一份.pdf'); fs.copyFileSync(path.join(TMP, 'first.pdf'), other);
+await send(other);
+await win.waitForFunction(() => window.__pdfapp.S.name === '另一份.pdf' && window.__pdfapp.S.timing && window.__pdfapp.S.timing.first, null, {timeout:30000});
+await win.waitForTimeout(2500);
+check('(review) turned off: a slow page is not kept', (await stats()).cachePut === p1 && (!fs.existsSync(cacheDir) || fs.readdirSync(cacheDir).length === 0), await stats());
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 await app.evaluate(({app}) => app.exit(0)).catch(() => {});
