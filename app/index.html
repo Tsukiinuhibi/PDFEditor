@@ -1932,68 +1932,207 @@ let renderTimer = 0;
    takes long to draw never holds up the window; the worker also says where the pictures are (擷取圖片). The worker keeps
    a document per version (S.version, unique across tabs); a render answers like a pdf.js render task ({promise, cancel},
    RenderingCancelledException). Should the worker fail, everything is drawn on the window's own thread as before. */
-const RW = {w:null, ok:typeof Worker === 'function' && typeof OffscreenCanvas === 'function' && typeof createImageBitmap === 'function', has:[], wait:new Map(), seq:0, busy:0, idle:[],
+const RW = {ws:[], ok:typeof Worker === 'function' && typeof OffscreenCanvas === 'function' && typeof createImageBitmap === 'function', wait:new Map(), seq:0, busy:0, idle:[],
+  src:new Map(),    // document key → {base, tail}: the bytes the workers read in parts (tail: a part's drawing, 多核心解圖)
   here:new Set(),   // 'version:page' drawn in the window (they need SVG filters: a soft mask, a transfer function)
-  stats:{pages:0, thumbs:0, boxes:0, renderBoxes:0, native:0, main:0, fallback:0, here:0, hereDrawn:0, why:''}};   // (main: drawn in the window though the worker could have; hereDrawn: pages that need the window)
+  split:new Map(),  // 'version:page' → Promise<plan | null> (多核心解圖)
+  nat:[],           // JPEGs each worker decoded with the browser's decoder
+  stats:{pages:0, thumbs:0, boxes:0, renderBoxes:0, native:0, main:0, fallback:0, here:0, hereDrawn:0, split:0, splitParts:0, thumbCopy:0, why:''}};   // (main: drawn in the window though the worker could have; hereDrawn: pages that need the window)
+Object.defineProperty(RW, 'w', {get:() => RW.ws[0] || null});   // (worker 0: pages and thumbnails)
 const RW_LIMIT = 120000;   // (no answer for two minutes: the worker is taken to be stuck, the window draws)
-function rwStart(){
-  if (RW.w || !RW.ok) return RW.ok;
+const RW_MAX = Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));   // workers drawing one page in parts
+function rwWorker(k){   // worker k (0: pages and thumbnails; 1 …: parts of a page), started when first needed
+  if (!RW.ok) return null;
+  if (RW.ws[k]) return RW.ws[k];
   try {
-    RW.w = new Worker(new URL('render-worker.mjs', location.href), {type:'module'});
-    RW.w.onmessage = e => {
+    const w = new Worker(new URL('render-worker.mjs', location.href), {type:'module'}); w.has = [];
+    w.onmessage = e => {
       const m = e.data; if (!m || !m.type) return;   // (pdf.js's own messages from that thread are not for here)
       if (m.type === 'fatal') { rwFail('worker: ' + m.err); return; }
+      if (m.type === 'range') { rwServe(w, m); return; }
       if (m.id == null) return;
-      if (m.native) RW.stats.native = m.native;
+      if (m.native != null) { RW.nat[k] = m.native; RW.stats.native = RW.nat.reduce((t, x) => t + (x || 0), 0); }
       const r = RW.wait.get(m.id); if (r) { RW.wait.delete(m.id); r(m); }
     };
-    RW.w.onerror = e => rwFail('worker error: ' + (e && e.message || ''));
-    RW.w.onmessageerror = () => rwFail('worker message error');
+    w.onerror = e => rwFail('worker error: ' + (e && e.message || ''));
+    w.onmessageerror = () => rwFail('worker message error');
     const {isEvalSupported, cMapUrl, cMapPacked, standardFontDataUrl, isImageDecoderSupported} = PDF_OPTS;
-    RW.w.postMessage({type:'init', opts:{isEvalSupported, cMapUrl, cMapPacked, standardFontDataUrl, isImageDecoderSupported}});
-  } catch (e) { rwFail(String(e && e.message || e)); }
-  return RW.ok;
+    w.postMessage({type:'init', opts:{isEvalSupported, cMapUrl, cMapPacked, standardFontDataUrl, isImageDecoderSupported}});
+    RW.ws[k] = w; return w;
+  } catch (e) { rwFail(String(e && e.message || e)); return null; }
 }
+const rwStart = () => !!rwWorker(0);
 function rwFail(why){
   RW.ok = false; RW.stats.why = why; console.warn('頁面改在視窗裡畫：', why);
-  try { RW.w && RW.w.terminate(); } catch (_) {}
-  RW.w = null; RW.has = [];
+  RW.ws.forEach(w => { try { w && w.terminate(); } catch (_) {} });
+  RW.ws = []; RW.src.clear();
   const w = [...RW.wait.values()]; RW.wait.clear(); w.forEach(r => r({ok:false, err:why, failed:true}));
 }
-// the worker has this document (S.bytes of S.version): sent once (a copy: the window keeps its own)
-function rwDoc(){
-  if (!RW.has.includes(S.version)) {
-    const copy = S.bytes.slice();
-    RW.w.postMessage({type:'doc', ver:S.version, bytes:copy}, [copy.buffer]);   // (the copy handed over, not copied again)
-    RW.has.push(S.version); while (RW.has.length > 3) RW.has.shift();   // (the worker keeps the last three too)
-  }
+// the bytes a worker asked for (pdf.js reads a document in parts): from the document's bytes, then the part's drawing
+// added after them (多核心解圖)
+function rwServe(w, m){
+  const src = RW.src.get(m.key); if (!src) return;   // (let go meanwhile: nobody waits for it)
+  const L = src.base.length, t = src.tail, b = m.begin, e = Math.min(m.end, L + (t ? t.length : 0));
+  let out;
+  if (!t || e <= L) out = src.base.slice(b, e);
+  else if (b >= L) out = t.slice(b - L, e - L);
+  else { out = new Uint8Array(e - b); out.set(src.base.subarray(b, L), 0); out.set(t.subarray(0, e - L), L - b); }
+  w.postMessage({type:'range-data', key:m.key, begin:b, bytes:out}, [out.buffer]);
 }
-// a version no longer shown (an edit made a new one, its tab was closed): the worker lets it go
+// worker w has the document key (base, then tail): it is told its length once and asks for the parts it needs (a
+// page's pictures, not a whole copy of the file); each worker keeps the last three
+function rwDocOn(w, key, base, tail = null){
+  RW.src.set(key, {base, tail});
+  if (w.has.includes(key)) return;
+  w.postMessage({type:'doc', ver:key, length:base.length + (tail ? tail.length : 0)});
+  w.has.push(key);
+  while (w.has.length > 3) rwForget(w.has.shift());   // (the worker lets it go too)
+}
+function rwForget(key){ if (!RW.ws.some(x => x && x.has.includes(key))) RW.src.delete(key); }
+const rwDoc = () => rwDocOn(RW.ws[0], String(S.version), S.bytes);
+// a version no longer shown (an edit made a new one, its tab was closed): the workers let it (and its parts) go
 function rwDrop(ver){
-  const k = RW.has.indexOf(ver); if (k < 0 || !RW.w) return;
-  RW.has.splice(k, 1); RW.w.postMessage({type:'drop', ver});
+  const pre = String(ver), mine = k => k === pre || k.startsWith(pre + '#');
+  RW.ws.forEach(w => { if (w) for (const key of w.has.filter(mine)) { w.has.splice(w.has.indexOf(key), 1); w.postMessage({type:'drop', ver:key}); } });
+  for (const k of [...RW.src.keys()]) if (mine(k)) rwForget(k);
+  for (const k of [...RW.split.keys()]) if (k.startsWith(pre + ':')) RW.split.delete(k);
 }
-function rwAsk(msg){
+function rwAsk(msg, w = RW.ws[0]){
   const id = ++RW.seq;
   const p = new Promise(res => {
     const t = setTimeout(() => { if (RW.wait.delete(id)) { res({ok:false, err:'no answer', failed:true}); rwFail('no answer from the worker'); } }, RW_LIMIT);
     RW.wait.set(id, m => { clearTimeout(t); res(m); });
   });
-  RW.w.postMessage({...msg, id});
-  return {id, p};
+  w.postMessage({...msg, id});
+  return {id, p, w};
 }
+const rwCancelled = () => Object.assign(new Error('cancelled'), {name:'RenderingCancelledException'});
 // page i at scale (pixels per point) → a render task, or null (no worker: draw on the window's thread)
 function rwRender(i, scale, {thumb = false} = {}){
   if (RW.here.has(S.version + ':' + i) || !rwStart()) return null;
   rwDoc();
-  const ver = S.version, {id, p} = rwAsk({type:'render', ver, i, scale, annotationMode:pdfjsLib.AnnotationMode.ENABLE});
+  const ver = S.version, {id, p, w} = rwAsk({type:'render', ver:String(ver), i, scale, annotationMode:pdfjsLib.AnnotationMode.ENABLE});
   if (!thumb) RW.busy++;
   const promise = p.then(m => {
     if (m.ok) { thumb ? RW.stats.thumbs++ : RW.stats.pages++; if (m.fromRender) RW.stats.renderBoxes++; if (m.boxes) rwKeepBoxes(ver, i, m.boxes); return m; }
     if (m.filters) { RW.here.add(ver + ':' + i); RW.stats.here++; }   // (drawn in the window from now on)
     throw Object.assign(new Error(m.err || 'render failed'), {name:m.cancelled ? 'RenderingCancelledException' : 'RenderWorkerError', rw:true});
-  }).finally(() => { if (!thumb && --RW.busy === 0) { const q = RW.idle; RW.idle = []; q.forEach(f => f()); } });
-  return {promise, cancel:() => { if (RW.w) RW.w.postMessage({type:'cancel', id}); }};
+  }).finally(() => { if (!thumb) rwIdle(); });
+  return {promise, cancel:() => w.postMessage({type:'cancel', id})};
+}
+function rwIdle(){ if (--RW.busy === 0) { const q = RW.idle; RW.idle = []; q.forEach(f => f()); } }
+
+/* 多核心解圖: a page whose pictures are large (SPLIT_MIN bytes or more in all, two or more of them) is cut at the top
+   level of its drawing (between q…Q, BT…ET, BMC/BDC…EMC blocks and single drawing commands) into parts with about as
+   much picture each. Each part is drawn by its own worker on a clear canvas — the document with that part as the
+   page's drawing, added after the file's end (an incremental update: the file's bytes are not copied, and each worker
+   reads only its own pictures) — and the parts are laid over each other in their order on white; only the last draws
+   the annotations. The settings made at the top level before a part (cm, gs, colours, …) are made again at its start.
+   Not cut (drawn at once as before): blend modes or soft masks (the parts would not lay over each other the same), a
+   clip at the top level, blocks that do not close, an encrypted file. Only for the screen: printing and saving use the
+   file itself. */
+let SPLIT_MIN = 24 << 20;
+const SPLIT_STATE = new Set(['cm', 'gs', 'w', 'J', 'j', 'M', 'd', 'ri', 'i', 'CS', 'cs', 'SC', 'SCN', 'sc', 'scn', 'G', 'g', 'RG', 'rg', 'K', 'k', 'Tc', 'Tw', 'Tz', 'TL', 'Tf', 'Tr', 'Ts']);
+const SPLIT_PATH = new Set(['m', 'l', 'c', 'v', 'y', 'h', 're']), SPLIT_OPEN = {q:'Q', BT:'ET', BMC:'EMC', BDC:'EMC'};
+function splitPlan(i){
+  const key = S.version + ':' + i;
+  if (!RW.split.has(key)) RW.split.set(key, makeSplit(i, S.version, S.bytes).catch(e => { console.warn('多核心解圖：', e); return null; }));
+  return RW.split.get(key);
+}
+async function makeSplit(i, ver, base){
+  if (RW_MAX < 2) return null;
+  const doc = await geoDoc(); if (ver !== S.version || doc.context.trailerInfo.Encrypt) return null;
+  const ctx = doc.context, page = doc.getPage(i), res = page.node.Resources(), N = n => PDFName.of(n);
+  const xo = res && res.lookupMaybe(N('XObject'), PDFDict), weight = new Map(); let total = 0;
+  if (xo) for (const [k, v] of xo.entries()) {
+    const x = ctx.lookup(v); if (!x || !x.dict || String(x.dict.lookup(N('Subtype'))) !== '/Image' || !x.contents) continue;
+    weight.set(String(k).slice(1), x.contents.length); total += x.contents.length;
+  }
+  if (total < SPLIT_MIN || weight.size < 2) return null;
+  const gsd = res.lookupMaybe(N('ExtGState'), PDFDict);
+  if (gsd) for (const [, v] of gsd.entries()) {
+    const g = ctx.lookup(v); if (!(g instanceof PDFDict)) continue;
+    const bm = g.lookup(N('BM')), modes = bm instanceof PDFArray ? bm.asArray().map(x => String(ctx.lookup(x))) : bm ? [String(bm)] : [];
+    if (modes.some(b => b !== '/Normal' && b !== '/Compatible')) return null;
+    const sm = g.lookup(N('SMask')); if (sm && String(sm) !== '/None') return null;
+  }
+  const bytes = pageContentBytes(doc, page); if (!bytes) return null;
+  const items = [], state = [], stack = []; let start = -1, w = 0, pathAt = -1;
+  const wOf = o => weight.get(o.args[0] && o.args[0].name) || 0;
+  for (const o of csTokens(bytes)) {
+    const op = o.op;
+    if (SPLIT_OPEN[op]) { if (!stack.length) { start = pathAt >= 0 ? pathAt : o.s; w = 0; pathAt = -1; } stack.push(SPLIT_OPEN[op]); continue; }
+    if (stack.length && op === stack[stack.length - 1]) { stack.pop(); if (!stack.length) items.push({s:start, e:o.e, w}); continue; }
+    if (op === 'Q' || op === 'ET' || op === 'EMC') return null;   // (closes what it did not open)
+    if (stack.length) { if (op === 'Do') w += wOf(o); continue; }
+    if (op === 'W' || op === 'W*') return null;
+    if (SPLIT_STATE.has(op)) { state.push(o); continue; }
+    if (SPLIT_PATH.has(op)) { if (pathAt < 0) pathAt = o.s; continue; }
+    items.push({s:pathAt >= 0 ? pathAt : o.s, e:o.e, w:op === 'Do' ? wOf(o) : 0}); pathAt = -1;
+  }
+  if (stack.length) return null;
+  const heavy = items.filter(x => x.w > 0).length; if (heavy < 2) return null;
+  const K = Math.min(RW_MAX, heavy), sum = items.reduce((t, x) => t + x.w, 0), cuts = [0];
+  let acc = 0;
+  for (let k = 0; k + 1 < items.length && cuts.length < K; k++) {
+    acc += items[k].w;
+    if (acc > 0 && acc >= sum * cuts.length / K && items.slice(k + 1).some(x => x.w > 0) && items.slice(cuts[cuts.length - 1], k + 1).some(x => x.w > 0)) cuts.push(k + 1);
+  }
+  if (cuts.length < 2) return null;
+  const NL = enc8('\n'), parts = cuts.map((c, g) => {
+    const from = g ? items[c].s : 0, to = g + 1 < cuts.length ? items[cuts[g + 1]].s : bytes.length;
+    const pre = g ? state.filter(o => o.e <= from).flatMap(o => [bytes.subarray(o.s, o.e), NL]) : [];
+    return concatBytes([...pre, bytes.subarray(from, to)]);
+  });
+  return {parts:parts.map(c => incrementalTail(doc, base, page, c))};
+}
+// the bytes to add after the file's end so that its page has this drawing: the drawing, the page again pointing to it,
+// and a cross-reference section of its own (an incremental update)
+function incrementalTail(doc, base, page, content){
+  const ctx = doc.context, ref = page.ref, L1 = s => Uint8Array.from(s, ch => ch.charCodeAt(0) & 255), dec = b => new TextDecoder('latin1').decode(b);
+  const end = dec(base.subarray(Math.max(0, base.length - 4096))), all = [...end.matchAll(/startxref\s+(\d+)/g)];
+  if (!all.length) throw new Error('no startxref');
+  // a new object number: past every number the file uses — the file's own /Size (its last trailer, or the cross-reference
+  // stream there), as pdf-lib does not count the object streams it unpacked
+  const prev = +all[all.length - 1][1], sizes = [...(end + dec(base.subarray(prev, Math.min(base.length, prev + 4096)))).matchAll(/\/Size\s+(\d+)/g)].map(m => +m[1]);
+  const n = Math.max(ctx.largestObjectNumber + 1, ...sizes);
+  const d = page.node.clone(); d.set(PDFName.of('Contents'), PDFRef.of(n));
+  const pieces = []; let at = base.length;
+  const add = x => { const b = typeof x === 'string' ? L1(x) : x; pieces.push(b); at += b.length; };
+  add('\n'); const o1 = at; add(`${n} 0 obj\n<< /Length ${content.length} >>\nstream\n`); add(content); add('\nendstream\nendobj\n');
+  const o2 = at; add(`${ref.objectNumber} ${ref.generationNumber} obj\n${d.toString()}\nendobj\n`);
+  const x = at, z = v => String(v).padStart(10, '0'), g5 = v => String(v).padStart(5, '0');
+  add(`xref\n0 1\n0000000000 65535 f \n${ref.objectNumber} 1\n${z(o2)} ${g5(ref.generationNumber)} n \n${n} 1\n${z(o1)} 00000 n \ntrailer\n<< /Size ${n + 1} /Root ${ctx.trailerInfo.Root} /Prev ${prev} >>\nstartxref\n${x}\n%%EOF\n`);
+  return concatBytes(pieces);
+}
+// page i drawn in parts → a render task like rwRender's; drawn at once when the page is not cut, or a part fails
+function splitRender(i, scale){
+  if (!rwStart()) return null;
+  const ver = S.version, base = S.bytes, tasks = []; let stop = false;
+  const once = () => { const t = rwRender(i, scale); if (!t) throw Object.assign(new Error('no worker'), {name:'RenderWorkerError', rw:true}); tasks.push(t); return t.promise; };
+  RW.busy++;
+  const promise = (async () => {
+    const t0 = performance.now(), plan = await splitPlan(i);
+    if (stop) throw rwCancelled();
+    if (!plan || ver !== S.version) return once();
+    const ws = plan.parts.map((_, g) => rwWorker(g)); if (ws.some(w => !w)) return once();
+    const last = plan.parts.length - 1;
+    const got = await Promise.all(plan.parts.map((tail, g) => {
+      const key = `${ver}#${g}`; rwDocOn(ws[g], key, base, tail);
+      const {id, p, w} = rwAsk({type:'render', ver:key, i, scale, annotationMode:g === last ? pdfjsLib.AnnotationMode.ENABLE : pdfjsLib.AnnotationMode.DISABLE, clear:true}, ws[g]);
+      tasks.push({cancel:() => w.postMessage({type:'cancel', id})});
+      return p;
+    }));
+    const bad = got.find(m => !m.ok);
+    if (bad) { got.forEach(m => m.bmp && m.bmp.close()); if (stop || bad.cancelled) throw rwCancelled(); if (!bad.filters) console.warn('多核心解圖：', bad.err); return once(); }
+    const W = got[0].bmp.width, H = got[0].bmp.height, oc = new OffscreenCanvas(W, H), g2 = oc.getContext('2d');
+    g2.fillStyle = '#fff'; g2.fillRect(0, 0, W, H);
+    got.forEach(m => { g2.drawImage(m.bmp, 0, 0); m.bmp.close(); });
+    RW.stats.split++; RW.stats.splitParts = Math.max(RW.stats.splitParts, got.length); RW.stats.pages++;
+    if (got.every(m => m.boxes)) { RW.stats.renderBoxes++; rwKeepBoxes(ver, i, got.flatMap(m => m.boxes)); }
+    return {bmp:oc.transferToImageBitmap(), ms:performance.now() - t0, docMs:Math.max(0, ...got.map(m => m.docMs || 0))};
+  })().finally(rwIdle);
+  return {promise, cancel:() => { stop = true; tasks.forEach(t => t.cancel()); }};
 }
 // (tests) page i drawn at scale, cancelled after ms → {cancelled, ms}
 async function rwProbe(i, scale, ms){
@@ -2013,7 +2152,7 @@ function rwKeepBoxes(ver, i, boxes){
 async function rwBoxes(i){
   if (!rwStart()) return null;
   rwDoc();
-  const ver = S.version, m = await rwAsk({type:'boxes', ver, i}).p;
+  const ver = S.version, m = await rwAsk({type:'boxes', ver:String(ver), i}).p;
   if (!m.ok) return null;
   RW.stats.boxes++; return m.boxes;
 }
@@ -2056,7 +2195,7 @@ async function renderPage(i){
   c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
   const here = () => { RW.here.has(ver + ':' + i) ? RW.stats.hereDrawn++ : RW.stats.main++; return pg.page.render({canvasContext:c.getContext('2d'), viewport:vp, annotationMode:pdfjsLib.AnnotationMode.ENABLE}); };
   const tr = performance.now(); let drawnHow = null;
-  let task = rwRender(i, rs) || here();
+  let task = (RW.ok && S.bytes.length >= SPLIT_MIN ? splitRender(i, rs) : null) || rwRender(i, rs) || here();
   st.task = task; st.taskScale = want;
   try {
     let r;
@@ -10221,8 +10360,15 @@ function buildThumbs(map = null, pre = null){
     c.width = vp.width; c.height = vp.height;
     await thumbTurn(async () => {
       if (ver !== S.version || !shown.isConnected) return;
-      await rwPagesIdle(); if (ver !== S.version || !shown.isConnected) return;
+      await rwPagesIdle(); await new Promise(r => setTimeout(r, 0));   // (a page just drawn is put up first: its thumbnail is made from it)
+      if (ver !== S.version || !shown.isConnected) return;
       try {
+        const pc = S.els[i] && S.els[i].querySelector('canvas.pc'), stI = S.st[i];
+        if (pc && stI && stI.ver === ver && stI.rendered) {   // (the page drawn already: made small, not drawn again)
+          c.getContext('2d').drawImage(pc, 0, 0, c.width, c.height); RW.stats.thumbCopy++;
+          if (ver === S.version && shown.isConnected) shown.replaceWith(c);
+          return;
+        }
         const task = rwRender(i, s, {thumb:true});
         let r = null; if (task) { try { r = await task.promise; } catch (_) { r = null; } }
         if (ver !== S.version || !shown.isConnected) { if (r && r.bmp) r.bmp.close(); return; }
@@ -13577,7 +13723,7 @@ window.__pdfapp = {
       groups:[...p.querySelectorAll('.fi-img .fi-grp')].map(g => ({title:(g.querySelector('.fi-h') || {}).textContent || '', rows:[...g.querySelectorAll('.fi-row')].map(row)}))}; },
   fontIdGoogle:(fn, {timeout = 8000, deadline = 12000} = {}) => { FONTID.fetchCss = fn || null; FONTID.timeout = timeout; FONTID.deadline = deadline; },
   fontIdRecent:() => FONTID.recent.map(r => ({...r})),
-  slowOpenAfter:ms => { SLOW_OPEN = ms; }, readWay:() => READ_WAY, rangeBytes:() => RANGE_BYTES, breakGeo:() => { GEO_DOC = {bytes:S.bytes, p:Promise.reject(new Error('test'))}; GEO_DOC.p.catch(() => {}); },
+  slowOpenAfter:ms => { SLOW_OPEN = ms; }, splitMin:n => { SPLIT_MIN = n; RW.split.clear(); }, splitPlan:i => splitPlan(i).then(p => p && p.parts.length), readWay:() => READ_WAY, rangeBytes:() => RANGE_BYTES, breakGeo:() => { GEO_DOC = {bytes:S.bytes, p:Promise.reject(new Error('test'))}; GEO_DOC.p.catch(() => {}); },
   rw:{stats:() => ({...RW.stats, worker:RW.ok && !!RW.w}), fail:why => rwFail(why || 'test'), probe:rwProbe}, detectImages,
   S, setTool, renderForExport, renderRegion, setTheme, setPageColor, actions, scrollToPage, makeSample, pageChars:i => pageChars(i), getAnns, TBE:() => TBE && {i:TBE.i, html:TBE.el.innerHTML}, sel:() => AS && {id:AS.a.id, sub:AS.a.subtype, box:AS.box, rot:AS.rot || 0}, annRot, recolorShape, pdfeBlocks, applyTextFormat, textItems:i => pageTextItems(i), readRegion, ocrText:() => OCR.panel && OCR.panel.querySelector('.ocr-tx').value, ocrBox:() => OCR.box, tidyOcr, denoiseCanvas,
   fontCat:() => ({ok:FONTCAT.ok, fams:FONTCAT.fams.map(f => ({...f}))}), fontLoad:loadFontCatalog,

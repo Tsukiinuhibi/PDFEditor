@@ -28,20 +28,30 @@ class NoFilterFactory {
 const ownerDocument = {fonts:self.fonts, createElement:n => { if (n === 'canvas') return new OffscreenCanvas(1, 1); throw new Error('no DOM in the render worker: ' + n); }};
 
 let opts = null;
-const docs = new Map();      // version → Promise<PDFDocumentProxy> (the last three kept)
-const boxes = new Map();     // 'version:page' → boxes of the pictures
+const docs = new Map();      // key (a version, or a version's part for 多核心解圖) → Promise<PDFDocumentProxy> (the last three kept)
+const boxes = new Map();     // 'key:page' → boxes of the pictures
+const ranges = new Map();    // key → the range transport its parts arrive through
 const tasks = new Map();     // request id → render task
 const pending = new Set();   // render ids asked for and not answered yet
 const cancelled = new Set(); // of those, the ones cancelled before their drawing began
 const yieldNow = () => new Promise(r => setTimeout(r, 0));   // (lets a 取消 that is waiting be read)
 const loadMs = new Map();    // version → how long reading it took here (檔案資訊)
-function loadDoc(ver, bytes){
-  const t0 = performance.now();
-  const p = pdfjs.getDocument({...opts, data:bytes, useWorkerFetch:true, ownerDocument, CanvasFactory:OffCanvasFactory, FilterFactory:NoFilterFactory, isOffscreenCanvasSupported:true}).promise;
+// a document read in parts from the window (it keeps the bytes; this thread asks for what pdf.js needs: a page's
+// pictures, not a whole copy of the file)
+function loadDoc(ver, length){
+  const t0 = performance.now(), tr = new pdfjs.PDFDataRangeTransport(length, null);
+  tr.requestDataRange = (begin, end) => self.postMessage({type:'range', key:ver, begin, end});
+  ranges.set(ver, tr);
+  const p = pdfjs.getDocument({...opts, range:tr, length, disableAutoFetch:true, disableStream:true, rangeChunkSize:1 << 20, useWorkerFetch:true, ownerDocument, CanvasFactory:OffCanvasFactory, FilterFactory:NoFilterFactory, isOffscreenCanvasSupported:true}).promise;
   p.then(() => loadMs.set(ver, performance.now() - t0), () => {});
   docs.set(ver, p);
-  while (docs.size > 3) { const [old, op] = docs.entries().next().value; docs.delete(old); loadMs.delete(old); op.then(d => d.destroy(), () => {}); for (const k of [...boxes.keys()]) if (k.startsWith(old + ':')) boxes.delete(k); }
+  while (docs.size > 3) dropDoc(docs.keys().next().value);
   return p;
+}
+function dropDoc(key){
+  const p = docs.get(key); docs.delete(key); loadMs.delete(key); ranges.delete(key);
+  if (p) p.then(d => d.destroy(), () => {});
+  for (const k of [...boxes.keys()]) if (k.startsWith(key + ':')) boxes.delete(k);
 }
 async function pageOf(ver, i){
   const d = docs.get(ver); if (!d) throw new Error('no document ' + ver);
@@ -56,8 +66,9 @@ const reply = (m, transfer) => self.postMessage({...m, native:globalThis.__pdfeN
 self.addEventListener('message', async e => {
   const m = e.data; if (!m || !m.type) return;   // (pdf.js's own messages to this thread are not for here)
   if (m.type === 'init') { opts = m.opts; return; }
-  if (m.type === 'doc') { loadDoc(m.ver, m.bytes); return; }
-  if (m.type === 'drop') { const p = docs.get(m.ver); docs.delete(m.ver); if (p) p.then(d => d.destroy(), () => {}); return; }
+  if (m.type === 'doc') { loadDoc(m.ver, m.length); return; }
+  if (m.type === 'range-data') { const tr = ranges.get(m.key); if (tr) tr.onDataRange(m.begin, m.bytes); return; }
+  if (m.type === 'drop') { dropDoc(m.ver); return; }
   if (m.type === 'cancel') { const t = tasks.get(m.id); if (t) t.cancel(); else if (pending.has(m.id)) cancelled.add(m.id); return; }
   if (m.type === 'render') {
     pending.add(m.id);
@@ -68,7 +79,7 @@ self.addEventListener('message', async e => {
       stop();
       const canvas = new OffscreenCanvas(Math.max(1, Math.floor(vp.width)), Math.max(1, Math.floor(vp.height)));
       const f0 = filterUses, t0 = performance.now();
-      const task = page.render({canvasContext:canvas.getContext('2d'), viewport:vp, annotationMode:m.annotationMode});
+      const task = page.render({canvasContext:canvas.getContext('2d'), viewport:vp, annotationMode:m.annotationMode, ...(m.clear ? {background:'rgba(0,0,0,0)'} : {})});   // (clear: a part of a page, laid over the others)
       task.onContinue = next => setTimeout(next, 0);   // (each slice of the drawing lets a 取消 in: no window here, so pdf.js would not wait)
       // the operator list it is drawn from (pdf.js keeps it on the page's state for this drawing): where the pictures are
       const state = [...(page._intentStates || new Map()).values()].find(st => st.renderTasks && st.renderTasks.size);
