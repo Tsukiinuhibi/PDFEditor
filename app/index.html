@@ -1155,6 +1155,7 @@ window.gifenc = { GIFEncoder, quantize, applyPalette };
 <script type="module">
 "use strict";
 import { imageBoxesOf as imageBoxesOf_, boxMeet, sameBox } from './imgboxes.mjs';
+import { stripExif } from './jpeg.mjs';
 /* ====================================================================
    PDF 工作台 — reader + editor
    ==================================================================== */
@@ -2080,6 +2081,117 @@ async function showMerge(){
   await openInNewTab(bytes, '合併.pdf', null);
   S.dirty = true; updateUI(); renderTabs();
   toast(`已合併 ${go.length} 個檔案（共 ${S.pages.length} 頁），請另存新檔`, 'long');
+}
+/* 壓縮另存 (輸出 ▾): a smaller copy saved as a new file — the document and its file stay as they are.
+   保留文字: each picture larger than the chosen resolution needs, by the largest size it is drawn at, is made smaller and
+   stored as JPEG (only kinds read safely here: 8-bit gray or RGB, JPEG or Flate with or without PNG predictors); text,
+   drawings and the pictures' masks stay. 每頁轉成一張圖: each page drawn (in the render worker) and stored as one JPEG. */
+const COMPRESS = {screen:{dpi:100, q:.6, name:'螢幕瀏覽（100 dpi）'}, print:{dpi:150, q:.75, name:'一般列印（150 dpi）'}, high:{dpi:300, q:.85, name:'高品質列印（300 dpi）'}};
+const inflate = async bytes => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+// PNG predictors (Predictor ≥ 10) undone: rows of w pixels × c bytes, each with its filter byte first
+const paeth = (a, b, c) => { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); return pa <= pb && pa <= pc ? a : pb <= pc ? b : c; };
+function unPredictPng(data, w, c){
+  const row = w * c, h = Math.floor(data.length / (row + 1)), out = new Uint8Array(row * h);
+  for (let y = 0; y < h; y++) {
+    const f = data[y * (row + 1)], src = y * (row + 1) + 1, dst = y * row;
+    for (let x = 0; x < row; x++) {
+      const a = x >= c ? out[dst + x - c] : 0, b = y ? out[dst - row + x] : 0, cc = y && x >= c ? out[dst - row + x - c] : 0, v = data[src + x];
+      out[dst + x] = (f === 0 ? v : f === 1 ? v + a : f === 2 ? v + b : f === 3 ? v + ((a + b) >> 1) : f === 4 ? v + paeth(a, b, cc) : v) & 255;
+    }
+  }
+  return out;
+}
+// an image stream's pixels as a bitmap, or null when it is a kind left as it is
+async function imageBitmapOf(ctx, x){
+  const d = x.dict, N = n => PDFName.of(n), num = k => { const v = d.lookup(N(k)); return v && v.asNumber ? v.asNumber() : 0; };
+  if (d.get(N('ImageMask')) || d.get(N('Decode')) || d.lookup(N('Mask')) instanceof PDFArray || num('BitsPerComponent') !== 8) return null;
+  const w = num('Width'), h = num('Height'); if (!w || !h) return null;
+  let cs = d.lookup(N('ColorSpace')), comps = 0;
+  if (cs instanceof PDFArray && String(cs.get(0)) === '/ICCBased') { const icc = ctx.lookup(cs.get(1)); const n = icc && icc.dict && icc.dict.lookup(N('N')); comps = n && n.asNumber ? n.asNumber() : 0; }
+  else if (String(cs) === '/DeviceRGB') comps = 3; else if (String(cs) === '/DeviceGray') comps = 1;
+  if (comps !== 1 && comps !== 3) return null;
+  const f = d.lookup(N('Filter')), filters = (f instanceof PDFArray ? f.asArray().map(v => String(ctx.lookup(v))) : f ? [String(f)] : []).map(s => s.replace(/^\//, ''));
+  const contents = x.contents; if (!contents) return null;
+  if (filters.length === 1 && filters[0] === 'DCTDecode') {
+    try { return await createImageBitmap(new Blob([stripExif(contents)], {type:'image/jpeg'}), {colorSpaceConversion:'none'}); } catch (_) { return null; }
+  }
+  if (filters.length !== 1 || !/^(FlateDecode|Fl)$/.test(filters[0])) return null;
+  const parms = d.lookup(N('DecodeParms')), pred = parms instanceof PDFDict ? (parms.lookup(N('Predictor')) || {asNumber:() => 1}).asNumber() : 1;
+  if (pred !== 1 && pred < 10) return null;
+  let raw; try { raw = await inflate(contents); } catch (_) { return null; }
+  const px = pred >= 10 ? unPredictPng(raw, w, comps) : raw;
+  if (px.length < w * h * comps) return null;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  for (let k = 0, o = 0; k < w * h; k++, o += comps) { const r = px[o], g = comps === 3 ? px[o + 1] : r, b = comps === 3 ? px[o + 2] : r; rgba[k * 4] = r; rgba[k * 4 + 1] = g; rgba[k * 4 + 2] = b; rgba[k * 4 + 3] = 255; }
+  return createImageBitmap(new ImageData(rgba, w, h));
+}
+async function compressKeep(src, preset, step){
+  const ctx = src.context, need = new Map();   // image ref → the pixels it needs ({w, h})
+  for (let i = 0; i < src.getPageCount(); i++) for (const d of imageDrawsIn(src, i)) {
+    if (!d.ref) continue;
+    const k = d.ref.toString(), w = Math.ceil(d.full.w / 72 * preset.dpi), h = Math.ceil(d.full.h / 72 * preset.dpi), o = need.get(k);
+    need.set(k, {ref:d.ref, w:Math.max(w, o ? o.w : 0), h:Math.max(h, o ? o.h : 0)});
+  }
+  let n = 0, k = 0;
+  for (const {ref, w, h} of need.values()) {
+    step(`壓縮圖片：${++k}／${need.size}`);
+    const x = ctx.lookup(ref); if (!x || !x.dict || !x.contents) continue;
+    const W = x.dict.lookup(PDFName.of('Width')).asNumber(), H = x.dict.lookup(PDFName.of('Height')).asNumber();
+    const scale = Math.min(1, Math.max(w / W, h / H));
+    const isJpeg = /DCTDecode/.test(String(x.dict.lookup(PDFName.of('Filter'))));
+    if (isJpeg && scale > .8) continue;   // (a JPEG already about the size needed: kept)
+    const bmp = await imageBitmapOf(ctx, x); if (!bmp) continue;
+    const tw = Math.max(1, Math.round(W * scale)), th = Math.max(1, Math.round(H * scale)), oc = new OffscreenCanvas(tw, th), g = oc.getContext('2d');
+    g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, tw, th); bmp.close();
+    const jpg = new Uint8Array(await (await oc.convertToBlob({type:'image/jpeg', quality:preset.q})).arrayBuffer());
+    if (jpg.length >= x.contents.length * .9) continue;   // (not smaller: kept)
+    const nd = ctx.obj({Type:'XObject', Subtype:'Image', Width:tw, Height:th, ColorSpace:'DeviceRGB', BitsPerComponent:8, Filter:'DCTDecode'});
+    for (const key of ['SMask', 'Interpolate', 'Intent', 'OC', 'Metadata']) { const v = x.dict.get(PDFName.of(key)); if (v) nd.set(PDFName.of(key), v); }
+    ctx.assign(ref, PDFLib.PDFRawStream.of(nd, jpg)); n++;
+  }
+  return n;
+}
+async function compressFlat(preset, step){
+  const out = await PDFDocument.create();
+  for (let i = 0; i < S.pages.length; i++) {
+    step(`把頁面轉成圖片：${i + 1}／${S.pages.length}`);
+    const pg = S.pages[i], scale = preset.dpi / 72;
+    let canvas = null;
+    const t = rwRender(i, scale, {thumb:true});
+    if (t) { try { const r = await t.promise; canvas = bitmapCanvas(r.bmp); } catch (_) { canvas = null; } }
+    if (!canvas) { const vp = pg.page.getViewport({scale}); canvas = document.createElement('canvas'); canvas.width = Math.floor(vp.width); canvas.height = Math.floor(vp.height); await pg.page.render({canvasContext:canvas.getContext('2d'), viewport:vp, annotationMode:pdfjsLib.AnnotationMode.ENABLE}).promise; }
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', preset.q)), img = await out.embedJpg(new Uint8Array(await blob.arrayBuffer()));
+    out.addPage([pg.w, pg.h]).drawImage(img, {x:0, y:0, width:pg.w, height:pg.h});
+    canvas.width = canvas.height = 0;
+  }
+  return out;
+}
+async function showCompress(){
+  if (!S.pdf) { toast('請先開啟檔案'); return; }
+  const body = document.createElement('div'); body.style.cssText = 'width:min(520px,84vw);display:grid;gap:10px';
+  body.innerHTML = `<div>「${esc(S.name)}」目前 ${fmtBytes(S.bytes.length)}。另存一份比較小的檔案（目前的文件和原檔都不會改變）：</div>
+    <label class="set-opt"><input type="radio" name="cpm" id="cpKeep" checked> 保留文字：只把過大的圖片縮小（建議）</label>
+    <label class="set-opt"><input type="radio" name="cpm" id="cpFlat"> 每頁轉成一張圖：檔案最小，但文字不能再選取或搜尋</label>
+    <label>品質 <select id="cpQ">${Object.entries(COMPRESS).map(([k, v]) => `<option value="${k}"${k === 'print' ? ' selected' : ''}>${v.name}</option>`).join('')}</select></label>`;
+  const v = await openModal({title:'壓縮另存', body, buttons:[{label:'取消', value:null}, {label:'壓縮另存', primary:true, handler:() => ({flat:body.querySelector('#cpFlat').checked, q:body.querySelector('#cpQ').value})}]});
+  if (!v) return;
+  const preset = COMPRESS[v.q] || COMPRESS.print, before = S.bytes.length, base = S.name.replace(/\.pdf$/i, '');
+  busy(true, '壓縮中…');
+  let bytes;
+  try {
+    const step = t => busy(true, t);
+    if (v.flat) bytes = await (await compressFlat(preset, step)).save({useObjectStreams:true});
+    else { const src = await PDFDocument.load(S.bytes, {ignoreEncryption:true, updateMetadata:false}); await compressKeep(src, preset, step); step('整理檔案…'); bytes = await pruneUnused(await src.save({useObjectStreams:true})); }
+  } catch (e) { busy(false); toast('壓縮失敗：' + (e.message || e), 'err'); return; }
+  busy(false);
+  if (bytes.length >= before * .97) toast('這份檔案已經很精簡，壓縮後幾乎沒有變小', 'long');
+  const dir = S.handle && S.handle.path ? S.handle.path.replace(/[\\/][^\\/]*$/, '') : '', fn = base + '_壓縮.pdf', orig = S.handle && (S.handle.orig || S.handle.path);
+  if (DESK) {
+    const where = await DESK.saveAs(dir ? dir + (S.handle.path.includes('\\') ? '\\' : '/') + fn : fn, bytes, {avoid:orig ? [orig] : []});
+    if (!where) { toast('已取消儲存'); return; }
+    if (where.error) { toast(where.error, 'err'); return; }
+    toast(`已另存壓縮版：${baseName(where)}（${fmtBytes(before)} → ${fmtBytes(bytes.length)}）`, 'long');
+  } else await saveFile(fn, new Blob([bytes], {type:'application/pdf'}));
 }
 // the same file: Windows paths ignore case and the slash's direction
 const samePath = (a, b) => !!a && !!b && (a === b || (/^[A-Za-z]:[\\/]/.test(a) && a.replace(/\//g, '\\').toLowerCase() === String(b).replace(/\//g, '\\').toLowerCase()));
@@ -5177,6 +5289,7 @@ const actions = {
   recent(){ return showRecent(); },
   pageMarks(){ return showPageMarks(); },
   splitPdf(){ return showSplit(); },
+  compressPdf(){ return showCompress(); },
   mergePdf(){ return showMerge(); },
   aids(){ showAidsMenu(); },
   keySettings(){ return openSettings('keys'); },
@@ -8630,7 +8743,7 @@ document.addEventListener('pointerdown', e => { const m = $('#toolMenu'); if (m.
 const ACTION_MENUS = {
   insert:[{tool:'image', ic:'insImg', label:'插入圖片', long:'插入圖片…（也可以把圖片檔拖到頁面上）'}, {tool:'link', ic:'link', label:'連結', long:'連結（網址、本文件的頁面、電子郵件）'}, {act:'imageUrl', ic:'web', label:'網址圖片', long:'從網址插入圖片…'}],   // (new items at the end: the last action is kept by its place)
   openm:[{act:'open', ic:'open', label:'開啟', long:'開啟檔案…（Ctrl+O）'}, {act:'recent', ic:'open', label:'最近開啟', long:'最近開啟的檔案…'}, {act:'openUrl', ic:'web', label:'從網址', long:'從網址開啟…（Ctrl+Shift+O）'}, {act:'fileInfo', ic:'image', label:'檔案資訊', long:'檔案資訊（開啟花的時間、圖片格式）…'}],
-  output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成可編輯的 Word 檔（.docx）…'}],
+  output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成可編輯的 Word 檔（.docx）…'}, {act:'compressPdf', ic:'toImage', label:'壓縮另存', long:'另存一份比較小的檔案…'}],
   pageAdd:[{act:'addPage', ic:'pageAdd', label:'加頁', long:'加入空白頁…'}, {act:'insertPdf', ic:'pageIns', label:'插入PDF', long:'從 PDF 插入頁面…'}, {act:'pageMarks', ic:'text', label:'頁碼浮水印', long:'頁碼、頁首頁尾、浮水印…'}, {act:'splitPdf', ic:'pageDel', label:'分割', long:'分割成多個 PDF…'}, {act:'mergePdf', ic:'pageIns', label:'合併', long:'合併多個 PDF…'}],
   rotate:[{act:'rotL', ic:'rotL', label:'左轉', long:'向左轉 90°'}, {act:'rotR', ic:'rotR', label:'右轉', long:'向右轉 90°'}],
   sign:[{tool:'signature', ic:'pen', label:'手寫簽名', long:'手寫簽名'}, {tool:'digisign', ic:'shield', label:'數位簽章', long:'數位簽章（憑證）'}, {act:'attach', ic:'clip', label:'附加檔案', long:'附加檔案到 PDF 內'}],
