@@ -2231,25 +2231,60 @@ async function applyRedact(){
   const marks = await redactMarks();
   if (!marks.length) { toast('還沒有標記塗黑範圍：用「塗黑」工具在頁面上拖曳框選', 'err'); return; }
   const pages = marks.map(m => m.i + 1).join('、'), n = marks.reduce((t, p) => t + p.boxes.length, 0);
-  const ok = await openModal({title:'套用塗黑', body:`<div style="max-width:440px">共 ${n} 處、在第 ${pages} 頁。<br><br>這幾頁會整頁轉成圖片，框住的地方塗黑：框內的文字、圖片和手寫都會從檔案裡永久刪除，無法再複製或搜尋；這幾頁其他的文字也不能再選取。其他頁不受影響。<br><br>可以按 Ctrl+Z 復原；原本的檔案不會被改動。</div>`,
+  const ok = await openModal({title:'套用塗黑', body:`<div style="max-width:440px">共 ${n} 處、在第 ${pages} 頁。<br><br>這幾頁會整頁轉成圖片，框住的地方塗黑：框內的文字、圖片和手寫都會從檔案裡永久刪除，無法再複製或搜尋；這幾頁其他的文字也不能再選取，頁上的表單欄位、註解也會刪除。其他頁不受影響（文件的標記結構會拿掉）。<br><br>書籤標題、文件資訊（標題、作者）裡的文字不會改動，請另外檢查。<br><br>可以按 Ctrl+Z 復原；原本的檔案不會被改動。</div>`,
     buttons:[{label:'取消', value:false}, {label:'套用塗黑', value:true, primary:true}]});
-  if (!ok) return;
-  await mutate(`已套用塗黑（${n} 處）`, async doc => {
+  if (!ok) return false;
+  const done = await mutate(`已套用塗黑（${n} 處）`, async doc => {
+    const gone = new Set(), N = n => PDFName.of(n), ctx = doc.context;   // (the annotations taken off the pages)
     for (const {i, boxes} of marks) {
       const pg = S.pages[i], k = Math.min(300 / 72, Math.sqrt(40e6 / (pg.w * pg.h))), vp = pg.page.getViewport({scale:k});
       const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
       const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
       await pg.page.render({canvasContext:g, viewport:vp, annotationMode:pdfjsLib.AnnotationMode.ENABLE}).promise;
       g.fillStyle = '#000'; boxes.forEach(b => g.fillRect(Math.floor(b.x * k) - 1, Math.floor(b.y * k) - 1, Math.ceil(b.w * k) + 2, Math.ceil(b.h * k) + 2));
-      const jpg = new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/jpeg', .92))).arrayBuffer()); c.width = c.height = 0;
-      const img = await doc.embedJpg(jpg), page = doc.getPage(i), N = n => PDFName.of(n), ctx = doc.context;
-      for (const key of ['Annots', 'Thumb', 'PieceInfo', 'CropBox', 'BleedBox', 'TrimBox', 'ArtBox', 'Group', 'StructParents', 'Metadata']) page.node.delete(N(key));
-      page.node.set(N('MediaBox'), ctx.obj([0, 0, pg.w, pg.h])); page.node.set(N('Rotate'), ctx.obj(0));
+      const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .92)); c.width = c.height = 0;
+      if (!blob) throw new Error('頁面太大，無法轉成圖片');
+      const img = await doc.embedJpg(new Uint8Array(await blob.arrayBuffer())), page = doc.getPage(i);
+      const annots = page.node.lookupMaybe(N('Annots'), PDFArray);
+      if (annots) for (const r of annots.asArray()) if (r instanceof PDFRef) { gone.add(r.toString()); dropWidget(doc, r); }
+      for (const key of ['Annots', 'Thumb', 'PieceInfo', 'BleedBox', 'TrimBox', 'ArtBox', 'Group', 'StructParents', 'Metadata', 'UserUnit']) page.node.delete(N(key));
+      page.node.set(N('MediaBox'), ctx.obj([0, 0, pg.w, pg.h])); page.node.set(N('CropBox'), ctx.obj([0, 0, pg.w, pg.h])); page.node.set(N('Rotate'), ctx.obj(0));
       page.node.set(N('Resources'), ctx.obj({XObject:{RdIm:img.ref}}));
       page.node.set(N('Contents'), ctx.register(ctx.flateStream(enc8(`q ${pg.w} 0 0 ${pg.h} 0 0 cm /RdIm Do Q\n`))));
     }
+    // the structure tree holds the pages' text again (ActualText, Alt): it goes, with what says the file is tagged
+    doc.catalog.delete(N('StructTreeRoot')); doc.catalog.delete(N('MarkInfo'));
+    // other pages' notes pointing at the ones taken off (a reply, its popup) no longer do
+    for (const pg of doc.getPages()) { const a = pg.node.lookupMaybe(N('Annots'), PDFArray); if (a) for (const r of a.asArray()) {
+      const d = ctx.lookup(r); if (!(d instanceof PDFDict)) continue;
+      for (const k of ['IRT', 'Popup', 'Parent']) { const v = d.get(N(k)); if (v instanceof PDFRef && gone.has(v.toString())) d.delete(N(k)); } } }
+    // what is no longer reached from the document (the pages' old content, pictures, fonts) is not written at all
+    if (!hasUnreadable(doc)) { const live = reachableRefs(doc); ctx.enumerateIndirectObjects().forEach(([ref]) => { if (!live.has(ref.toString())) ctx.delete(ref); }); }
   });
   paintRedactCount();
+  return done;
+}
+// a form field's widget taken off its page: out of the field (the field, with its value, goes when it has no widget left)
+function dropWidget(doc, ref){
+  const ctx = doc.context, N = n => PDFName.of(n), w = ctx.lookup(ref);
+  if (!(w instanceof PDFDict) || String(w.get(N('Subtype'))) !== '/Widget') return;
+  const af = doc.catalog.lookupMaybe(N('AcroForm'), PDFDict); if (!af) return;
+  const out = (arr, r) => { if (!(arr instanceof PDFArray)) return; for (let k = arr.size() - 1; k >= 0; k--) { const v = arr.get(k); if (v instanceof PDFRef && v.toString() === r.toString()) arr.remove(k); } };
+  let node = ref, guard = 0;
+  while (node && guard++ < 50) {
+    const d = ctx.lookup(node), parent = d.get(N('Parent'));
+    if (parent instanceof PDFRef) { const pd = ctx.lookup(parent), kids = pd && pd.lookupMaybe(N('Kids'), PDFArray); out(kids, node); if (kids && kids.size()) return; node = parent; continue; }
+    out(af.lookupMaybe(N('Fields'), PDFArray), node); out(af.lookupMaybe(N('CO'), PDFArray), node); return;
+  }
+}
+// 另存 or 列印 with 塗黑 marks not applied: said first (what is under them is still in the file). true: go on
+async function redactPending(what){
+  if (!S.pdf) return true;
+  const n = (await redactMarks()).reduce((t, p) => t + p.boxes.length, 0); if (!n) return true;
+  const v = await openModal({title:'塗黑尚未套用', body:`<div style="max-width:420px">還有 ${n} 處塗黑尚未套用：框住的內容仍在檔案裡，${what === 'print' ? '紅框也會印出來' : '別人打開檔案仍看得到、複製得到'}。<br><br>要先套用塗黑嗎？</div>`,
+    buttons:[{label:'返回', value:null}, {label:what === 'print' ? '仍要列印' : '仍要另存', value:'go'}, {label:'先套用塗黑', value:'apply', primary:true}]});
+  if (v === 'apply') { await applyRedact(); return false; }
+  return v === 'go';
 }
 // the same file: Windows paths ignore case and the slash's direction
 const samePath = (a, b) => !!a && !!b && (a === b || (/^[A-Za-z]:[\\/]/.test(a) && a.replace(/\//g, '\\').toLowerCase() === String(b).replace(/\//g, '\\').toLowerCase()));
@@ -4762,7 +4797,7 @@ async function writeBack(bytes, {quiet = false} = {}){
     return false;
   }
 }
-async function afterEdit(){}   // edits stay in the app until the user saves a new file
+async function afterEdit(){ paintRedactCount(); }   // edits stay in the app until the user saves a new file (復原/重做: the 塗黑 count again)
 
 /* ---------------- page picker (shared by 減頁 and 插入PDF) ---------------- */
 function parseRange(txt, n){
@@ -5327,6 +5362,7 @@ const actions = {
     if (!S.pdf) return;
     await flushNudge(); await closeNote(true); await flushPen(); await commitTextEditor();
     if (TBE) return;   // the text editor stays open (回去修改): nothing is saved
+    if (!(await redactPending('save'))) return;
     await saveAsNew(S.bytes, '_已編輯');
   },
   async undo(msg){   // (msg: the notice instead of 已復原)
@@ -12058,6 +12094,7 @@ async function openPrint(){
 }
 async function printWindow(){
   if (!(await settleEdits())) return;
+  if (!(await redactPending('print'))) return;
   let printers = [];
   busy(true, '尋找印表機…');
   try { printers = DESK && DESK.print ? (await Promise.race([DESK.print.printers(), new Promise(res => setTimeout(() => res([]), 8000))])) : []; } catch (_) { printers = []; }   // (none, or none within 8 s: the window says so)
