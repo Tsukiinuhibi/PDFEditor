@@ -17,12 +17,15 @@ export function fixture(name){
   fs.copyFileSync(path.join(ROOT, 'tests', 'e2e', 'fixtures', 'sample.pdf'), p);
   return p;
 }
-export async function launch(pdfName){
-  return launchPath(fixture(pdfName));
+export async function launch(pdfName, opts){
+  return launchPath(fixture(pdfName), opts);
 }
 // open a PDF the script made itself (it must live in TMP)
 // args: extra Electron switches (e.g. a display scale, as on a high-DPI Windows screen)
-export async function launchPath(pdf, {args = []} = {}){
+// keepRecovery: the backups of documents not saved (自動備份) left by the run before are kept. The scripts end the app
+// with app.exit(), which skips the normal quit that deletes them; without this the next start would ask to restore them.
+export async function launchPath(pdf, {args = [], keepRecovery = false} = {}){
+  if (!keepRecovery) fs.rmSync(path.join(TMP, 'profile', 'recovery'), {recursive:true, force:true});
   const app = await electron.launch({
     executablePath: ELECTRON,
     args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...args, ROOT, pdf],

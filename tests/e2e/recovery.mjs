@@ -11,7 +11,7 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? '✔' : '✘'} ${
 const dir = path.join(TMP, 'profile', 'recovery');
 const backups = () => fs.existsSync(dir) ? fs.readdirSync(dir).filter(n => n.endsWith('.pdf')) : [];
 async function start(){
-  const { app } = await launch('first.pdf');
+  const { app } = await launch('first.pdf', {keepRecovery:true});
   const win = await app.firstWindow(); win.on('pageerror', e => console.log('PAGEERR', e.message)); win.on('console', m => { if (m.type() === 'error') console.log('C', m.text().slice(0, 300)); });
   await win.waitForFunction(() => !!(window.__pdfapp && window.__pdfapp.S.pages.length), null, {timeout:30000});
   await win.waitForTimeout(1500);
