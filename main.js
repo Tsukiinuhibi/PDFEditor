@@ -89,7 +89,7 @@ function createWindow() {
   // a Claude call waiting for the page: answered at once if the page reloads or stops (it would never answer)
   win.webContents.on('did-start-loading', () => { pageLoading = true; dropClaudeCalls('PDF 工作台的畫面重新載入了，這個呼叫沒有完成'); });
   win.webContents.on('did-stop-loading', () => { pageLoading = false; });
-  win.webContents.on('render-process-gone', () => { pageGone = true; dropClaudeCalls('PDF 工作台的畫面停止回應了，這個呼叫沒有完成'); });
+  win.webContents.on('render-process-gone', () => { pageGone = true; recoveryKeep = true; dropClaudeCalls('PDF 工作台的畫面停止回應了，這個呼叫沒有完成'); });
 }
 
 /* ---------------- IPC: files ---------------- */
@@ -174,6 +174,51 @@ ipcMain.handle('pagecache:clear', async () => {   // → how many pictures were 
   let n = 0;
   try { for (const x of await fs.readdir(pcDir())) { await fs.unlink(path.join(pcDir(), x)).then(() => { if (x.endsWith('.jpg')) n++; }, () => {}); } } catch (_) {}
   return n;
+});
+/* 自動備份未存檔的修改: the window backs up documents with changes not saved yet into userData/recovery (<id>.pdf and
+   <id>.json: name, the file's path, when) — never next to the file, never over it. A normal quit deletes this run's
+   backups (the window said which run it is: recovery:begin); a crash of the window keeps them; the next start offers them
+   (recovery:list). The bytes come in as a stream (a one-time app://bundle/__backup/<token> the window posts to). */
+const rcDir = () => path.join(app.getPath('userData'), 'recovery');
+const rcTokens = new Map();   // token → {id, meta}
+let recoveryRun = null, recoveryKeep = false;
+const rcId = id => typeof id === 'string' && /^[0-9a-z-]{1,64}$/i.test(id);
+ipcMain.handle('recovery:begin', (_e, run) => { if (rcId(run)) recoveryRun = run; });
+ipcMain.handle('recovery:url', (_e, id, meta) => {
+  if (!rcId(id) || !meta || typeof meta !== 'object') return null;
+  const t = require('crypto').randomBytes(16).toString('hex');
+  rcTokens.set(t, { id, meta: { name: String(meta.name || '').slice(0, 300), path: typeof meta.path === 'string' ? meta.path : null, time: Date.now() } });
+  setTimeout(() => rcTokens.delete(t), 600000);
+  return `app://bundle/__backup/${t}`;
+});
+ipcMain.handle('recovery:drop', async (_e, id) => {
+  if (!rcId(id)) return;
+  for (const x of ['.pdf', '.json']) await fs.unlink(path.join(rcDir(), id + x)).catch(() => {});
+});
+ipcMain.handle('recovery:list', async () => {   // [{id, name, path, time, size, file}] of earlier runs
+  const out = [];
+  try {
+    for (const n of await fs.readdir(rcDir())) {
+      if (!n.endsWith('.json')) continue;
+      const id = n.slice(0, -5); if (recoveryRun && id.startsWith(recoveryRun + '-')) continue;
+      try { const meta = JSON.parse(await fs.readFile(path.join(rcDir(), n), 'utf8')), file = path.join(rcDir(), id + '.pdf'), st = await fs.stat(file); out.push({ id, name: meta.name, path: meta.path, time: meta.time, size: st.size, file }); } catch (_) {}
+    }
+  } catch (_) {}
+  return out.sort((a, b) => b.time - a.time);
+});
+async function rcSave(tok, req){
+  const job = rcTokens.get(tok); rcTokens.delete(tok);
+  if (!job) return new Response('gone', { status: 410 });
+  await fs.mkdir(rcDir(), { recursive: true });
+  const f = path.join(rcDir(), job.id + '.pdf'), tmp = f + '.tmp';
+  await fs.writeFile(tmp, Buffer.from(await req.arrayBuffer())); await fs.rename(tmp, f);
+  await fs.writeFile(path.join(rcDir(), job.id + '.json'), JSON.stringify(job.meta));
+  return new Response('ok');
+}
+// a normal quit: this run's backups go (a crash of the window keeps them)
+app.on('will-quit', () => {
+  if (!recoveryRun || recoveryKeep) return;
+  try { for (const n of require('fs').readdirSync(rcDir())) if (n.startsWith(recoveryRun + '-')) require('fs').rmSync(path.join(rcDir(), n), { force: true }); } catch (_) {}
 });
 // a file read straight into the window: a one-time address (app://bundle/__file/<token>/…) the window fetches as a
 // stream — a large file copied through ipc messages is slow (600 MB: 10 s). Good for one read within a minute.
@@ -548,6 +593,8 @@ app.whenReady().then(async () => {
   protocol.handle('app', req => {
     const { host, pathname } = new URL(req.url);
     if (host !== 'bundle') return new Response('not found', { status: 404 });
+    const bk = /^\/__backup\/([0-9a-f]{32})$/.exec(pathname);
+    if (bk && req.method === 'POST') return rcSave(bk[1], req).catch(err => new Response(String(err && err.message || err), { status: 500 }));
     const tok = /^\/__file\/([0-9a-f]{32})\//.exec(pathname);
     if (tok) {   // (file:url) the file asked for, once
       const p = fileTokens.get(tok[1]); fileTokens.delete(tok[1]);

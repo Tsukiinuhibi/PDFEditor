@@ -1338,7 +1338,7 @@ async function saveAsNew(bytes, suffix, {clean = true} = {}){
     if (!where) { toast('已取消儲存'); return false; }
     if (where.error) { toast(where.error, 'err'); return false; }
     const name = where.split(/[\\/]/).pop();
-    S.dirty = false; S.name = name; S.handle = {...desktopHandle(where, name), orig};
+    S.dirty = false; S.name = name; S.handle = {...desktopHandle(where, name), orig}; dropBackup(activeDoc());   // (saved: its backup goes)
     updateUI(); toast('已另存新檔：' + name);
     return true;
   }
@@ -1472,6 +1472,7 @@ async function closeTab(i){
     if (!v) return false;
     if (v === 'save') { if (i !== active) switchTab(i); await new Promise(r => setTimeout(r, 50)); if (!(await saveAsNew(S.bytes, '_已編輯'))) return false; i = active; }
   }
+  dropBackup(d);   // (closed: what was not saved is let go)
   const pdf = docField(d, 'pdf'), dver = docField(d, 'version');
   if (dver) rwDrop(dver);   // (the render worker lets its copy go)
   if (i === active) {
@@ -1823,6 +1824,49 @@ async function showRecent(){
   await openModal({title:'最近開啟的檔案', body, buttons:[
     {label:'清除全部', handler:() => { saveRecent([]); body.innerHTML = none; return undefined; }},
     {label:'關閉', value:null, primary:true}]});
+}
+/* 自動備份未存檔的修改 (main.js recovery:*): every BK_TICK each document with changes not saved yet whose backup is older
+   than its changes is backed up in the program's folder (a large file at most every BK_BIG_MS) — never next to the file.
+   Saved, its tab closed, or the program closed normally: the backup goes. After a crash the next start offers them. */
+const BK_RUN = Date.now().toString(36), BK_TICK = 15000, BK_MS = 20000, BK_BIG_MS = 120000;
+const BK = new Map();   // doc id → {ver: the version backed up, at: when}
+const bkId = d => `${BK_RUN}-${d.id}`;
+async function backupDoc(d, force = false){
+  if (!DESK || !DESK.recovery) return;
+  const dirty = docField(d, 'dirty'), ver = docField(d, 'version'), bytes = docField(d, 'bytes'), b = BK.get(d.id);
+  if (!dirty || !bytes) { if (b) { BK.delete(d.id); DESK.recovery.drop(bkId(d)); } return; }
+  if (b && b.ver === ver) return;
+  if (!force && b && Date.now() - b.at < (bytes.length > 50e6 ? BK_BIG_MS : BK_MS)) return;
+  BK.set(d.id, {ver, at:Date.now()});
+  const h = docField(d, 'handle');
+  try {
+    const u = await DESK.recovery.url(bkId(d), {name:docField(d, 'name'), path:h ? h.orig || h.path || null : null});
+    if (u) await fetch(u, {method:'POST', body:bytes});
+  } catch (e) { console.warn('備份失敗', e); BK.delete(d.id); }
+}
+function backupTick(force = false){ return Promise.all(docs.map(d => backupDoc(d, force))); }
+function dropBackup(d){ if (BK.has(d.id) || DESK) { BK.delete(d.id); if (DESK && DESK.recovery) DESK.recovery.drop(bkId(d)); } }
+// the backups an earlier run left (it did not close normally): 恢復 opens them as documents not saved yet
+async function offerRecovery(){
+  if (!DESK || !DESK.recovery) return;
+  const list = await DESK.recovery.list(); if (!list.length) return;
+  for (;;) { await whenIdle(); if (!$('#mask').classList.contains('show')) break; await new Promise(r => setTimeout(r, 300)); }
+  const body = document.createElement('div'); body.style.cssText = 'max-width:520px';
+  body.innerHTML = `<div style="margin-bottom:8px">上次程式沒有正常關閉（可能當掉或電腦關機），有 ${list.length} 份檔案的修改還沒另存：</div>`
+    + list.map(r => `<div class="rf-row"><div class="rf-open" style="cursor:default"><b>${esc(r.name || '未命名')}</b><span class="rf-dir">${esc(r.path ? folderOf(r.path) : '')}</span></div><span class="rf-t">${esc(whenText(r.time))}</span></div>`).join('')
+    + '<div class="note" style="margin-top:8px">恢復後請記得另存新檔；原本的檔案都沒有被改動。</div>';
+  const v = await openModal({title:'恢復未儲存的修改', body, buttons:[{label:'全部捨棄', value:'drop'}, {label:'恢復', value:'restore', primary:true}]});
+  if (v === 'drop') { for (const r of list) await DESK.recovery.drop(r.id); toast('已捨棄上次未儲存的修改'); return; }
+  if (v !== 'restore') return;   // (closed: asked again next time)
+  for (const r of list) {
+    try {
+      const got = await readLocal(r.file, {quiet:true});
+      await openInNewTab(got.data, r.name || '恢復的檔案.pdf', r.path ? {kind:'file', name:r.name, path:r.path, recovered:true} : null);
+      S.dirty = true; updateUI(); renderTabs();
+      await DESK.recovery.drop(r.id);
+    } catch (e) { toast(`無法恢復「${r.name}」：${e.message || e}`, 'err'); }
+  }
+  toast('已恢復上次未儲存的修改，請記得另存新檔', 'long');
 }
 // the same file: Windows paths ignore case and the slash's direction
 const samePath = (a, b) => !!a && !!b && (a === b || (/^[A-Za-z]:[\\/]/.test(a) && a.replace(/\//g, '\\').toLowerCase() === String(b).replace(/\//g, '\\').toLowerCase()));
@@ -13221,6 +13265,7 @@ window.addEventListener('drop', e => {
 window.addEventListener('beforeunload', e => { if (anyDirty()) { e.preventDefault(); e.returnValue = ''; } });
 $$('[data-need]').forEach(b => b.disabled = true);
 paintRecentWelcome();   // (the welcome screen at start: the recent files)
+if (DESK && DESK.recovery) { DESK.recovery.begin(BK_RUN); setInterval(() => backupTick(), BK_TICK); setTimeout(offerRecovery, 1200); }
 updateUI();
 
 /* ====================================================================
@@ -13868,7 +13913,7 @@ window.__pdfapp = {
       groups:[...p.querySelectorAll('.fi-img .fi-grp')].map(g => ({title:(g.querySelector('.fi-h') || {}).textContent || '', rows:[...g.querySelectorAll('.fi-row')].map(row)}))}; },
   fontIdGoogle:(fn, {timeout = 8000, deadline = 12000} = {}) => { FONTID.fetchCss = fn || null; FONTID.timeout = timeout; FONTID.deadline = deadline; },
   fontIdRecent:() => FONTID.recent.map(r => ({...r})),
-  slowOpenAfter:ms => { SLOW_OPEN = ms; }, recentFiles, pageCacheAfter:ms => { PAGE_CACHE_MS = ms; }, closeTab:i => closeTab(i), activeIndex:() => active, splitMin:n => { SPLIT_MIN = n; RW.split.clear(); }, splitPlan:i => splitPlan(i).then(p => p && p.parts.length), readWay:() => READ_WAY, rangeBytes:() => RANGE_BYTES, breakGeo:() => { GEO_DOC = {bytes:S.bytes, p:Promise.reject(new Error('test'))}; GEO_DOC.p.catch(() => {}); },
+  slowOpenAfter:ms => { SLOW_OPEN = ms; }, backupNow:() => backupTick(true), recentFiles, pageCacheAfter:ms => { PAGE_CACHE_MS = ms; }, closeTab:i => closeTab(i), activeIndex:() => active, splitMin:n => { SPLIT_MIN = n; RW.split.clear(); }, splitPlan:i => splitPlan(i).then(p => p && p.parts.length), readWay:() => READ_WAY, rangeBytes:() => RANGE_BYTES, breakGeo:() => { GEO_DOC = {bytes:S.bytes, p:Promise.reject(new Error('test'))}; GEO_DOC.p.catch(() => {}); },
   rw:{stats:() => ({...RW.stats, worker:RW.ok && !!RW.w}), fail:why => rwFail(why || 'test'), probe:rwProbe}, detectImages,
   S, setTool, renderForExport, renderRegion, setTheme, setPageColor, actions, scrollToPage, makeSample, pageChars:i => pageChars(i), getAnns, TBE:() => TBE && {i:TBE.i, html:TBE.el.innerHTML}, sel:() => AS && {id:AS.a.id, sub:AS.a.subtype, box:AS.box, rot:AS.rot || 0}, annRot, recolorShape, pdfeBlocks, applyTextFormat, textItems:i => pageTextItems(i), readRegion, ocrText:() => OCR.panel && OCR.panel.querySelector('.ocr-tx').value, ocrBox:() => OCR.box, tidyOcr, denoiseCanvas,
   fontCat:() => ({ok:FONTCAT.ok, fams:FONTCAT.fams.map(f => ({...f}))}), fontLoad:loadFontCatalog,

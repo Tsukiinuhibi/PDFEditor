@@ -9,6 +9,12 @@ contextBridge.exposeInMainWorld('desktop', {
   readFile: (p, opts) => ipcRenderer.invoke('file:read', p, opts),
   fileUrl: (p, opts) => ipcRenderer.invoke('file:url', p, opts),
   fileExists: p => ipcRenderer.invoke('file:exists', p),
+  recovery: {
+    begin: run => ipcRenderer.invoke('recovery:begin', run),
+    url: (id, meta) => ipcRenderer.invoke('recovery:url', id, meta),
+    drop: id => ipcRenderer.invoke('recovery:drop', id),
+    list: () => ipcRenderer.invoke('recovery:list'),
+  },
   pageCache: {
     get: (p, size, page) => ipcRenderer.invoke('pagecache:get', p, size, page),
     put: (p, size, page, data) => ipcRenderer.invoke('pagecache:put', p, size, page, data),
