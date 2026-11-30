@@ -43,7 +43,7 @@ check('page numbers: 第 N 頁／共 4 頁 on pages 2–4, page 1 left out', !/�
 { const n = t[1].find(x => /第 2 頁/.test(x.s)); check('…at the bottom, in the middle (page 2)', !!n && n.y > 842 - 60 && Math.abs(n.x - 297) < 120, n); }
 { const n = t[2].find(x => /第 3 頁/.test(x.s)), w = await Ev(() => ({w:window.__pdfapp.S.pages[2].w, h:window.__pdfapp.S.pages[2].h}));
   check('…on the turned page 3: upright, at the bottom of the page as seen', !!n && n.up && n.y > w.h - 60, {n, w}); }
-check('the header: the file\'s name and the date, at the top right', t[1].some(x => /施工規範/.test(x.s) && /\d{4}\/\d{2}\/\d{2}/.test(x.s) && x.y < 60 && x.x > 297), t[1]);
+check('the header: the file\'s name and the date, at the top right', t[1].some(x => /施工規範/.test(x.s) && x.y < 60 && x.x > 297) && t[1].some(x => /\d{4}\/\d{2}\/\d{2}/.test(x.s) && x.y < 60 && x.x > 297), t[1]);   // (pdf.js reads the two apart at the wide space)
 check('the watermark 草稿 on pages 2–4 (not 1)', /草稿/.test(all(1)) && /草稿/.test(all(3)) && !/草稿/.test(all(0)), t.map((_, i) => all(i)));
 check('one undo step', await Ev(() => window.__pdfapp.S.undo.length) === 1);
 
