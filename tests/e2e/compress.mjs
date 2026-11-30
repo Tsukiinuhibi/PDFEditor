@@ -20,6 +20,16 @@ const im = ctx.register(ctx.stream(zlib.deflateSync(rows), {Type:'XObject', Subt
 const p = doc.addPage([595, 842]);
 p.node.set(N('Resources'), ctx.obj({XObject:{Im0:im}, Font:{F1:helv.ref}}));
 p.node.set(N('Contents'), ctx.register(ctx.flateStream(Buffer.from('q 300 0 0 225 100 500 cm /Im0 Do Q\nBT /F1 24 Tf 100 400 Td (Keep me) Tj ET\n'))));
+// page 2: a picture with a stencil mask (/Mask, its own 1-bit image) and its DecodeParms written as an array, in an
+// ICC colour space; drawn at 100 × 80 pt
+{ const w = 1000, h = 800, r2 = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) { r2[y * (w * 3 + 1)] = 1; for (let x = 0; x < w * 3; x++) r2[y * (w * 3 + 1) + 1 + x] = x % 7 === 0 ? 9 : (rnd() * 30) | 0; }   // (Sub filter: small steps)
+  const icc = ctx.register(ctx.flateStream(Buffer.alloc(16), {N:3, Alternate:'DeviceRGB'}));
+  const mbits = Buffer.alloc(13 * 80, 0xF0), mask = ctx.register(ctx.stream(zlib.deflateSync(mbits), {Type:'XObject', Subtype:'Image', Width:100, Height:80, ImageMask:true, BitsPerComponent:1, Filter:'FlateDecode'}));
+  const im2 = ctx.register(ctx.stream(zlib.deflateSync(r2), {Type:'XObject', Subtype:'Image', Width:w, Height:h, ColorSpace:[PDFName.of('ICCBased'), icc], BitsPerComponent:8, Filter:['FlateDecode'], DecodeParms:[{Predictor:15, Colors:3, BitsPerComponent:8, Columns:w}], Mask:mask}));
+  const p2 = doc.addPage([595, 842]);
+  p2.node.set(N('Resources'), ctx.obj({XObject:{Im1:im2}}));
+  p2.node.set(N('Contents'), ctx.register(ctx.flateStream(Buffer.from('q 100 0 0 80 100 500 cm /Im1 Do Q\n')))); }
 const file = path.join(TMP, '大圖.pdf'); fs.writeFileSync(file, await doc.save());
 const before = fs.readFileSync(file);
 
@@ -36,7 +46,12 @@ const set = (sel, v) => Ev(([sel, v]) => { const el = document.querySelector(sel
 const press = label => Ev(l => [...document.querySelectorAll('#modal .mf button')].find(b => b.textContent.trim() === l).click(), label);
 const pdfjs = await import('../../node_modules/pdfjs-dist/legacy/build/pdf.mjs');
 const textOf = async f => { const d = await pdfjs.getDocument({data:new Uint8Array(fs.readFileSync(f)), verbosity:0}).promise; return (await (await d.getPage(1)).getTextContent()).items.map(t => t.str).join(''); };
-const imagesOf = async f => { const d = await PDFDocument.load(fs.readFileSync(f)), out = []; for (const [, o] of d.context.enumerateIndirectObjects()) if (o.dict && String(o.dict.get(PDFName.of('Subtype'))) === '/Image') out.push({w:o.dict.get(PDFName.of('Width')).asNumber(), f:String(o.dict.get(PDFName.of('Filter')))}); return out; };
+// the pictures each page draws (its XObject resources): width, filter, colour space, whether it keeps its /Mask
+const imagesOf = async (f, i = 0) => { const d = await PDFDocument.load(fs.readFileSync(f)), out = [], xo = d.getPage(i).node.Resources().lookup(PDFName.of('XObject'));
+  for (const k of xo.keys()) { const o = xo.lookup(k), g = n => o.dict.get(PDFName.of(n)); if (String(g('Subtype')) !== '/Image') continue;
+    const cs = o.dict.lookup(PDFName.of('ColorSpace'));
+    out.push({w:g('Width').asNumber(), f:String(g('Filter')), cs:cs && cs.get ? String(cs.get(0)) : String(cs), mask:!!(g('Mask') && d.context.lookup(g('Mask')).dict.get(PDFName.of('ImageMask')))}); }
+  return out; };
 
 check('輸出 ▾ has 壓縮另存', await Ev(() => window.__pdfapp.menuItems('output').some(x => /壓縮/.test(x))), await Ev(() => window.__pdfapp.menuItems('output')));
 // 保留文字, 一般列印 (150 dpi: 300 pt → 625 px)
@@ -46,7 +61,9 @@ check('the window 壓縮另存 opens', await Ev(() => document.querySelector('#m
 await set('#cpKeep', true); await set('#cpQ', 'print'); await press('壓縮另存'); await win.waitForTimeout(6000);
 { const ok = fs.existsSync(target), sz = ok ? fs.statSync(target).size : 0, ims = ok ? await imagesOf(target) : [], t = ok ? await textOf(target) : '';
   check('保留文字: smaller, the text still there', ok && sz < before.length * .5 && /Keep me/.test(t), {sz, was:before.length, t});
-  check('…the picture made 150 dpi (about 625 px wide), stored as JPEG', ims.length === 1 && ims[0].w >= 600 && ims[0].w <= 650 && /DCTDecode/.test(ims[0].f), ims); }
+  check('…the picture made 150 dpi (about 625 px wide), stored as JPEG', ims.length === 1 && ims[0].w >= 600 && ims[0].w <= 650 && /DCTDecode/.test(ims[0].f), ims);
+  const i2 = ok ? await imagesOf(target, 1) : [];
+  check('…page 2\'s picture (DecodeParms as an array) made smaller too, keeping its mask and its ICC colour space', i2.length === 1 && i2[0].w < 300 && /DCTDecode/.test(i2[0].f) && i2[0].mask && i2[0].cs === '/ICCBased', i2); }
 check('the suggested name: 大圖_壓縮.pdf', /大圖_壓縮\.pdf$/.test(await app.evaluate(() => global.__suggested)), await app.evaluate(() => global.__suggested));
 check('the document and its file stay as they were (not saved, the file the same)', fs.readFileSync(file).equals(before) && await Ev(() => window.__pdfapp.S.name) === '大圖.pdf' && !(await Ev(() => window.__pdfapp.S.dirty)));
 // 每頁轉成一張圖, 螢幕

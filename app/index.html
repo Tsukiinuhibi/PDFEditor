@@ -2146,6 +2146,7 @@ function unPredictPng(data, w, c){
 async function imageBitmapOf(ctx, x){
   const d = x.dict, N = n => PDFName.of(n), num = k => { const v = d.lookup(N(k)); return v && v.asNumber ? v.asNumber() : 0; };
   if (d.get(N('ImageMask')) || d.get(N('Decode')) || d.lookup(N('Mask')) instanceof PDFArray || num('BitsPerComponent') !== 8) return null;
+  const sm = d.lookup(N('SMask')); if (sm && sm.dict && sm.dict.get(N('Matte'))) return null;   // (its colours are mixed with the mask's own size)
   const w = num('Width'), h = num('Height'); if (!w || !h) return null;
   let cs = d.lookup(N('ColorSpace')), comps = 0;
   if (cs instanceof PDFArray && String(cs.get(0)) === '/ICCBased') { const icc = ctx.lookup(cs.get(1)); const n = icc && icc.dict && icc.dict.lookup(N('N')); comps = n && n.asNumber ? n.asNumber() : 0; }
@@ -2157,14 +2158,16 @@ async function imageBitmapOf(ctx, x){
     try { return await createImageBitmap(new Blob([stripExif(contents)], {type:'image/jpeg'}), {colorSpaceConversion:'none'}); } catch (_) { return null; }
   }
   if (filters.length !== 1 || !/^(FlateDecode|Fl)$/.test(filters[0])) return null;
-  const parms = d.lookup(N('DecodeParms')), pred = parms instanceof PDFDict ? (parms.lookup(N('Predictor')) || {asNumber:() => 1}).asNumber() : 1;
-  if (pred !== 1 && pred < 10) return null;
+  let parms = d.lookup(N('DecodeParms')); if (parms instanceof PDFArray) parms = parms.size() === 1 ? ctx.lookup(parms.get(0)) : null;   // (one per filter)
+  const pn = (k, def) => { const v = parms instanceof PDFDict && parms.lookup(N(k)); return v && v.asNumber ? v.asNumber() : def; };
+  const pred = pn('Predictor', 1);
+  if (pred !== 1 && (pred < 10 || pn('Colors', 1) !== comps || pn('Columns', 1) !== w || pn('BitsPerComponent', 8) !== 8)) return null;
   let raw; try { raw = await inflate(contents); } catch (_) { return null; }
+  if (raw.length < (pred >= 10 ? (w * comps + 1) * h : w * h * comps)) return null;   // (short: not what it says it is)
   const px = pred >= 10 ? unPredictPng(raw, w, comps) : raw;
-  if (px.length < w * h * comps) return null;
   const rgba = new Uint8ClampedArray(w * h * 4);
   for (let k = 0, o = 0; k < w * h; k++, o += comps) { const r = px[o], g = comps === 3 ? px[o + 1] : r, b = comps === 3 ? px[o + 2] : r; rgba[k * 4] = r; rgba[k * 4 + 1] = g; rgba[k * 4 + 2] = b; rgba[k * 4 + 3] = 255; }
-  return createImageBitmap(new ImageData(rgba, w, h));
+  try { return await createImageBitmap(new ImageData(rgba, w, h)); } catch (_) { return null; }
 }
 async function compressKeep(src, preset, step){
   const ctx = src.context, need = new Map();   // image ref → the pixels it needs ({w, h})
@@ -2186,8 +2189,11 @@ async function compressKeep(src, preset, step){
     g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, tw, th); bmp.close();
     const jpg = new Uint8Array(await (await oc.convertToBlob({type:'image/jpeg', quality:preset.q})).arrayBuffer());
     if (jpg.length >= x.contents.length * .9) continue;   // (not smaller: kept)
+    // (its ICC profile kept for 3 colours: the pixels were read as they are, not converted; a grey one is now RGB)
+    const cs0 = x.dict.lookup(PDFName.of('ColorSpace')), icc3 = cs0 instanceof PDFArray && String(cs0.get(0)) === '/ICCBased' && (ctx.lookup(cs0.get(1)) || {}).dict && String(ctx.lookup(cs0.get(1)).dict.lookup(PDFName.of('N'))) === '3';
     const nd = ctx.obj({Type:'XObject', Subtype:'Image', Width:tw, Height:th, ColorSpace:'DeviceRGB', BitsPerComponent:8, Filter:'DCTDecode'});
-    for (const key of ['SMask', 'Interpolate', 'Intent', 'OC', 'Metadata']) { const v = x.dict.get(PDFName.of(key)); if (v) nd.set(PDFName.of(key), v); }
+    if (icc3) nd.set(PDFName.of('ColorSpace'), x.dict.get(PDFName.of('ColorSpace')));
+    for (const key of ['SMask', 'Mask', 'Interpolate', 'Intent', 'OC', 'Metadata']) { const v = x.dict.get(PDFName.of(key)); if (v) nd.set(PDFName.of(key), v); }
     ctx.assign(ref, PDFLib.PDFRawStream.of(nd, jpg)); n++;
   }
   return n;
@@ -2222,10 +2228,11 @@ async function showCompress(){
   try {
     const step = t => busy(true, t);
     if (v.flat) bytes = await (await compressFlat(preset, step)).save({useObjectStreams:true});
-    else { const src = await PDFDocument.load(S.bytes, {ignoreEncryption:true, updateMetadata:false}); await compressKeep(src, preset, step); step('整理檔案…'); bytes = await pruneUnused(await src.save({useObjectStreams:true})); }
+    else { const src = await PDFDocument.load(S.bytes, {ignoreEncryption:true, updateMetadata:false}); if (src.isEncrypted) { busy(false); toast(LOCKED_MSG, 'err'); return; } await compressKeep(src, preset, step); step('整理檔案…'); bytes = await pruneUnused(await src.save({useObjectStreams:true})); }
   } catch (e) { busy(false); toast('壓縮失敗：' + (e.message || e), 'err'); return; }
   busy(false);
-  if (bytes.length >= before * .97) toast('這份檔案已經很精簡，壓縮後幾乎沒有變小', 'long');
+  if (bytes.length >= before) { toast('這份檔案已經很精簡，壓縮後沒有變小，所以沒有另存', 'long'); return; }
+  if (bytes.length >= before * .97) toast('這份檔案已經很精簡，壓縮後只小了一點', 'long');
   const dir = S.handle && S.handle.path ? S.handle.path.replace(/[\\/][^\\/]*$/, '') : '', fn = base + '_壓縮.pdf', orig = S.handle && (S.handle.orig || S.handle.path);
   if (DESK) {
     const where = await DESK.saveAs(dir ? dir + (S.handle.path.includes('\\') ? '\\' : '/') + fn : fn, bytes, {avoid:orig ? [orig] : []});
@@ -3905,6 +3912,7 @@ pagesEl.addEventListener('pointerdown', e => {
 /* ====================================================================
    Editing (pdf-lib)
    ==================================================================== */
+const LOCKED_MSG = '這份 PDF 有加密保護，PDF 工作台無法修改它';
 async function mutate(label, fn, opts = {}){
   if (!S.pdf) return false;
   if (!opts.nudge) { if (NUDGE) await flushNudge(); else while (NUDGE_RUN) await NUDGE_RUN; }   // an arrow-key nudge not written yet (or being written) goes first
@@ -3948,7 +3956,7 @@ async function mutate(label, fn, opts = {}){
     const locked = e && (e.name === 'PasswordException' || e.name === 'StillEncrypted') || await Promise.race([
       Promise.resolve().then(() => pdf0.getMetadata()).then(m => !!(m && m.info && m.info.EncryptFilterName), () => false),
       new Promise(res => setTimeout(() => res(false), 2000))]);   // (the document the change was made on, even if its tab was closed)
-    if (locked) toast('這份 PDF 有加密保護，PDF 工作台無法修改它', 'err');
+    if (locked) toast(LOCKED_MSG, 'err');
     else toast('操作失敗：' + (e.message || e), 'err');
     S.current = cur0;
     return false;
