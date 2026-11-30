@@ -11905,7 +11905,8 @@ function printFormHTML(st, printers){
         <label class="chk"><input type="checkbox" data-p="borders"${st.borders ? ' checked' : ''}> 頁面框線</label></div>
       <div class="pr-row" data-lay="booklet"><div class="field"><label>裝訂</label><select data-p="bind">${opt('left', '左翻（橫式文件）', st.bind)}${opt('right', '右翻（直式中文）', st.bind)}</select></div>
         <div class="field"><label>印出的面</label><select data-p="bsides">${opt('both', '雙面', st.bsides)}${opt('front', '只印正面', st.bsides)}${opt('back', '只印背面', st.bsides)}</select></div></div>
-      <div class="pr-row" data-lay="poster"><div class="field pr-copies"><label>放大（%）</label><input type="number" data-p="ppct" min="10" max="1000" value="${st.ppct}"></div>
+      <div class="pr-row" data-lay="poster"><div class="field"><label>印成</label><select data-psize><option value="">自訂比例</option>${Object.keys(POSTER_SIZES).map(k => `<option value="${k}">${k} 大小</option>`).join('')}</select></div>
+        <div class="field pr-copies"><label>放大（%）</label><input type="number" data-p="ppct" min="10" max="1000" value="${st.ppct}"></div>
         <div class="field pr-copies"><label>重疊（mm）</label><input type="number" data-p="overlap" min="0" max="50" value="${st.overlap}"></div>
         <label class="chk"><input type="checkbox" data-p="marks"${st.marks ? ' checked' : ''}> 裁切記號</label><label class="chk"><input type="checkbox" data-p="labels"${st.labels ? ' checked' : ''}> 標籤</label></div>
       <div class="pr-row"><div class="field"><label>邊界</label><select data-p="margin">${opt(0, '無', st.margin)}${opt(5, '窄（5 mm）', st.margin)}${opt(10, '一般（10 mm）', st.margin)}</select></div>
@@ -11920,8 +11921,21 @@ function fillPrintForm(){
   const {st, body} = PR;
   body.querySelectorAll('[data-p]').forEach(el => { const v = st[el.dataset.p]; if (v === undefined) return; if (el.type === 'checkbox') el.checked = !!v; else el.value = String(v); });
 }
+// 海報 印成 A3 … A0: the enlargement that makes the first page printed that size (turned the way the page is)
+const POSTER_SIZES = {A3:[297, 420], A2:[420, 594], A1:[594, 841], A0:[841, 1189]};
+function posterPct(st, size){
+  const pages = printPages(st), mm = POSTER_SIZES[size]; if (!pages.length || !mm) return null;
+  const [w, h] = pageWH(pages[0]), pw = w / MM_PT, ph = h / MM_PT, [a, b] = w > h ? [mm[1], mm[0]] : mm;
+  return Math.round(Math.min(a / pw, b / ph) * 100);
+}
 function wirePrint(){
   const {body} = PR;
+  body.addEventListener('change', e => {
+    const sel = e.target.closest && e.target.closest('[data-psize]'); if (!sel || !PR) return;
+    const pct = posterPct(PR.st, sel.value); if (!pct) return;
+    const inp = body.querySelector('[data-p="ppct"]'); inp.value = String(printNum('ppct', pct)); PR.st.ppct = +inp.value; refreshPrint();
+  });
+  body.addEventListener('input', e => { if (e.target.closest && e.target.closest('[data-p="ppct"]')) { const s = body.querySelector('[data-psize]'); if (s) s.value = ''; } });   // (a % typed: 自訂比例)
   const take = e => {
     const el = e.target.closest && e.target.closest('[data-p]'); if (!el || !PR) return;
     const k = el.dataset.p, st = PR.st;
