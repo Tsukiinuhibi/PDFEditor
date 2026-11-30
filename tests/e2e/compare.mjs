@@ -45,5 +45,17 @@ check('page 2 chosen: 文字相同', /文字相同/.test(await Ev(() => document
 await Ev(() => [...document.querySelectorAll('#modal .mf button')].find(b => b.textContent.trim() === '關閉').click()); await win.waitForTimeout(500);
 check('nothing changed: no undo step in either, the files the same', await Ev(() => window.__pdfapp.S.undo.length) === 0 && fs.readFileSync(A).equals(aBefore) && fs.readFileSync(B).equals(bBefore));
 
+// a file picked, then a tab, then the file again: the file is compared
+const C = path.join(TMP, '報告_第三版.pdf'); fs.writeFileSync(C, await make([['Quarterly report', 'Sales rose in spring'], ['Unchanged page', 'nothing new here'], ['Appendix']]));
+await app.evaluate(({ipcMain}, p) => { ipcMain.removeHandler('file:open-dialog'); ipcMain.handle('file:open-dialog', () => [p]); }, C);
+await Ev(() => { window.__pdfapp.actions.compare(); }); await win.waitForTimeout(700);
+await Ev(() => document.querySelector('#modal [data-pick]').click()); await win.waitForTimeout(1500);
+const radio = sel => Ev(sel => { const r = document.querySelector(sel); r.checked = true; r.dispatchEvent(new Event('change', {bubbles:true})); }, sel);
+await radio('#modal input[data-tab]'); await radio('#modal input[data-file]');
+await Ev(() => [...document.querySelectorAll('#modal .mf button')].find(b => b.textContent.trim() === '比對').click()); await win.waitForTimeout(5000);
+{ const sum = await Ev(() => document.querySelector('#modal .cmp-sum') && document.querySelector('#modal .cmp-sum').textContent);
+  check('a file picked, a tab, the file again: the file is the one compared', !!sum && /報告_第三版/.test(sum), sum); }
+await Ev(() => [...document.querySelectorAll('#modal .mf button')].find(b => b.textContent.trim() === '關閉').click()); await win.waitForTimeout(500);
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 await app.evaluate(({app}) => app.exit(0)).catch(() => {});

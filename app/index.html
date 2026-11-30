@@ -1951,20 +1951,20 @@ function pixelDiff(ca, cb, k, B = 6){
 async function showCompare(){
   if (!S.pdf) { toast('請先開啟檔案'); return; }
   const cur = activeDoc(), tabs = docs.filter(d => d !== cur && docField(d, 'bytes'));
-  let picked = tabs.length ? {name:docField(tabs[0], 'name'), bytes:docField(tabs[0], 'bytes')} : null;
+  let picked = tabs.length ? {name:docField(tabs[0], 'name'), bytes:docField(tabs[0], 'bytes')} : null, file = null;   // (file: one picked from the disk)
   const body = document.createElement('div'); body.style.cssText = 'width:min(500px,84vw);display:grid;gap:8px';
   const paint = () => { body.innerHTML = `<div>把「${esc(S.name)}」（目前的文件）和另一個版本比對：</div>`
     + tabs.map((d, k) => `<label class="set-opt"><input type="radio" name="cmpw" data-tab="${k}"${picked && picked.name === docField(d, 'name') && picked.bytes === docField(d, 'bytes') ? ' checked' : ''}> 開著的「${esc(docField(d, 'name'))}」</label>`).join('')
-    + (picked && !tabs.some(d => docField(d, 'bytes') === picked.bytes) ? `<label class="set-opt"><input type="radio" name="cmpw" checked> 檔案「${esc(picked.name)}」</label>` : '')
+    + (file ? `<label class="set-opt"><input type="radio" name="cmpw" data-file${picked === file ? ' checked' : ''}> 檔案「${esc(file.name)}」</label>` : '')
     + (DESK ? `<div><button class="btn" data-pick>選擇檔案…</button></div>` : '')
     + '<div class="note">只是比對，兩份都不會改變。</div>'; };
-  body.addEventListener('change', e => { const k = e.target.dataset && e.target.dataset.tab; if (k != null) picked = {name:docField(tabs[+k], 'name'), bytes:docField(tabs[+k], 'bytes')}; });
+  body.addEventListener('change', e => { const d = e.target.dataset || {}; if (d.tab != null) picked = {name:docField(tabs[+d.tab], 'name'), bytes:docField(tabs[+d.tab], 'bytes')}; else if ('file' in d && file) picked = file; });
   body.addEventListener('click', async e => {
     if (!e.target.closest('[data-pick]')) return;
     const list = await DESK.openDialog(), p = Array.isArray(list) ? list[0] : list; if (!p) return;
     if (WORD_EXT.test(p)) { toast('Word 檔請先開啟成分頁，再比對', 'err'); return; }
     try { const r = await readLocal(p); if (!isPdfBytes(r.data)) { toast(`「${r.name}」不是 PDF 檔`, 'err'); return; } const rd = await readablePdf(r.data);
-      if (rd.state === 'unsupported') { toast(`「${r.name}」有密碼保護，無法比對`, 'err'); return; } picked = {name:r.name, bytes:rd.bytes}; paint(); }
+      if (rd.state !== 'plain' && rd.state !== 'decrypted') { toast(`「${r.name}」有密碼保護，無法比對`, 'err'); return; } file = picked = {name:r.name, bytes:rd.bytes}; paint(); }
     catch (_) { toast(`讀不到「${baseName(p)}」`, 'err'); }
   });
   paint();
@@ -2015,107 +2015,176 @@ async function showCompareResult(res, other, otherName){
         for (const b of r.blocks) { const x = b.x * sc - pad, y = b.y * sc - pad, bw = b.w * sc + 2 * pad, bh = b.h * sc + 2 * pad; g.fillRect(x, y, bw, bh); g.strokeRect(x, y, bw, bh); } }
     }
   };
-  body.addEventListener('click', e => { const b = e.target.closest('[data-cmp]'); if (b) show(+b.dataset.cmp); });
-  await openModal({title:'比對結果', body, buttons:[{label:'關閉', value:null, primary:true}], onOpen:() => show(diff.length ? diff[0].k : 0)});
+  const showSafe = k => show(k).catch(e => { if (job >= 0) console.warn('比對畫面', e); });
+  body.addEventListener('click', e => { const b = e.target.closest('[data-cmp]'); if (b) showSafe(+b.dataset.cmp); });
+  await openModal({title:'比對結果', body, buttons:[{label:'關閉', value:null, primary:true}], onOpen:() => showSafe(diff.length ? diff[0].k : 0)});
+  job = -1e9;   // (closed: a page still being drawn stops)
 }
 /* 填寫表單 (簽名 ▾ → 填寫表單, or a field clicked with the select tool): the PDF's own form fields filled in — text,
-   check boxes, radio buttons, drop-down and list boxes (pdf.js getFieldObjects lists them; pdf-lib's form writes the
-   values). Each changed field's look is made again, in 思源黑體 when the text needs it (only the characters used). A
-   check box or radio button clicked on the page turns over at once; any other field opens the window at it. */
-const FORM_KINDS = {text:'text', checkbox:'checkbox', radiobutton:'radio', combobox:'choice', listbox:'choice'};
-// a page's fillable fields as seen: [{name, kind, x, y, w, h, readOnly, on (a button's own value)}]
+   check boxes (a Yes / No pair under one name too), radio buttons, drop-down and list boxes. The fields are read with
+   pdf-lib from the document as it is (the values as stored, options as stored and as shown); only what the user
+   changed is written, straight into the fields (/V, the buttons' /AS, a list's /I), and only those fields' looks are
+   made again — in 思源黑體 when their text needs it (only the characters used), the field's /DA left as it was; a
+   drop-down or list is drawn with what it shows, not what it stores. pdf-lib's own pass over every field at saving is
+   skipped (its Latin-only font fails on Chinese forms and would redraw fields nobody touched). */
+const FORM_LATIN = /^[\x20-\x7e\r\n\t]*$/;
+// a page's fillable fields as seen: [{name, kind, x, y, w, h, readOnly, on (a button's own on-state)}]
 function formWidgets(i){
   const pg = S.pages[i]; if (!pg) return Promise.resolve([]);
   return pg.page.getAnnotations().then(list => list.filter(a => a.subtype === 'Widget' && a.fieldName && !(a.annotationFlags & 2) && (a.fieldType === 'Tx' || a.fieldType === 'Ch' || (a.fieldType === 'Btn' && (a.checkBox || a.radioButton))))
     .map(a => { const r = pg.vp1.convertToViewportRectangle(a.rect);
-      return {i, name:a.fieldName, kind:a.fieldType === 'Tx' ? 'text' : a.fieldType === 'Ch' ? 'choice' : a.checkBox ? 'checkbox' : 'radio', readOnly:!!a.readOnly, on:a.buttonValue ?? a.exportValue ?? null,
+      return {i, name:a.fieldName, kind:a.fieldType === 'Tx' ? 'text' : a.fieldType === 'Ch' ? 'choice' : 'button', readOnly:!!a.readOnly, on:(a.checkBox ? a.exportValue : a.buttonValue) ?? null,
         x:Math.min(r[0], r[2]), y:Math.min(r[1], r[3]), w:Math.abs(r[2] - r[0]), h:Math.abs(r[3] - r[1])}; })).catch(() => []);
 }
+let FF_BUSY = false;   // (a quick second click on a box: not the same change twice)
 async function fieldClicked(w){
   if (w.readOnly) { toast('這個欄位是唯讀的，不能填寫'); return; }
-  if (w.kind === 'checkbox' || w.kind === 'radio') {
-    const objs = await S.pdf.getFieldObjects().catch(() => null), l = objs && objs[w.name], f = l && l.find(x => x.type), cur = f ? f.value : 'Off';
-    const value = w.kind === 'checkbox' ? !(cur && cur !== 'Off') : w.on;
-    await fillFields([{name:w.name, kind:w.kind, value}], w.kind === 'checkbox' ? (value ? '已勾選' : '已取消勾選') : '已選擇');
-    return;
-  }
-  showFillForm(w.name);
+  if (w.kind !== 'button') { showFillForm(w.name); return; }
+  if (!w.on) { toast('這個按鈕沒有可以選的值', 'err'); return; }
+  if (FF_BUSY) return; FF_BUSY = true;
+  try {
+    const objs = await S.pdf.getFieldObjects().catch(() => null), l = objs && objs[w.name], f = l && l.find(x => x.type), cur = f && f.value ? String(f.value) : 'Off';
+    const isRadio = f && f.type === 'radiobutton', value = !isRadio && cur === w.on ? 'Off' : w.on;   // (a check box clicked again: off)
+    if (isRadio && cur === w.on) return;
+    await fillFields([{name:w.name, kind:'button', value}], value === 'Off' ? '已取消勾選' : isRadio ? '已選擇' : '已勾選');
+  } finally { FF_BUSY = false; }
 }
-// the fields to fill: [{name, kind, value, options, multiline, maxLen, readOnly, page, y}] in the order of the pages
+const ffName = v => v instanceof PDFName ? v.decodeText() : 'Off';
+const ffStates = af => af.getWidgets().map(w => { const v = w.getOnValue(); return v ? v.decodeText() : null; });
+const ffOpts = af => af.getOptions().map(o => ({v:o.value.decodeText(), t:(o.display || o.value).decodeText()}));
+const ffVals = af => af.getValues().map(v => v.decodeText());
+// the fields to fill: [{name, label, kind ('text' | 'checkbox' | 'button' | 'choice'), value, options, …, page, y}] in
+// the order of the pages; {error} when the form cannot be read
 async function formFields(){
-  const objs = await S.pdf.getFieldObjects().catch(() => null), out = [];
-  let form = null; try { form = (await PDFDocument.load(S.bytes, {ignoreEncryption:true, updateMetadata:false})).getForm(); } catch (_) {}
-  for (const [name, l] of Object.entries(objs || {})) {
-    const f = l.find(x => FORM_KINDS[x.type]); if (!f) continue;
-    const kind = FORM_KINDS[f.type], ws = l.filter(x => x.type === f.type);
-    const o = {name, kind, value:f.value, readOnly:!f.editable, page:f.page ?? 0, y:f.rect ? -f.rect[3] : 0, multiline:!!f.multiline, maxLen:f.charLimit || 0, multi:!!f.multipleSelection};
-    if (kind === 'radio') {   // (the options by the names the form gives them: /Opt when there is one, else each button's own)
-      const g = form && form.getFieldMaybe(name);
-      if (g instanceof PDFLib.PDFRadioGroup) { o.options = g.getOptions(); o.value = g.getSelected() || 'Off'; }
-      else { o.options = [...new Set(ws.map(x => x.exportValues).filter(Boolean))]; o.value = ws.map(x => x.value).find(v => v && v !== 'Off') || 'Off'; }
-    }
-    if (kind === 'checkbox') o.value = !!(f.value && f.value !== 'Off');
-    if (kind === 'choice') o.options = (f.items || []).map(x => ({v:x.exportValue, t:x.displayValue}));
-    out.push(o);
+  let doc, form;
+  try { doc = await PDFDocument.load(S.bytes, {ignoreEncryption:true, updateMetadata:false}); form = doc.getForm(); } catch (e) { return {error:e}; }
+  const L = PDFLib, N = n => PDFName.of(n), pageOf = new Map(), out = [], seen = new Map();
+  doc.getPages().forEach((p, i) => { const a = p.node.lookupMaybe(N('Annots'), PDFArray); if (a) a.asArray().forEach(r => { if (r instanceof PDFRef && !pageOf.has(r.toString())) pageOf.set(r.toString(), i); }); });
+  for (const f of form.getFields()) {
+    try {
+      const af = f.acroField, name = f.getName(), ws = af.getWidgets();
+      if (!ws.length || ws.every(w => { const fl = w.dict.lookup(N('F')); return fl && fl.asNumber && (fl.asNumber() & 2); })) continue;   // (hidden)
+      const pages = ws.map(w => { const r = doc.context.getObjectRef(w.dict); return r ? pageOf.get(r.toString()) : undefined; }).filter(v => v != null);
+      const r0 = ws[0].getRectangle(), tu = af.dict.lookup(N('TU'));
+      const o = {name, label:tu && tu.decodeText ? tu.decodeText() : name.split('.').pop(), page:pages.length ? Math.min(...pages) : 0, y:-(r0.y + r0.height), readOnly:f.isReadOnly()};
+      if (f instanceof L.PDFTextField) {
+        let v; try { v = f.getText() ?? ''; } catch (_) { continue; }   // (rich text: not offered)
+        Object.assign(o, {kind:'text', value:v, multiline:f.isMultiline(), maxLen:f.getMaxLength() || 0, password:f.isPassword()});
+      } else if (f instanceof L.PDFCheckBox || f instanceof L.PDFRadioGroup) {
+        const states = ffStates(af), uniq = [...new Set(states.filter(Boolean))], cur = ffName(af.getValue ? af.getValue() : af.dict.get(N('V')));
+        if (f instanceof L.PDFCheckBox && uniq.length <= 1) Object.assign(o, {kind:'checkbox', on:uniq[0] || 'Yes', value:cur});
+        else {   // radio buttons, or check boxes with different on-states (Yes / No): a choice of their states; shown by /Opt when there is one
+          const opt = af.dict.lookup(N('Opt')), names = opt instanceof PDFArray ? opt.asArray().map(x => { const v = doc.context.lookup(x); return v && v.decodeText ? v.decodeText() : null; }) : [];
+          Object.assign(o, {kind:'button', value:cur, options:uniq.map(s => ({v:s, t:names[states.indexOf(s)] || s}))});
+        }
+      } else if (f instanceof L.PDFDropdown || f instanceof L.PDFOptionList) {
+        const options = ffOpts(af), value = ffVals(af), combo = f instanceof L.PDFDropdown;
+        if (combo && f.isEditable()) for (const v of value) if (!options.some(x => x.v === v)) options.push({v, t:v});   // (a value typed in)
+        Object.assign(o, {kind:'choice', value, options, multi:!combo && f.isMultiselect()});
+      } else continue;   // (push buttons, signatures)
+      seen.set(o.label, (seen.get(o.label) || 0) + 1);
+      out.push(o);
+    } catch (_) { /* a field pdf-lib cannot read: not offered */ }
   }
-  return out.sort((a, b) => a.page - b.page || a.y - b.y);
+  for (const o of out) if (seen.get(o.label) > 1) o.label = o.name;   // (two fields ending alike: their full names)
+  return {fields:out.sort((a, b) => a.page - b.page || a.y - b.y)};
 }
+const ffNorm = (s, multi) => { const t = String(s ?? '').replace(/\r\n?/g, '\n'); return multi ? t : t.replace(/\n/g, ''); };
 async function showFillForm(focus){
   if (!S.pdf) { toast('請先開啟檔案'); return; }
-  const fields = await formFields();
+  busy(true, '讀取表單…');
+  let got; try { got = await formFields(); } finally { busy(false); }
+  if (got.error) { toast('這份文件的表單無法讀取：' + (got.error.message || got.error), 'err'); return; }
+  const fields = got.fields;
   if (!fields.length) { toast('這份文件沒有可以填寫的表單欄位'); return; }
   const body = document.createElement('div'); body.style.cssText = 'width:min(560px,86vw);max-height:62vh;overflow:auto';
   let html = '', page = -1;
+  const opt = (v, t, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${esc(t)}</option>`;
   for (const f of fields) {
     if (f.page !== page) { page = f.page; html += `<div class="set-h" style="margin:8px 0 2px">第 ${page + 1} 頁</div>`; }
-    const dis = f.readOnly ? ' disabled' : '', label = f.name.split('.').pop();
+    const dis = f.readOnly ? ' disabled' : '';
     let c;
-    if (f.kind === 'text') c = f.multiline ? `<textarea class="ex-in"${f.maxLen ? ` maxlength="${f.maxLen}"` : ''}${dis}>${esc(f.value || '')}</textarea>` : `<input class="ex-in" value="${esc(f.value || '')}"${f.maxLen ? ` maxlength="${f.maxLen}"` : ''}${dis}>`;
-    else if (f.kind === 'checkbox') c = `<input type="checkbox"${f.value ? ' checked' : ''}${dis} style="justify-self:start">`;
-    else if (f.kind === 'radio') c = `<select${dis}><option value="Off">（未選）</option>${f.options.map(v => `<option value="${esc(v)}"${v === f.value ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
-    else { const cur = Array.isArray(f.value) ? f.value : [f.value]; c = `<select${f.multi ? ' multiple' : ''}${dis}>${f.multi ? '' : '<option value="">（未選）</option>'}${f.options.map(o => `<option value="${esc(o.v)}"${cur.includes(o.v) ? ' selected' : ''}>${esc(o.t || o.v)}</option>`).join('')}</select>`; }
-    html += `<div class="ff-row" data-fld="${esc(f.name)}"><label title="${esc(f.name)}">${esc(label)}</label>${c}</div>`;
+    if (f.kind === 'text') c = f.multiline ? `<textarea class="ex-in"${f.maxLen ? ` maxlength="${f.maxLen}"` : ''}${dis}>${esc(f.value)}</textarea>`
+      : `<input class="ex-in"${f.password ? ' type="password"' : ''} value="${esc(f.value)}"${f.maxLen ? ` maxlength="${f.maxLen}"` : ''}${dis}>`;
+    else if (f.kind === 'checkbox') c = `<input type="checkbox"${f.value !== 'Off' ? ' checked' : ''}${dis} style="justify-self:start">`;
+    else if (f.kind === 'button') c = `<select${dis}>${opt('Off', '（未選）', f.value === 'Off')}${f.options.map(o => opt(o.v, o.t, o.v === f.value)).join('')}</select>`;
+    else c = `<select${f.multi ? ' multiple' : ''}${dis}>${f.multi ? '' : opt('', '（未選）', !f.value.length)}${f.options.map(o => opt(o.v, o.t, f.value.includes(o.v))).join('')}</select>`;
+    html += `<div class="ff-row" data-fld="${esc(f.name)}"><label title="${esc(f.name)}">${esc(f.label)}</label>${c}</div>`;
   }
   body.innerHTML = html;
-  const read = f => { const el = body.querySelector(`[data-fld="${CSS.escape(f.name)}"] input, [data-fld="${CSS.escape(f.name)}"] textarea, [data-fld="${CSS.escape(f.name)}"] select`); if (!el) return f.value;
-    return f.kind === 'checkbox' ? el.checked : f.kind === 'choice' && f.multi ? [...el.selectedOptions].map(o => o.value) : el.value; };
+  const read = f => { const el = body.querySelector(`[data-fld="${CSS.escape(f.name)}"] input, [data-fld="${CSS.escape(f.name)}"] textarea, [data-fld="${CSS.escape(f.name)}"] select`);
+    if (!el) return null;
+    return f.kind === 'checkbox' ? (el.checked ? (f.value !== 'Off' ? f.value : f.on) : 'Off') : f.kind === 'choice' ? (f.multi ? [...el.selectedOptions].map(o => o.value) : el.value ? [el.value] : []) : el.value; };
+  const changed = (f, now) => now != null && (f.kind === 'text' ? ffNorm(now, f.multiline) !== ffNorm(f.value, f.multiline) : f.kind === 'choice' ? JSON.stringify(now) !== JSON.stringify(f.value) : now !== f.value);
   body.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !e.isComposing) { e.preventDefault(); const b = document.querySelector('#modal .mf .btn.pri'); b && b.click(); } });
-  const changes = await openModal({title:'填寫表單', body, buttons:[{label:'取消', value:null}, {label:'套用', primary:true, handler:() => fields.filter(f => !f.readOnly).map(f => ({...f, now:read(f)}))
-    .filter(f => JSON.stringify(f.now) !== JSON.stringify(f.kind === 'text' ? f.value || '' : f.value)).map(f => ({name:f.name, kind:f.kind, value:f.now, multi:f.multi}))}],
+  const changes = await openModal({title:'填寫表單', body, buttons:[{label:'取消', value:null}, {label:'套用', primary:true, handler:() => fields.filter(f => !f.readOnly).map(f => ({f, now:read(f)}))
+    .filter(({f, now}) => changed(f, now)).map(({f, now}) => ({name:f.name, kind:f.kind, value:now}))}],
     onOpen:() => { const row = focus && body.querySelector(`[data-fld="${CSS.escape(focus)}"]`), el = row && row.querySelector('input,textarea,select');
       if (el) { row.scrollIntoView({block:'center'}); setTimeout(() => { el.focus(); if (el.select) el.select(); }, 0); } }});
-  if (!changes || !changes.length) return;
+  if (!changes) return;
+  if (!changes.length) { toast('沒有修改任何欄位'); return; }
   await fillFields(changes, `已填寫表單（${changes.length} 個欄位）`);
 }
-// the values written into the form; the looks of the fields that need it made again (in 思源黑體 if the text needs it)
+// the values written into the form ([{name, kind, value}]: text a string; a check box or radio button its on-state or
+// 'Off'; a drop-down or list the stored values chosen); the changed fields' looks made again
 async function fillFields(changes, label){
   return mutate(label, async doc => {
     let form; try { form = doc.getForm(); } catch (e) { toast('這份文件的表單無法讀取：' + (e.message || e), 'err'); return false; }
-    const L = PDFLib;
+    const L = PDFLib, N = n => PDFName.of(n), ctx = doc.context, str = v => FORM_LATIN.test(v) ? PDFString.of(v) : PDFHexString.fromText(v);
+    const done = [], skipped = [], redraw = [];
     for (const c of changes) {
-      const f = form.getFieldMaybe(c.name); if (!f) continue;
-      if (f instanceof L.PDFTextField) { const m = f.getMaxLength(); f.setText(m ? String(c.value || '').slice(0, m) : String(c.value || '')); }
-      else if (f instanceof L.PDFCheckBox) { if (c.value) f.check(); else f.uncheck(); }
-      else if (f instanceof L.PDFRadioGroup) {
-        if (c.value === 'Off' || !c.value) { f.clear(); continue; }
-        const opts = f.getOptions();
-        if (opts.includes(c.value)) { f.select(c.value); continue; }
-        // a button's own on-state (a button clicked on the page): the option at its place
-        const k = f.acroField.getWidgets().findIndex(w => { const v = w.getOnValue(); return v && v.decodeText() === c.value; });
-        if (k >= 0 && opts[k] != null) f.select(opts[k]);
-      }
-      else if (f instanceof L.PDFDropdown) { if (!c.value) f.clear(); else f.select(c.value); }
-      else if (f instanceof L.PDFOptionList) { const v = (Array.isArray(c.value) ? c.value : [c.value]).filter(Boolean); if (v.length) f.select(v); else f.clear(); }
+      const f = form.getFieldMaybe(c.name); if (!f) { skipped.push(c.name); continue; }
+      const af = f.acroField;
+      try {
+        if (c.kind === 'text' && f instanceof L.PDFTextField) { const m = f.getMaxLength(), v = String(c.value ?? ''); f.setText(m ? v.slice(0, m) : v); redraw.push(f); }
+        else if (c.kind === 'checkbox' || c.kind === 'button') {   // (straight into /V and each button's /AS: pdf-lib's check() only knows the first on-state)
+          const v = !c.value || c.value === 'Off' ? N('Off') : N(c.value);
+          if (v !== N('Off') && !ffStates(af).includes(c.value)) throw new Error('no such state');
+          af.dict.set(N('V'), v);
+          for (const w of af.getWidgets()) { const on = w.getOnValue(); w.setAppearanceState(on && on === v ? v : N('Off')); }
+          if (f.needsAppearancesUpdate()) try { f.updateAppearances(); } catch (_) {}
+        } else if (c.kind === 'choice' && (f instanceof L.PDFDropdown || f instanceof L.PDFOptionList)) {   // (the stored values as they are: pdf-lib's select() wants what is shown)
+          const vals = (Array.isArray(c.value) ? c.value : [c.value]).filter(v => v != null && v !== ''), opts = ffOpts(af);
+          if (!vals.length) af.dict.delete(N('V')); else af.dict.set(N('V'), vals.length === 1 ? str(vals[0]) : ctx.obj(vals.map(str)));
+          const idx = vals.map(v => opts.findIndex(o => o.v === v)).filter(k => k >= 0).sort((a, b) => a - b);
+          if (idx.length && f instanceof L.PDFOptionList) af.dict.set(N('I'), ctx.obj(idx)); else af.dict.delete(N('I'));
+          redraw.push(f);
+        } else { skipped.push(c.name); continue; }
+        done.push(c.name);
+      } catch (_) { skipped.push(c.name); }
     }
-    // the looks: made here for every field that needs one, in a font that has the characters (pdf-lib's own is Latin only)
-    const need = form.getFields().filter(f => { try { return f.needsAppearancesUpdate(); } catch (_) { return false; } });
-    const text = need.map(f => f instanceof L.PDFTextField ? f.getText() || '' : f instanceof L.PDFDropdown || f instanceof L.PDFOptionList ? f.getSelected().join('') : '').join('');
-    if (/[^\x20-\x7e\r\n\t]/.test(text)) {
-      doc.registerFontkit(fontkit);
-      const fi = await realFontInfo('', false), font = await doc.embedFont(fi.bytes, {subset:await subsetIsSound(fi.fk, text + '0123456789')});
-      form.updateFieldAppearances(font);
+    if (!done.length) { toast(`無法填寫${skipped.length ? '「' + skipped.join('、') + '」' : '這個欄位'}`, 'err'); return false; }
+    // the looks: each changed text or choice field drawn with what it shows, in a font that has the characters
+    let cjk = null;
+    const fontFor = async text => {
+      if (FORM_LATIN.test(text)) return form.getDefaultFont();
+      if (!cjk) { doc.registerFontkit(fontkit); const all = redraw.map(shownText).join('') + '0123456789', fi = await realFontInfo('', false); cjk = await doc.embedFont(fi.bytes, {subset:await subsetIsSound(fi.fk, all)}); }
+      return cjk;
+    };
+    for (const f of redraw) {
+      const af = f.acroField, keep = {V:af.dict.get(N('V')), I:af.dict.get(N('I')), DA:af.dict.get(N('DA'))};
+      try {
+        if (!(f instanceof L.PDFTextField)) {   // (drawn by what the chosen options show)
+          const opts = ffOpts(af), disp = ffVals(af).map(v => (opts.find(o => o.v === v) || {t:v}).t);
+          if (disp.length) af.dict.set(N('V'), disp.length === 1 ? PDFHexString.fromText(disp[0]) : ctx.obj(disp.map(t => PDFHexString.fromText(t))));
+        }
+        f.updateAppearances(await fontFor(shownText(f)));
+      } catch (e) { console.warn('欄位外觀', f.getName(), e); }
+      finally { for (const [k, v] of Object.entries(keep)) { if (v) af.dict.set(N(k), v); else af.dict.delete(N(k)); } }
     }
+    doc.formCache.value = undefined;   // (doc.save() would otherwise redraw every field without a look, in Helvetica)
+    if (skipped.length) toast(`有 ${skipped.length} 個欄位無法填寫：${skipped.join('、')}`, 'err');
   });
+}
+// the text a field's look shows: its text, or a drop-down's chosen option, or all a list's options
+function shownText(f){
+  const L = PDFLib, af = f.acroField;
+  try {
+    if (f instanceof L.PDFTextField) return f.getText() || '';
+    const opts = ffOpts(af);
+    if (f instanceof L.PDFOptionList) return opts.map(o => o.t).join('');
+    return ffVals(af).map(v => (opts.find(o => o.v === v) || {t:v}).t).join('');
+  } catch (_) { return ''; }
 }
 /* 頁碼、頁首頁尾、浮水印 (加頁 ▾ → 頁碼浮水印): text written into the pages themselves, each page's in a content stream of
    its own marked PDFE_HF (with the q / Q wrapped around the page's own drawing) — put again, the old ones are taken off

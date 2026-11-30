@@ -46,7 +46,7 @@ await Ev(() => { window.__pdfapp.actions.fillForm(); }); await win.waitForTimeou
 await set('#modal [data-fld="name"] input', '王小明');
 await set('#modal [data-fld="memo"] textarea', '第一行\nsecond line');
 await set('#modal [data-fld="agree"] input', true);
-await set('#modal [data-fld="size"] select', 'M');
+await Ev(() => { const el = document.querySelector('#modal [data-fld="size"] select'); el.value = [...el.options].find(o => o.textContent === 'M').value; el.dispatchEvent(new Event('change', {bubbles:true})); });   // (the option shown as M)
 await set('#modal [data-fld="city"] select', 'Taichung');
 await press('套用'); await win.waitForTimeout(3500);
 { const v = await values();
