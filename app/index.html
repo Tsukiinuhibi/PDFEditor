@@ -657,6 +657,24 @@ html[data-theme="dark"] .fi-hint{color:#f2a65a}
 .imgbox:hover{background:rgba(200,55,29,.22)}
 .tool-extract .imgbox{display:block}
 .annhit{position:absolute;display:none;cursor:pointer;border-radius:2px}
+.fldhit{position:absolute;display:none;cursor:pointer;border-radius:2px}
+.tool-select .fldhit{display:block}
+.fldhit:hover{outline:2px solid rgba(43,125,233,.6);outline-offset:1px;background:rgba(43,125,233,.07)}
+.cmp-wrap{display:grid;grid-template-columns:170px 1fr;gap:12px;width:min(1180px,92vw);height:min(72vh,820px)}
+.cmp-list{overflow:auto;border-right:1px solid var(--line);padding-right:6px}
+.cmp-row{display:block;width:100%;text-align:left;padding:5px 8px;border-radius:6px;border:0;background:none;color:inherit;cursor:pointer;font:inherit}
+.cmp-row:hover{background:var(--hover,rgba(0,0,0,.05))}.cmp-row.on{background:rgba(43,125,233,.14)}
+.cmp-row small{display:block;opacity:.75}.cmp-row.diff small{color:#c92a2a;opacity:1}
+.cmp-main{overflow:auto;display:grid;gap:10px;align-content:start}
+.cmp-pics{display:grid;grid-template-columns:1fr 1fr;gap:10px}.cmp-pics figure{margin:0;text-align:center}
+.cmp-pics figcaption{font-size:12px;opacity:.8;margin-bottom:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmp-pics canvas{max-width:100%;box-shadow:0 0 0 1px var(--line);background:#fff}
+.cmp-text{line-height:1.8;white-space:pre-wrap;word-break:break-word;font-size:13px}
+.cmp-del{color:#c92a2a;background:rgba(224,49,49,.12);text-decoration:line-through}
+.cmp-add{color:#2b8a3e;background:rgba(64,192,87,.16);text-decoration:underline}
+.ff-row{display:grid;grid-template-columns:minmax(90px,34%) 1fr;gap:8px;align-items:center;padding:3px 0}
+.ff-row label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ff-row textarea{min-height:54px;resize:vertical}
 .tool-select .annhit{display:block}
 .annhit:hover{outline:2px solid rgba(200,55,29,.55);outline-offset:1px}
 .annhit.noap{background:#ffd43b;border:1px solid #b38600;width:18px!important;height:18px!important;border-radius:3px}
@@ -1872,6 +1890,219 @@ async function offerRecovery(){
   }
   toast('已恢復上次未儲存的修改，請記得另存新檔', 'long');
 }
+/* 比對兩個版本 (開啟 ▾ → 比對版本): the document open now and another version of it (another tab, or a file), page by
+   page: what is drawn differently (both drawn small, compared in 6-pixel squares, the squares that differ outlined in
+   red on both) and the text (pdf.js text, word by word — a Chinese character is a word — the longest common run kept:
+   only in the other version struck through in red, only in this one underlined in green). Nothing is changed. */
+const CMP_CJK = /[⺀-鿿豈-﫿＀-￯　-〿]/;
+const cmpTokens = t => String(t || '').match(/[⺀-鿿豈-﫿＀-￯　-〿]|[^\s⺀-鿿豈-﫿＀-￯　-〿]+/g) || [];
+// a's and b's words compared: [{t:'=' | '-' | '+', w:[words]}] (- only in a, + only in b)
+function cmpDiff(a, b){
+  let p = 0; while (p < a.length && p < b.length && a[p] === b[p]) p++;
+  let e = 0; while (e < a.length - p && e < b.length - p && a[a.length - 1 - e] === b[b.length - 1 - e]) e++;
+  const A = a.slice(p, a.length - e), B = b.slice(p, b.length - e), ops = [];
+  const push = (t, w) => { if (!w.length) return; const l = ops[ops.length - 1]; if (l && l.t === t) l.w.push(...w); else ops.push({t, w:[...w]}); };
+  push('=', a.slice(0, p));
+  if (A.length * B.length > 4e6) { push('-', A); push('+', B); }   // (too long to line up word by word)
+  else {
+    const n = A.length, m = B.length, L = new Uint16Array((n + 1) * (m + 1)), at = (i, j) => i * (m + 1) + j;
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[at(i, j)] = A[i] === B[j] ? L[at(i + 1, j + 1)] + 1 : Math.max(L[at(i + 1, j)], L[at(i, j + 1)]);
+    let i = 0, j = 0;
+    while (i < n && j < m) { if (A[i] === B[j]) { push('=', [A[i]]); i++; j++; } else if (L[at(i + 1, j)] >= L[at(i, j + 1)]) push('-', [A[i++]]); else push('+', [B[j++]]); }
+    push('-', A.slice(i)); push('+', B.slice(j));
+  }
+  push('=', a.slice(a.length - e));
+  return ops;
+}
+const cmpJoin = w => w.reduce((s, x, k) => s + (k && !(CMP_CJK.test(x) && CMP_CJK.test(w[k - 1])) ? ' ' : '') + x, '');
+async function pageWords(page){ try { return cmpTokens((await page.getTextContent()).items.map(t => t.str + (t.hasEOL ? '\n' : ' ')).join('')); } catch (_) { return []; } }
+async function drawSmall(page, k){
+  const vp = page.getViewport({scale:k}), c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(vp.width)); c.height = Math.max(1, Math.ceil(vp.height));
+  const g = c.getContext('2d', {willReadFrequently:true}); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  await page.render({canvasContext:g, viewport:vp, annotationMode:pdfjsLib.AnnotationMode.ENABLE}).promise;
+  return c;
+}
+// the squares (B × B pixels, at scale k) drawn differently: [[x, y]] in page units
+function pixelDiff(ca, cb, k, B = 6){
+  const w = Math.min(ca.width, cb.width), h = Math.min(ca.height, cb.height); if (!w || !h) return [];
+  const da = ca.getContext('2d').getImageData(0, 0, w, h).data, db = cb.getContext('2d').getImageData(0, 0, w, h).data, out = [];
+  for (let by = 0; by < h; by += B) for (let bx = 0; bx < w; bx += B) {
+    let hit = false;
+    for (let y = by; y < Math.min(h, by + B) && !hit; y++) for (let x = bx; x < Math.min(w, bx + B); x++) { const o = (y * w + x) * 4;
+      if (Math.abs(da[o] - db[o]) + Math.abs(da[o + 1] - db[o + 1]) + Math.abs(da[o + 2] - db[o + 2]) > 96) { hit = true; break; } }
+    if (hit) out.push([bx / k, by / k]);
+  }
+  return out;
+}
+async function showCompare(){
+  if (!S.pdf) { toast('請先開啟檔案'); return; }
+  const cur = activeDoc(), tabs = docs.filter(d => d !== cur && docField(d, 'bytes'));
+  let picked = tabs.length ? {name:docField(tabs[0], 'name'), bytes:docField(tabs[0], 'bytes')} : null;
+  const body = document.createElement('div'); body.style.cssText = 'width:min(500px,84vw);display:grid;gap:8px';
+  const paint = () => { body.innerHTML = `<div>把「${esc(S.name)}」（目前的文件）和另一個版本比對：</div>`
+    + tabs.map((d, k) => `<label class="set-opt"><input type="radio" name="cmpw" data-tab="${k}"${picked && picked.name === docField(d, 'name') && picked.bytes === docField(d, 'bytes') ? ' checked' : ''}> 開著的「${esc(docField(d, 'name'))}」</label>`).join('')
+    + (picked && !tabs.some(d => docField(d, 'bytes') === picked.bytes) ? `<label class="set-opt"><input type="radio" name="cmpw" checked> 檔案「${esc(picked.name)}」</label>` : '')
+    + (DESK ? `<div><button class="btn" data-pick>選擇檔案…</button></div>` : '')
+    + '<div class="note">只是比對，兩份都不會改變。</div>'; };
+  body.addEventListener('change', e => { const k = e.target.dataset && e.target.dataset.tab; if (k != null) picked = {name:docField(tabs[+k], 'name'), bytes:docField(tabs[+k], 'bytes')}; });
+  body.addEventListener('click', async e => {
+    if (!e.target.closest('[data-pick]')) return;
+    const list = await DESK.openDialog(), p = Array.isArray(list) ? list[0] : list; if (!p) return;
+    if (WORD_EXT.test(p)) { toast('Word 檔請先開啟成分頁，再比對', 'err'); return; }
+    try { const r = await readLocal(p); if (!isPdfBytes(r.data)) { toast(`「${r.name}」不是 PDF 檔`, 'err'); return; } const rd = await readablePdf(r.data);
+      if (rd.state === 'unsupported') { toast(`「${r.name}」有密碼保護，無法比對`, 'err'); return; } picked = {name:r.name, bytes:rd.bytes}; paint(); }
+    catch (_) { toast(`讀不到「${baseName(p)}」`, 'err'); }
+  });
+  paint();
+  const go = await openModal({title:'比對兩個版本', body, buttons:[{label:'取消', value:null}, {label:'比對', primary:true, handler:() => picked || (toast('請選擇要比對的版本', 'err'), undefined)}]});
+  if (!go) return;
+  const worker = new pdfjsLib.PDFWorker(); let other = null;
+  try {
+    busy(true, '比對中…');
+    other = await pdfjsLib.getDocument({...PDF_OPTS, data:go.bytes.slice(), worker}).promise;
+    const n = Math.max(S.pages.length, other.numPages), res = [], me = S.pdf;
+    for (let k = 0; k < n; k++) {
+      busy(true, `比對中：第 ${k + 1}／${n} 頁`);
+      const pa = k < other.numPages ? await other.getPage(k + 1) : null, pb = k < me.numPages ? await me.getPage(k + 1) : null;
+      if (!pa || !pb) { res.push({k, only:pa ? 'other' : 'this'}); continue; }
+      const va = pa.getViewport({scale:1}), vb = pb.getViewport({scale:1}), size = Math.abs(va.width - vb.width) > 1 || Math.abs(va.height - vb.height) > 1;
+      const ops = cmpDiff(await pageWords(pa), await pageWords(pb)), words = ops.filter(o => o.t !== '=').reduce((t, o) => t + o.w.length, 0);
+      const sk = Math.min(1.5, 600 / Math.max(va.width, vb.width)), ca = await drawSmall(pa, sk), cb = await drawSmall(pb, sk), blocks = pixelDiff(ca, cb, sk);
+      ca.width = ca.height = cb.width = cb.height = 0;
+      res.push({k, ops, words, blocks, size, same:!size && !words && !blocks.length});
+    }
+    busy(false);
+    await showCompareResult(res, other, go.name);
+  } catch (e) { busy(false); toast('比對失敗：' + (e.message || e), 'err'); }
+  finally { if (other) await other.destroy().catch(() => {}); worker.destroy(); }
+}
+async function showCompareResult(res, other, otherName){
+  const diff = res.filter(r => !r.same), me = S.pdf, myName = S.name;
+  const status = r => r.only === 'other' ? `只有「${otherName}」有這頁` : r.only === 'this' ? '只有目前的文件有這頁' : r.same ? '相同'
+    : [r.size ? '頁面大小不同' : '', r.words ? `文字 ${r.words} 處不同` : '', r.blocks.length ? '畫面不同' : ''].filter(Boolean).join('、');
+  const body = document.createElement('div'); body.className = 'cmp-wrap';
+  body.innerHTML = `<div class="cmp-list">${res.map(r => `<button class="cmp-row${r.same ? '' : ' diff'}" data-cmp="${r.k}" data-blocks="${r.blocks ? r.blocks.length : 0}">第 ${r.k + 1} 頁<small>${esc(status(r))}</small></button>`).join('')}</div>
+    <div class="cmp-main"><div class="cmp-sum">${diff.length ? `共 ${res.length} 頁，${diff.length} 頁不同：第 ${diff.slice(0, 30).map(r => r.k + 1).join('、')}${diff.length > 30 ? '…' : ''} 頁` : `兩個版本的 ${res.length} 頁看起來完全一樣`}
+      <div class="note">左邊是「${esc(otherName)}」，右邊是目前的文件「${esc(myName)}」。紅框：畫面不同的地方；<span class="cmp-del">刪除線</span>：只在「${esc(otherName)}」的文字；<span class="cmp-add">底線</span>：只在目前的文件的文字。</div></div>
+      <div class="cmp-pics"><figure><figcaption>${esc(otherName)}</figcaption><canvas id="cmpL"></canvas></figure><figure><figcaption>${esc(myName)}（目前的文件）</figcaption><canvas id="cmpR"></canvas></figure></div>
+      <div class="cmp-text" id="cmpText"></div></div>`;
+  let job = 0;
+  const show = async k => {
+    const r = res[k], my = ++job; body.querySelectorAll('.cmp-row').forEach(b => b.classList.toggle('on', +b.dataset.cmp === k));
+    const txt = body.querySelector('#cmpText');
+    txt.innerHTML = r.ops ? (r.words ? r.ops.map(o => o.t === '=' ? esc(o.w.length > 60 ? cmpJoin(o.w.slice(0, 25)) + ' … ' + cmpJoin(o.w.slice(-25)) : cmpJoin(o.w)) : `<span class="${o.t === '-' ? 'cmp-del' : 'cmp-add'}">${esc(cmpJoin(o.w))}</span>`).join(' ') : '<span class="note">文字相同</span>') : '';
+    for (const [id, doc, has] of [['#cmpL', other, r.only !== 'this'], ['#cmpR', me, r.only !== 'other']]) {
+      const c = body.querySelector(id), g = c.getContext('2d');
+      if (!has) { c.width = 200; c.height = 280; g.fillStyle = '#f1f3f5'; g.fillRect(0, 0, 200, 280); g.fillStyle = '#868e96'; g.font = '14px sans-serif'; g.textAlign = 'center'; g.fillText('（沒有這一頁）', 100, 140); continue; }
+      const page = await doc.getPage(k + 1); if (my !== job) return;
+      const vp1 = page.getViewport({scale:1}), sc = Math.min(2, 520 * (window.devicePixelRatio || 1) / vp1.width), pic = await drawSmall(page, sc); if (my !== job) return;
+      c.width = pic.width; c.height = pic.height; g.drawImage(pic, 0, 0); pic.width = pic.height = 0;
+      if (r.blocks && r.blocks.length) { g.strokeStyle = 'rgba(224,49,49,.9)'; g.fillStyle = 'rgba(224,49,49,.18)'; g.lineWidth = Math.max(1, sc / 1.5);
+        const bs = 6 / (Math.min(1.5, 600 / Math.max(vp1.width, 1))) * sc; for (const [x, y] of r.blocks) { g.fillRect(x * sc, y * sc, bs, bs); g.strokeRect(x * sc, y * sc, bs, bs); } }
+    }
+  };
+  body.addEventListener('click', e => { const b = e.target.closest('[data-cmp]'); if (b) show(+b.dataset.cmp); });
+  await openModal({title:'比對結果', body, buttons:[{label:'關閉', value:null, primary:true}], onOpen:() => show(diff.length ? diff[0].k : 0)});
+}
+/* 填寫表單 (簽名 ▾ → 填寫表單, or a field clicked with the select tool): the PDF's own form fields filled in — text,
+   check boxes, radio buttons, drop-down and list boxes (pdf.js getFieldObjects lists them; pdf-lib's form writes the
+   values). Each changed field's look is made again, in 思源黑體 when the text needs it (only the characters used). A
+   check box or radio button clicked on the page turns over at once; any other field opens the window at it. */
+const FORM_KINDS = {text:'text', checkbox:'checkbox', radiobutton:'radio', combobox:'choice', listbox:'choice'};
+// a page's fillable fields as seen: [{name, kind, x, y, w, h, readOnly, on (a button's own value)}]
+function formWidgets(i){
+  const pg = S.pages[i]; if (!pg) return Promise.resolve([]);
+  return pg.page.getAnnotations().then(list => list.filter(a => a.subtype === 'Widget' && a.fieldName && !(a.annotationFlags & 2) && (a.fieldType === 'Tx' || a.fieldType === 'Ch' || (a.fieldType === 'Btn' && (a.checkBox || a.radioButton))))
+    .map(a => { const r = pg.vp1.convertToViewportRectangle(a.rect);
+      return {i, name:a.fieldName, kind:a.fieldType === 'Tx' ? 'text' : a.fieldType === 'Ch' ? 'choice' : a.checkBox ? 'checkbox' : 'radio', readOnly:!!a.readOnly, on:a.buttonValue ?? a.exportValue ?? null,
+        x:Math.min(r[0], r[2]), y:Math.min(r[1], r[3]), w:Math.abs(r[2] - r[0]), h:Math.abs(r[3] - r[1])}; })).catch(() => []);
+}
+async function fieldClicked(w){
+  if (w.readOnly) { toast('這個欄位是唯讀的，不能填寫'); return; }
+  if (w.kind === 'checkbox' || w.kind === 'radio') {
+    const objs = await S.pdf.getFieldObjects().catch(() => null), l = objs && objs[w.name], f = l && l.find(x => x.type), cur = f ? f.value : 'Off';
+    const value = w.kind === 'checkbox' ? !(cur && cur !== 'Off') : w.on;
+    await fillFields([{name:w.name, kind:w.kind, value}], w.kind === 'checkbox' ? (value ? '已勾選' : '已取消勾選') : '已選擇');
+    return;
+  }
+  showFillForm(w.name);
+}
+// the fields to fill: [{name, kind, value, options, multiline, maxLen, readOnly, page, y}] in the order of the pages
+async function formFields(){
+  const objs = await S.pdf.getFieldObjects().catch(() => null), out = [];
+  let form = null; try { form = (await PDFDocument.load(S.bytes, {ignoreEncryption:true, updateMetadata:false})).getForm(); } catch (_) {}
+  for (const [name, l] of Object.entries(objs || {})) {
+    const f = l.find(x => FORM_KINDS[x.type]); if (!f) continue;
+    const kind = FORM_KINDS[f.type], ws = l.filter(x => x.type === f.type);
+    const o = {name, kind, value:f.value, readOnly:!f.editable, page:f.page ?? 0, y:f.rect ? -f.rect[3] : 0, multiline:!!f.multiline, maxLen:f.charLimit || 0, multi:!!f.multipleSelection};
+    if (kind === 'radio') {   // (the options by the names the form gives them: /Opt when there is one, else each button's own)
+      const g = form && form.getFieldMaybe(name);
+      if (g instanceof PDFLib.PDFRadioGroup) { o.options = g.getOptions(); o.value = g.getSelected() || 'Off'; }
+      else { o.options = [...new Set(ws.map(x => x.exportValues).filter(Boolean))]; o.value = ws.map(x => x.value).find(v => v && v !== 'Off') || 'Off'; }
+    }
+    if (kind === 'checkbox') o.value = !!(f.value && f.value !== 'Off');
+    if (kind === 'choice') o.options = (f.items || []).map(x => ({v:x.exportValue, t:x.displayValue}));
+    out.push(o);
+  }
+  return out.sort((a, b) => a.page - b.page || a.y - b.y);
+}
+async function showFillForm(focus){
+  if (!S.pdf) { toast('請先開啟檔案'); return; }
+  const fields = await formFields();
+  if (!fields.length) { toast('這份文件沒有可以填寫的表單欄位'); return; }
+  const body = document.createElement('div'); body.style.cssText = 'width:min(560px,86vw);max-height:62vh;overflow:auto';
+  let html = '', page = -1;
+  for (const f of fields) {
+    if (f.page !== page) { page = f.page; html += `<div class="set-h" style="margin:8px 0 2px">第 ${page + 1} 頁</div>`; }
+    const dis = f.readOnly ? ' disabled' : '', label = f.name.split('.').pop();
+    let c;
+    if (f.kind === 'text') c = f.multiline ? `<textarea class="ex-in"${f.maxLen ? ` maxlength="${f.maxLen}"` : ''}${dis}>${esc(f.value || '')}</textarea>` : `<input class="ex-in" value="${esc(f.value || '')}"${f.maxLen ? ` maxlength="${f.maxLen}"` : ''}${dis}>`;
+    else if (f.kind === 'checkbox') c = `<input type="checkbox"${f.value ? ' checked' : ''}${dis} style="justify-self:start">`;
+    else if (f.kind === 'radio') c = `<select${dis}><option value="Off">（未選）</option>${f.options.map(v => `<option value="${esc(v)}"${v === f.value ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
+    else { const cur = Array.isArray(f.value) ? f.value : [f.value]; c = `<select${f.multi ? ' multiple' : ''}${dis}>${f.multi ? '' : '<option value="">（未選）</option>'}${f.options.map(o => `<option value="${esc(o.v)}"${cur.includes(o.v) ? ' selected' : ''}>${esc(o.t || o.v)}</option>`).join('')}</select>`; }
+    html += `<div class="ff-row" data-fld="${esc(f.name)}"><label title="${esc(f.name)}">${esc(label)}</label>${c}</div>`;
+  }
+  body.innerHTML = html;
+  const read = f => { const el = body.querySelector(`[data-fld="${CSS.escape(f.name)}"] input, [data-fld="${CSS.escape(f.name)}"] textarea, [data-fld="${CSS.escape(f.name)}"] select`); if (!el) return f.value;
+    return f.kind === 'checkbox' ? el.checked : f.kind === 'choice' && f.multi ? [...el.selectedOptions].map(o => o.value) : el.value; };
+  body.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !e.isComposing) { e.preventDefault(); const b = document.querySelector('#modal .mf .btn.pri'); b && b.click(); } });
+  const changes = await openModal({title:'填寫表單', body, buttons:[{label:'取消', value:null}, {label:'套用', primary:true, handler:() => fields.filter(f => !f.readOnly).map(f => ({...f, now:read(f)}))
+    .filter(f => JSON.stringify(f.now) !== JSON.stringify(f.kind === 'text' ? f.value || '' : f.value)).map(f => ({name:f.name, kind:f.kind, value:f.now, multi:f.multi}))}],
+    onOpen:() => { const row = focus && body.querySelector(`[data-fld="${CSS.escape(focus)}"]`), el = row && row.querySelector('input,textarea,select');
+      if (el) { row.scrollIntoView({block:'center'}); setTimeout(() => { el.focus(); if (el.select) el.select(); }, 0); } }});
+  if (!changes || !changes.length) return;
+  await fillFields(changes, `已填寫表單（${changes.length} 個欄位）`);
+}
+// the values written into the form; the looks of the fields that need it made again (in 思源黑體 if the text needs it)
+async function fillFields(changes, label){
+  return mutate(label, async doc => {
+    let form; try { form = doc.getForm(); } catch (e) { toast('這份文件的表單無法讀取：' + (e.message || e), 'err'); return false; }
+    const L = PDFLib;
+    for (const c of changes) {
+      const f = form.getFieldMaybe(c.name); if (!f) continue;
+      if (f instanceof L.PDFTextField) { const m = f.getMaxLength(); f.setText(m ? String(c.value || '').slice(0, m) : String(c.value || '')); }
+      else if (f instanceof L.PDFCheckBox) { if (c.value) f.check(); else f.uncheck(); }
+      else if (f instanceof L.PDFRadioGroup) {
+        if (c.value === 'Off' || !c.value) { f.clear(); continue; }
+        const opts = f.getOptions();
+        if (opts.includes(c.value)) { f.select(c.value); continue; }
+        // a button's own on-state (a button clicked on the page): the option at its place
+        const k = f.acroField.getWidgets().findIndex(w => { const v = w.getOnValue(); return v && v.decodeText() === c.value; });
+        if (k >= 0 && opts[k] != null) f.select(opts[k]);
+      }
+      else if (f instanceof L.PDFDropdown) { if (!c.value) f.clear(); else f.select(c.value); }
+      else if (f instanceof L.PDFOptionList) { const v = (Array.isArray(c.value) ? c.value : [c.value]).filter(Boolean); if (v.length) f.select(v); else f.clear(); }
+    }
+    // the looks: made here for every field that needs one, in a font that has the characters (pdf-lib's own is Latin only)
+    const need = form.getFields().filter(f => { try { return f.needsAppearancesUpdate(); } catch (_) { return false; } });
+    const text = need.map(f => f instanceof L.PDFTextField ? f.getText() || '' : f instanceof L.PDFDropdown || f instanceof L.PDFOptionList ? f.getSelected().join('') : '').join('');
+    if (/[^\x20-\x7e\r\n\t]/.test(text)) {
+      doc.registerFontkit(fontkit);
+      const fi = await realFontInfo('', false), font = await doc.embedFont(fi.bytes, {subset:await subsetIsSound(fi.fk, text + '0123456789')});
+      form.updateFieldAppearances(font);
+    }
+  });
+}
 /* 頁碼、頁首頁尾、浮水印 (加頁 ▾ → 頁碼浮水印): text written into the pages themselves, each page's in a content stream of
    its own marked PDFE_HF (with the q / Q wrapped around the page's own drawing) — put again, the old ones are taken off
    first; 移除全部 takes them all off. Placed on the page as seen (a turned page: upright), in 思源黑體 (embedded, only the
@@ -2876,7 +3107,14 @@ async function ensureOverlay(i){
   const [anns, lnks] = await Promise.all([getAnns(i), pageLinks(i), S.hasGroups !== false ? loadGroups(i) : null]);   // (which objects are grouped: known before they can be clicked)
   const imgsP = detectImages(i);   // (the pictures' boxes: put in when they are known, the rest is not held up by them)
   if (ver !== S.version) return;
-  ovl.querySelectorAll('.annhit,.imgbox,.lnk').forEach(n => n.remove());
+  ovl.querySelectorAll('.annhit,.imgbox,.lnk,.fldhit').forEach(n => n.remove());
+  formWidgets(i).then(ws => { if (ver !== S.version) return; ws.forEach(w => {
+    const d = document.createElement('div'); d.className = 'fldhit';
+    d.style.left = pct(w.x, pg.w); d.style.top = pct(w.y, pg.h); d.style.width = pct(w.w, pg.w); d.style.height = pct(w.h, pg.h);
+    d.title = w.readOnly ? '唯讀欄位' : w.kind === 'checkbox' || w.kind === 'radio' ? '點一下勾選' : '點一下填寫';
+    d.addEventListener('pointerdown', ev => { if (S.tool !== 'select' || S.spaceDown || ev.button !== 0) return; ev.stopPropagation(); ev.preventDefault(); fieldClicked(w); });
+    ovl.prepend(d);   // (under the objects put on the page)
+  }); });
   const pct = (v, t) => (v / t * 100) + '%';
   anns.forEach(a => {
     const d = document.createElement('div'); d.className = 'annhit' + (a.noap ? ' noap' : '') + (a.sig ? ' sig' : '') + (a.subtype === 'Text' ? ' txt' : ''); HIT_ANN.set(d, a);
@@ -5452,6 +5690,8 @@ const actions = {
   openUrl(){ return openUrlDialog(); },
   imageUrl(){ return imageUrlDialog(); },
   print(){ return openPrint(); },
+  fillForm(){ return showFillForm(); },
+  compare(){ return showCompare(); },
   async delPage(){
     const n = S.pages.length;
     if (n <= 1) { toast('文件至少要保留一頁', 'err'); return; }
@@ -8893,11 +9133,11 @@ document.addEventListener('pointerdown', e => { const m = $('#toolMenu'); if (m.
 /* buttons that gather a few related actions (加頁、旋轉、簽署): the main part repeats the one used last, ▾ lists them all */
 const ACTION_MENUS = {
   insert:[{tool:'image', ic:'insImg', label:'插入圖片', long:'插入圖片…（也可以把圖片檔拖到頁面上）'}, {tool:'link', ic:'link', label:'連結', long:'連結（網址、本文件的頁面、電子郵件）'}, {act:'imageUrl', ic:'web', label:'網址圖片', long:'從網址插入圖片…'}],   // (new items at the end: the last action is kept by its place)
-  openm:[{act:'open', ic:'open', label:'開啟', long:'開啟檔案…（Ctrl+O）'}, {act:'recent', ic:'open', label:'最近開啟', long:'最近開啟的檔案…'}, {act:'openUrl', ic:'web', label:'從網址', long:'從網址開啟…（Ctrl+Shift+O）'}, {act:'fileInfo', ic:'image', label:'檔案資訊', long:'檔案資訊（開啟花的時間、圖片格式）…'}],
+  openm:[{act:'open', ic:'open', label:'開啟', long:'開啟檔案…（Ctrl+O）'}, {act:'recent', ic:'open', label:'最近開啟', long:'最近開啟的檔案…'}, {act:'compare', ic:'open', label:'比對版本', long:'和另一個版本比對…'}, {act:'openUrl', ic:'web', label:'從網址', long:'從網址開啟…（Ctrl+Shift+O）'}, {act:'fileInfo', ic:'image', label:'檔案資訊', long:'檔案資訊（開啟花的時間、圖片格式）…'}],
   output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成可編輯的 Word 檔（.docx）…'}, {act:'compressPdf', ic:'toImage', label:'壓縮另存', long:'另存一份比較小的檔案…'}],
   pageAdd:[{act:'addPage', ic:'pageAdd', label:'加頁', long:'加入空白頁…'}, {act:'insertPdf', ic:'pageIns', label:'插入PDF', long:'從 PDF 插入頁面…'}, {act:'pageMarks', ic:'text', label:'頁碼浮水印', long:'頁碼、頁首頁尾、浮水印…'}, {act:'splitPdf', ic:'pageDel', label:'分割', long:'分割成多個 PDF…'}, {act:'mergePdf', ic:'pageIns', label:'合併', long:'合併多個 PDF…'}],
   rotate:[{act:'rotL', ic:'rotL', label:'左轉', long:'向左轉 90°'}, {act:'rotR', ic:'rotR', label:'右轉', long:'向右轉 90°'}],
-  sign:[{tool:'signature', ic:'pen', label:'手寫簽名', long:'手寫簽名'}, {tool:'digisign', ic:'shield', label:'數位簽章', long:'數位簽章（憑證）'}, {act:'attach', ic:'clip', label:'附加檔案', long:'附加檔案到 PDF 內'}],
+  sign:[{tool:'signature', ic:'pen', label:'手寫簽名', long:'手寫簽名'}, {act:'fillForm', ic:'text', label:'填表單', long:'填寫表單欄位…'}, {tool:'digisign', ic:'shield', label:'數位簽章', long:'數位簽章（憑證）'}, {act:'attach', ic:'clip', label:'附加檔案', long:'附加檔案到 PDF 內'}],
 };
 const LAST_ACT = (() => { try { return JSON.parse(localStorage.getItem('pdfeditor.lastact.v1')) || {}; } catch (_) { return {}; } })();
 const lastActOf = m => (!FIXED_MENUS.has(m) && ACTION_MENUS[m][LAST_ACT[m]]) || ACTION_MENUS[m][0];
@@ -14408,7 +14648,7 @@ window.__pdfapp = {
       groups:[...p.querySelectorAll('.fi-img .fi-grp')].map(g => ({title:(g.querySelector('.fi-h') || {}).textContent || '', rows:[...g.querySelectorAll('.fi-row')].map(row)}))}; },
   fontIdGoogle:(fn, {timeout = 8000, deadline = 12000} = {}) => { FONTID.fetchCss = fn || null; FONTID.timeout = timeout; FONTID.deadline = deadline; },
   fontIdRecent:() => FONTID.recent.map(r => ({...r})),
-  slowOpenAfter:ms => { SLOW_OPEN = ms; }, menuItems:m => (ACTION_MENUS[m] || []).map(x => x.label), backupNow:() => backupTick(true), recentFiles, pageCacheAfter:ms => { PAGE_CACHE_MS = ms; }, closeTab:i => closeTab(i), activeIndex:() => active, splitMin:n => { SPLIT_MIN = n; RW.split.clear(); }, splitPlan:i => splitPlan(i).then(p => p && p.parts.length), readWay:() => READ_WAY, rangeBytes:() => RANGE_BYTES, appendContent:(i, t) => mutate("", doc => appendPageContent(doc, i, t)), breakGeo:() => { GEO_DOC = {bytes:S.bytes, p:Promise.reject(new Error('test'))}; GEO_DOC.p.catch(() => {}); },
+  slowOpenAfter:ms => { SLOW_OPEN = ms; }, menuItems:m => (ACTION_MENUS[m] || []).map(x => x.label), backupNow:() => backupTick(true), recentFiles, pageCacheAfter:ms => { PAGE_CACHE_MS = ms; }, closeTab:i => closeTab(i), activeIndex:() => active, splitMin:n => { SPLIT_MIN = n; RW.split.clear(); }, splitPlan:i => splitPlan(i).then(p => p && p.parts.length), readWay:() => READ_WAY, rangeBytes:() => RANGE_BYTES, appendContent:(i, t) => mutate("", doc => appendPageContent(doc, i, t)), goPage:i => scrollToPage(i), breakGeo:() => { GEO_DOC = {bytes:S.bytes, p:Promise.reject(new Error('test'))}; GEO_DOC.p.catch(() => {}); },
   rw:{stats:() => ({...RW.stats, worker:RW.ok && !!RW.w}), fail:why => rwFail(why || 'test'), probe:rwProbe}, detectImages,
   S, setTool, renderForExport, renderRegion, setTheme, setPageColor, actions, scrollToPage, makeSample, pageChars:i => pageChars(i), getAnns, TBE:() => TBE && {i:TBE.i, html:TBE.el.innerHTML}, sel:() => AS && {id:AS.a.id, sub:AS.a.subtype, box:AS.box, rot:AS.rot || 0}, annRot, recolorShape, pdfeBlocks, applyTextFormat, textItems:i => pageTextItems(i), readRegion, ocrText:() => OCR.panel && OCR.panel.querySelector('.ocr-tx').value, ocrBox:() => OCR.box, tidyOcr, denoiseCanvas,
   fontCat:() => ({ok:FONTCAT.ok, fams:FONTCAT.fams.map(f => ({...f}))}), fontLoad:loadFontCatalog,
