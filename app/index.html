@@ -718,6 +718,7 @@ kbd{font-family:inherit;background:var(--surface);border:1px solid var(--line2);
 
 /* ---------- modal ---------- */
 .mask{position:fixed;inset:0;background:rgba(25,22,18,.45);display:none;place-items:center;z-index:80;padding:16px}
+.mask.pw-ask{display:grid;z-index:90}
 .mask.show{display:grid}
 .modal{background:var(--surface);border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.3);max-width:96vw;max-height:94vh;display:flex;flex-direction:column;min-width:320px}
 .modal .mh{padding:14px 18px 10px;font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px}
@@ -1447,7 +1448,7 @@ const hasText = (bytes, str) => {   // whether the bytes hold this ASCII text an
   }
   return false;
 };
-async function readablePdf(bytes, name = '', {ask = true} = {}){
+async function readablePdf(bytes, name = '', {ask = true} = {}){   // (ask: a password asked for when one is needed)
   if (NO_DECRYPT || !DESK || !DESK.decryptPdf || !hasText(bytes, '/Encrypt')) return {bytes, state:'plain'};
   try {
     let r = await DESK.decryptPdf(bytes), pw = '';
@@ -1456,6 +1457,7 @@ async function readablePdf(bytes, name = '', {ask = true} = {}){
       const typed = await askPassword(name, msg); if (typed == null) return {bytes, state:'password'};
       pw = typed; r = await DESK.decryptPdf(bytes, pw); msg = '密碼不正確，請再試一次。';
     }
+    if (r && r.password) pw = r.password;   // (the form of it that opened the file: as typed, or NFKC-normalised)
     if (r && r.state === 'decrypted' && r.bytes && pw) {   // (opened with a password: the decrypted copy is what is shown)
       const dec = new Uint8Array(r.bytes);
       return (await readsAlike(bytes, dec, pw)) ? {bytes:dec, state:'decrypted', signed:!!r.signed, withPassword:true} : {bytes, state:'unsupported'};
@@ -1485,10 +1487,10 @@ async function readsAlike(a, b, password = ''){
   } catch (_) { return false; }
   finally { for (const d of docs) await d.destroy().catch(() => {}); worker.destroy(); }
 }
-async function openInNewTab(bytes, name, handle, {t0 = null} = {}){
+async function openInNewTab(bytes, name, handle, {t0 = null, ask = true} = {}){
   try { await flushNudge(); } catch (_) {}   // (a nudge in the tab being left: written first, or it would be dropped)
   // a signed one stays as it is: rewriting it on opening would quietly break its signature
-  const rd = await readablePdf(bytes, name), freed = rd.state === 'decrypted' && (!rd.signed || rd.withPassword);
+  const rd = await readablePdf(bytes, name, {ask}), freed = rd.state === 'decrypted' && (!rd.signed || rd.withPassword);
   if (rd.state === 'password') { const e = new Error('沒有輸入密碼'); e.name = 'PasswordCancelled'; throw e; }
   const prev = active;
   stashActive();
@@ -2440,7 +2442,7 @@ async function showMerge(){
       const list = await DESK.openDialog();
       for (const p of (Array.isArray(list) ? list : list ? [list] : [])) {
         if (WORD_EXT.test(p)) { toast('Word 檔請先開啟成分頁，再合併', 'err'); continue; }
-        try { const r = await readLocal(p); if (!isPdfBytes(r.data)) { toast(`「${r.name}」不是 PDF 檔`, 'err'); continue; } const rd = await readablePdf(r.data, r.name); if (rd.state === 'unsupported') { toast(`「${r.name}」有密碼保護，無法合併`, 'err'); continue; } items.push({name:r.name, bytes:rd.bytes, on:true}); } catch (err) { toast(`讀不到「${baseName(p)}」`, 'err'); }
+        try { const r = await readLocal(p); if (!isPdfBytes(r.data)) { toast(`「${r.name}」不是 PDF 檔`, 'err'); continue; } const rd = await readablePdf(r.data, r.name); if (rd.state === 'password') { toast(`沒有輸入密碼，「${r.name}」沒有加入`, 'err'); continue; } if (rd.state === 'unsupported') { toast(`「${r.name}」有密碼保護，無法合併`, 'err'); continue; } items.push({name:r.name, bytes:rd.bytes, on:true}); } catch (err) { toast(`讀不到「${baseName(p)}」`, 'err'); }
       }
       paint();
     }
@@ -2580,15 +2582,23 @@ async function showCompress(){
     toast(`已另存壓縮版：${baseName(where)}（${fmtBytes(before)} → ${fmtBytes(bytes.length)}）`, 'long');
   } else await saveFile(fn, new Blob([bytes], {type:'application/pdf'}));
 }
-// the password to open a PDF (null: cancelled); msg: said above it (a wrong one before)
+// the password to open a PDF (null: cancelled); msg: said above it (a wrong one before). A window of its own (#pwAsk),
+// over any other: a merge or compare window open under it stays as it is
 function askPassword(name, msg = ''){
-  const body = document.createElement('div'); body.style.cssText = 'width:min(400px,80vw);display:grid;gap:8px';
-  body.innerHTML = `<div>「${esc(name || '這份 PDF')}」需要密碼才能開啟。</div>${msg ? `<div style="color:var(--err,#c92a2a)">${esc(msg)}</div>` : ''}<input type="password" class="ex-in" autocomplete="off">`;
-  const inp = body.querySelector('input');
-  inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); const b = document.querySelector('#modal .mf .btn.pri'); b && b.click(); } });
-  const wasBusy = $('#busy').classList.contains('show'); if (wasBusy) busy(false);
-  return openModal({title:'需要密碼', body, buttons:[{label:'取消', value:null}, {label:'開啟', primary:true, handler:() => inp.value === '' ? (toast('請輸入密碼', 'err'), undefined) : inp.value}],
-    onOpen:() => setTimeout(() => inp.focus(), 0)}).then(v => { if (wasBusy) busy(true); return v; });
+  return new Promise(res => {
+    const wasBusy = $('#busy').classList.contains('show'); if (wasBusy) busy(false);
+    const ov = document.createElement('div'); ov.id = 'pwAsk'; ov.className = 'mask pw-ask';
+    ov.innerHTML = `<div class="modal"><div class="mh">需要密碼</div><div class="mb" style="width:min(400px,80vw);display:grid;gap:8px">
+      <div>「${esc(name || '這份 PDF')}」需要密碼才能開啟。</div>${msg ? `<div style="color:#c92a2a">${esc(msg)}</div>` : ''}<input type="password" class="ex-in" autocomplete="off"></div>
+      <div class="mf"><button class="btn" data-pw="cancel">取消</button><button class="btn pri" data-pw="ok">開啟</button></div></div>`;
+    document.body.appendChild(ov);
+    const inp = ov.querySelector('input');
+    const done = v => { ov.remove(); if (wasBusy) busy(true); res(v); };
+    const ok = () => { if (inp.value === '') { toast('請輸入密碼', 'err'); inp.focus(); return; } done(inp.value); };
+    ov.addEventListener('click', e => { const b = e.target.closest('[data-pw]'); if (b) b.dataset.pw === 'ok' ? ok() : done(null); });
+    ov.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ok(); } if (e.key === 'Escape') done(null); });
+    setTimeout(() => inp.focus(), 0);
+  });
 }
 /* 加密另存 (輸出 ▾ → 加密另存): a copy saved with an open password (typed twice) and/or a permissions password with what
    may be done without it (print, copy, change); AES-256 (pdfcrypt.js encryptPdf, in the main process). The document and
@@ -2596,6 +2606,12 @@ function askPassword(name, msg = ''){
 async function showProtect(){
   if (!S.pdf) { toast('請先開啟檔案'); return; }
   if (!DESK || !DESK.encryptPdf) { toast('加密另存只在電腦版程式裡有'); return; }
+  await flushNudge(); await closeNote(true); await flushPen(); await commitTextEditor();
+  if (TBE) return;   // (the text editor stays open: 回去修改)
+  if (!(await redactPending('save'))) return;
+  let geo = null; try { geo = await geoDoc(); } catch (_) {}
+  if (geo && geo.isEncrypted) { toast('這份 PDF 仍有加密保護（已簽署的「限制編輯」檔），無法另外加上密碼', 'err'); return; }
+  if ((S.signed || (geo && signedDoc(geo))) && !(await confirmDlg('這份文件有數位簽章', '加密另存會重寫整個檔案，新檔裡的數位簽章會失效（原檔不受影響）。仍要加密另存？', '仍要加密'))) return;
   const body = document.createElement('div'); body.style.cssText = 'width:min(480px,84vw);display:grid;gap:8px';
   body.innerHTML = `<div class="set-h" style="margin:0">開啟密碼 <small>開啟檔案時要輸入（留空：不需要密碼）</small></div>
     <input type="password" id="pwOpen" class="ex-in" placeholder="密碼" autocomplete="new-password"><input type="password" id="pwOpen2" class="ex-in" placeholder="再輸入一次" autocomplete="new-password">
@@ -2716,15 +2732,17 @@ async function showCropPage(i, box){
   await mutate(box ? `已裁切 ${targets.length} 頁` : `已還原 ${targets.length} 頁`, doc => {
     for (const j of targets) {
       const page = doc.getPage(j), q = S.pages[j];
-      if (!box) { page.node.delete(PDFName.of('CropBox')); continue; }
+      if (!box) { page.node.delete(PDFName.of('CropBox')); if (page.node.CropBox()) { const mb = page.getMediaBox(); page.node.set(PDFName.of('CropBox'), doc.context.obj([mb.x, mb.y, mb.x + mb.width, mb.y + mb.height])); } continue; }   // (one the page tree gives it: the whole page set on the page itself)
       const w = q.w - m.l - m.r, h = q.h - m.t - m.b;
       if (w < 10 || h < 10) { skipped++; continue; }
       const a = q.vp1.convertToPdfPoint(m.l, m.t), c = q.vp1.convertToPdfPoint(m.l + w, m.t + h);
       const mb = page.getMediaBox(), x0 = Math.max(mb.x, Math.min(a[0], c[0])), y0 = Math.max(mb.y, Math.min(a[1], c[1])), x1 = Math.min(mb.x + mb.width, Math.max(a[0], c[0])), y1 = Math.min(mb.y + mb.height, Math.max(a[1], c[1]));
       page.node.set(PDFName.of('CropBox'), doc.context.obj([x0, y0, x1, y1].map(v => +v.toFixed(3))));
     }
+    if (box && skipped === targets.length) { toast('選到的頁面都比框的範圍小，沒有裁切', 'err'); return false; }
+    if (skipped) return {label:`已裁切 ${targets.length - skipped} 頁`};
   });
-  if (skipped) toast(`有 ${skipped} 頁比框的範圍小，沒有裁切`, 'long');
+  if (skipped && skipped < targets.length) toast(`有 ${skipped} 頁比框的範圍小，沒有裁切`, 'long');
 }
 /* 塗黑 (the 塗黑 tool, in 標示 ▾): boxes marked first (a red dashed square marked PDFE_Redact: moved, resized, deleted
    like any object), then 套用塗黑: each page with marks is drawn as one picture (300 dpi at most) with the boxes black
@@ -2823,7 +2841,7 @@ async function redactPending(what){
 const samePath = (a, b) => !!a && !!b && (a === b || (/^[A-Za-z]:[\\/]/.test(a) && a.replace(/\//g, '\\').toLowerCase() === String(b).replace(/\//g, '\\').toLowerCase()));
 // t0: when opening began (檔案資訊; openPath: before the file was read from disk). Waiting for a change or the print
 // window to finish does not count.
-async function openFile(file, handle = null, {rethrow = false, said = '', t0 = null} = {}){
+async function openFile(file, handle = null, {rethrow = false, said = '', t0 = null, ask = true} = {}){
   if (!file) return;
   const w0 = performance.now();
   await whenIdle();   // (a file sent while a change is being made opens after it)
@@ -2838,7 +2856,7 @@ async function openFile(file, handle = null, {rethrow = false, said = '', t0 = n
   try {
     const start = (t0 ?? w0) + (performance.now() - w0);   // (the waits above left out)
     const bytes = file.bytes instanceof Uint8Array ? file.bytes : new Uint8Array(await file.arrayBuffer());
-    await openInNewTab(bytes, file.name, handle, {t0:start});
+    await openInNewTab(bytes, file.name, handle, {t0:start, ask});
     toast(said || '已開啟 ' + file.name + '（修改不會動到原檔，完成後請另存新檔）', said ? 'long' : undefined);
     if (handle && handle.path && DESK) addRecent(handle.path);
   } catch (e) {
@@ -3557,7 +3575,7 @@ function updateUI(){
 
 /* ---------------- tools ---------------- */
 const HINTS = {
-  cropPage:'在頁面上拖曳，框出要保留的範圍；放開後選擇要套用到哪些頁面（框外的部分會被裁掉，可以復原或「還原整頁」）',
+  cropPage:'在頁面上拖曳，框出要保留的範圍；放開後選擇要套用到哪些頁面。框外的部分只是不顯示、不列印，內容仍在檔案裡（要刪除敏感內容請用「塗黑」）；可以復原或「還原整頁」',
   link:'在頁面上拖曳一個框（通常框住要點的那幾個字）建立連結：連到網址、本文件的某一頁或電子郵件。點一下已有的連結（藍色框）可以修改或刪除；任何工具下 Ctrl＋點連結都可以開啟它。',
   ocr:'在頁面上拖曳框選要辨識的區塊：PDF 本身的文字會直接取出，掃描檔或圖片會用影像辨識（OCR）；辨識結果可以修改後再複製。結果視窗的「字型」頁會比對出可能的字型。',
   extract:'點選紅框的圖片，或在頁面上拖曳框選（按住不放畫面會慢慢拉近）；放開後可拖曳把手慢慢拉大／縮小範圍，按 Enter 或「確定擷取」。',
@@ -11664,7 +11682,7 @@ const isPdfBytes = b => !!b && b.length > 8 && hasText(b.subarray(0, 1024), '%PD
 async function openAttachment(a){
   busy(true, '開啟中…');
   try { await openInNewTab(new Uint8Array(a.content), a.filename, null); toast('已開啟附件「' + a.filename + '」（修改不會動到原本的文件，完成後請另存新檔）'); }
-  catch (e) { toast(e && e.name === 'PasswordException' ? '這個附件受密碼保護，目前版本尚不支援' : '無法開啟這個附件：' + (e.message || e), 'err'); }
+  catch (e) { toast(e && e.name === 'PasswordCancelled' ? '沒有輸入密碼，附件沒有開啟' : e && e.name === 'PasswordException' ? '這個附件需要密碼，這種加密方式目前不支援' : '無法開啟這個附件：' + (e.message || e), 'err'); }
   finally { busy(false); }
 }
 async function buildAttsPanel(){
@@ -11696,7 +11714,7 @@ async function buildAttsPanel(){
    entries — destination, action, colour, style — and new links and /Count; the old ones are left for pruneUnused).
    Which bookmarks are open in the panel starts from the file (/Count > 0) and is the panel's own after that.
    ==================================================================== */
-let BM_SEL = null;   // the chosen bookmark (its path: "0", "0.1"…)
+const BM_SELS = new WeakMap(), bmSel = () => { const d = activeDoc(); return d && BM_SELS.has(d) ? BM_SELS.get(d) : null; }, setBmSel = v => { const d = activeDoc(); if (d) BM_SELS.set(d, v); };   // the chosen bookmark per document (its path: "0", "0.1"…)
 const BM_FOLD = new WeakMap(), bmFold = () => { const d = activeDoc(); let f = BM_FOLD.get(d); if (!f) BM_FOLD.set(d, f = new Map()); return f; };   // path → open
 const BM_LINKS = ['Parent', 'Prev', 'Next', 'First', 'Last', 'Count'];
 // the outline: [{ref, dict, open, kids}] (a loop in the links is cut where it comes back)
@@ -11705,7 +11723,8 @@ function bmRead(doc){
   const seen = new Set();
   const walk = first => {
     const out = []; let it = first;
-    while (it instanceof PDFRef && !seen.has(it.toString()) && seen.size < 20000) {
+    while (it instanceof PDFRef && !seen.has(it.toString())) {
+      if (seen.size >= 20000) { out.truncated = true; break; }
       seen.add(it.toString()); const d = ctx.lookup(it); if (!(d instanceof PDFDict)) break;
       const c = d.lookup(N_('Count'));
       out.push({ref:it, dict:d, open:!!(c && c.asNumber && c.asNumber() > 0), kids:walk(d.get(N_('First')))});
@@ -11713,7 +11732,9 @@ function bmRead(doc){
     }
     return out;
   };
-  return walk(o.get(N_('First')));
+  const tree = walk(o.get(N_('First')));
+  if (seen.size >= 20000) tree.truncated = true;
+  return tree;
 }
 const bmTitle = d => { const t = d && d.lookup(N_('Title')); return t && t.decodeText ? t.decodeText() : ''; };
 // a named destination: /Dests (a name) or the /Names /Dests tree (a string)
@@ -11730,17 +11751,21 @@ function bmNamed(doc, name){
   }
   return null;
 }
-// where a bookmark goes: its page's index, or null (another file, a web address, nowhere)
-function bmTarget(doc, d){
+// where a bookmark goes: its page's index, or null (another file, a web address, nowhere); at: {i, left, top} (the place
+// an /XYZ, /FitH or /FitBH names on it, or null)
+function bmTarget(doc, d, at = false){
   let dest = d.lookup(N_('Dest'));
   if (!dest) { const a = d.lookup(N_('A')); if (a instanceof PDFDict && String(a.get(N_('S'))) === '/GoTo') dest = a.lookup(N_('D')); }
   if (dest instanceof PDFName || dest instanceof PDFString || dest instanceof PDFHexString) dest = bmNamed(doc, dest);
   if (dest instanceof PDFDict) dest = dest.lookup(N_('D'));
   if (!(dest instanceof PDFArray) || !dest.size()) return null;
   const p = dest.get(0);
-  if (p instanceof PDFRef) { const k = doc.getPages().findIndex(pg => pg.ref.toString() === p.toString()); return k >= 0 ? k : null; }
-  if (p instanceof PDFNumber) { const k = p.asNumber(); return k >= 0 && k < doc.getPageCount() ? k : null; }
-  return null;
+  let i = null;
+  if (p instanceof PDFRef) { const k = doc.getPages().findIndex(pg => pg.ref.toString() === p.toString()); i = k >= 0 ? k : null; }
+  else if (p instanceof PDFNumber) { const k = p.asNumber(); i = k >= 0 && k < doc.getPageCount() ? k : null; }
+  if (!at || i == null) return i;
+  const kind = String(dest.get(1)), num = k => { const v = dest.get(k); return v instanceof PDFNumber ? v.asNumber() : null; };
+  return {i, left:kind === '/XYZ' ? num(2) : null, top:kind === '/XYZ' ? num(3) : kind === '/FitH' || kind === '/FitBH' ? num(2) : null};
 }
 // the outline written again from the tree ([{dict, title?, dest?, open, kids}])
 function bmWrite(doc, tree){
@@ -11772,11 +11797,22 @@ function bmAt(tree, path){
   for (let j = 0; j < ks.length; j++) { node = list[ks[j]]; if (!node) return null; if (j < ks.length - 1) { parent = ks.slice(0, j + 1).join('.'); list = node.kids; } }
   return {list, k:ks[ks.length - 1], node, parent};
 }
-// a change to the outline in one undo step; fn(tree, doc) changes the tree and gives the path to choose after it
+// a change to the outline in one undo step; fn(tree, doc) changes the tree and may give the path to choose after it
+// (a new bookmark); the panel's fold state and the chosen one go with their bookmarks, wherever they move
 async function bmEdit(label, fn){
-  let sel = BM_SEL;
-  const ok = await mutate(label, doc => { const tree = bmRead(doc), r = fn(tree, doc); if (r === false) return false; sel = r; bmWrite(doc, tree); });
-  if (ok) { BM_SEL = sel ?? null; buildMarksPanel(); }
+  const fold = bmFold(), sel0 = bmSel(); let sel = sel0, folds = null;
+  const ok = await mutate(label, doc => {
+    const tree = bmRead(doc); if (tree.truncated) { toast('書籤太多（超過 2 萬個），無法在這裡修改', 'err'); return false; }
+    const mark = (nodes, pre) => nodes.forEach((n, k) => { const id = pre + k; if (fold.has(id)) n.fold = fold.get(id); if (id === sel0) n.sel = true; mark(n.kids, id + '.'); });
+    mark(tree, '');
+    const r = fn(tree, doc); if (r === false) return false;
+    folds = new Map(); let found = null;
+    const walk = (nodes, pre) => nodes.forEach((n, k) => { const id = pre + k; if (n.fold !== undefined) folds.set(id, n.fold); if (n.sel) found = id; walk(n.kids, id + '.'); });
+    walk(tree, '');
+    sel = typeof r === 'string' ? r : found;
+    bmWrite(doc, tree);
+  });
+  if (ok) { fold.clear(); folds.forEach((v, k) => fold.set(k, v)); setBmSel(sel ?? null); buildMarksPanel(); }
   return ok;
 }
 // the page shown as a destination: its top left, at the zoom the reader has
@@ -11786,30 +11822,34 @@ function bmDestHere(doc){
 }
 async function bmAction(a){
   if (a === 'add') return bmStartAdd();
-  if (BM_SEL == null) { toast('請先點選一個書籤'); return; }
-  const at = BM_SEL;
+  const at = bmSel();
+  if (at == null) { toast('請先點選一個書籤'); return; }
+  // what cannot be done is said without changing anything
+  { const p = bmAt(bmRead(await geoDoc()), at);
+    if (!p) return;
+    if (a === 'up' && p.k === 0 || a === 'down' && p.k === p.list.length - 1) return;
+    if (a === 'in' && p.k === 0) { toast('上面沒有可以放進去的書籤'); return; }
+    if (a === 'out' && !p.parent) { toast('這個書籤已經在最外層'); return; } }
   if (a === 'del') return bmEdit('已刪除書籤', tree => { const p = bmAt(tree, at); if (!p) return false; p.list.splice(p.k, 1); return p.list.length ? (p.parent ? `${p.parent}.${Math.min(p.k, p.list.length - 1)}` : String(Math.min(p.k, p.list.length - 1))) : p.parent; });
   if (a === 'up' || a === 'down') return bmEdit('已移動書籤', tree => {
     const p = bmAt(tree, at), j = p && p.k + (a === 'up' ? -1 : 1); if (!p || j < 0 || j >= p.list.length) return false;
-    [p.list[p.k], p.list[j]] = [p.list[j], p.list[p.k]]; return (p.parent ? p.parent + '.' : '') + j; });
+    [p.list[p.k], p.list[j]] = [p.list[j], p.list[p.k]]; });
   if (a === 'in') return bmEdit('已移動書籤', tree => {
     const p = bmAt(tree, at); if (!p || p.k === 0) { toast('上面沒有可以放進去的書籤'); return false; }
-    const host = p.list[p.k - 1]; p.list.splice(p.k, 1); host.kids.push(p.node); host.open = true;
-    const hp = (p.parent ? p.parent + '.' : '') + (p.k - 1); bmFold().set(hp, true); return `${hp}.${host.kids.length - 1}`; });
+    const host = p.list[p.k - 1]; p.list.splice(p.k, 1); host.kids.push(p.node); host.open = true; host.fold = true; });
   if (a === 'out') return bmEdit('已移動書籤', tree => {
     const p = bmAt(tree, at); if (!p || !p.parent) { toast('這個書籤已經在最外層'); return false; }
     const q = bmAt(tree, p.parent); p.list.splice(p.k, 1); q.list.splice(q.k + 1, 0, p.node);
-    if (!p.list.length) q.node.open = false;
-    return (q.parent ? q.parent + '.' : '') + (q.k + 1); });
+    if (!p.list.length) q.node.open = false; });
   if (a === 'here') return bmEdit(`已把書籤指到第 ${S.current + 1} 頁`, (tree, doc) => { const p = bmAt(tree, at); if (!p) return false; p.node.dest = bmDestHere(doc); return at; });
 }
 // ＋: a row to type the new bookmark's name in, after the one chosen (or last); Enter writes it, Esc drops it
 function bmStartAdd(){
   if (!S.pdf) return;
-  const panel = $('#p-marks'), page = S.current, sel = BM_SEL, after = sel != null && panel.querySelector(`.bm-row[data-id="${sel}"]`);
+  const panel = $('#p-marks'), page = S.current, sel = bmSel(), after = sel != null && panel.querySelector(`.bm-row[data-id="${sel}"]`);
   panel.querySelector('.empty-note')?.remove();
   const row = document.createElement('div'); row.className = 'bm-row on'; row.style.paddingLeft = after ? after.style.paddingLeft : '4px';
-  const inp = document.createElement('input'); inp.className = 'bm-ren'; inp.value = `第 ${page + 1} 頁`;
+  const inp = document.createElement('input'), dflt = `第 ${page + 1} 頁`; inp.className = 'bm-ren'; inp.value = dflt;
   row.innerHTML = '<span class="bm-c"></span>'; row.appendChild(inp);
   if (after) { let last = after; const d = +after.dataset.depth; for (let n = after.nextElementSibling; n && n.classList.contains('bm-row') && +n.dataset.depth > d; n = n.nextElementSibling) last = n; last.after(row); }
   else panel.querySelector('.bm-list').appendChild(row);
@@ -11827,7 +11867,7 @@ function bmStartAdd(){
     });
   };
   inp.onkeydown = ev => { ev.stopPropagation(); if (ev.key === 'Enter') fin(true); if (ev.key === 'Escape') fin(false); };
-  inp.onblur = () => fin(true);
+  inp.onblur = () => fin(inp.value.trim() !== dflt);   // (clicked away without typing: not added)
 }
 function bmRename(row){
   const t = row.querySelector('.bm-t'), id = row.dataset.id, inp = document.createElement('input');
@@ -11843,14 +11883,14 @@ async function buildMarksPanel(){
   if (!S.pdf) { panel.innerHTML = '<div class="empty-note">尚未開啟檔案</div>'; return; }
   let doc; try { doc = await geoDoc(); } catch (_) { return; }
   if (ver !== S.version) return;
-  const tree = bmRead(doc), fold = bmFold(), rows = [];
+  const tree = bmRead(doc), fold = bmFold(), rows = []; let sel = bmSel();
   const walk = (nodes, depth, pre) => nodes.forEach((n, k) => {
     const id = pre + k, open = fold.has(id) ? fold.get(id) : n.open;
-    rows.push(`<div class="bm-row${id === BM_SEL ? ' on' : ''}" data-id="${id}" data-depth="${depth}" style="padding-left:${4 + depth * 14}px"><span class="bm-c">${n.kids.length ? (open ? '▾' : '▸') : ''}</span><span class="bm-t" title="${esc(bmTitle(n.dict))}">${esc(bmTitle(n.dict) || '（無標題）')}</span></div>`);
+    rows.push(`<div class="bm-row${id === sel ? ' on' : ''}" data-id="${id}" data-depth="${depth}" style="padding-left:${4 + depth * 14}px"><span class="bm-c">${n.kids.length ? (open ? '▾' : '▸') : ''}</span><span class="bm-t" title="${esc(bmTitle(n.dict))}">${esc(bmTitle(n.dict) || '（無標題）')}</span></div>`);
     if (n.kids.length && open) walk(n.kids, depth + 1, id + '.');
   });
   walk(tree, 0, '');
-  if (BM_SEL != null && !bmAt(tree, BM_SEL)) BM_SEL = null;
+  if (sel != null && !bmAt(tree, sel)) { setBmSel(null); sel = null; }
   panel.innerHTML = `<div class="bm-bar"><button class="mini" data-bm="add" title="在目前這頁加書籤">＋ 新增</button><button class="mini" data-bm="del" title="刪除（連同裡面的書籤）">刪除</button>
     <button class="mini" data-bm="up" title="往上">↑</button><button class="mini" data-bm="down" title="往下">↓</button><button class="mini" data-bm="out" title="移到外面一層">←</button><button class="mini" data-bm="in" title="放進上面那個書籤裡">→</button>
     <button class="mini" data-bm="here" title="改成指到目前這頁">指到這頁</button></div>
@@ -11863,11 +11903,15 @@ function wireMarksPanel(){
     const row = e.target.closest('.bm-row[data-id]'); if (!row || e.target.closest('input')) return;
     const id = row.dataset.id;
     if (e.target.closest('.bm-c') && row.querySelector('.bm-c').textContent) { const f = bmFold(); f.set(id, row.querySelector('.bm-c').textContent !== '▾'); buildMarksPanel(); return; }
-    BM_SEL = id; p.querySelectorAll('.bm-row').forEach(r => r.classList.toggle('on', r === row));
+    setBmSel(id); p.querySelectorAll('.bm-row').forEach(r => r.classList.toggle('on', r === row));
     const doc = await geoDoc(), at = bmAt(bmRead(doc), id); if (!at) return;
-    const i = bmTarget(doc, at.node.dict);
-    if (i == null) { toast('這個書籤沒有指到這份文件的頁面'); return; }
-    scrollToPage(i);
+    const t = bmTarget(doc, at.node.dict, true);
+    if (t == null) { toast('這個書籤沒有指到這份文件的頁面'); return; }
+    scrollToPage(t.i);
+    if (t.top != null && isCont() && S.pos[t.i]) {   // (the place on the page it names: there, near the top of the view)
+      const y = S.pages[t.i].vp1.convertToViewportPoint(t.left ?? 0, t.top)[1];
+      if (y > 0) viewer.scrollTop = Math.max(0, S.pos[t.i].y + y * S.scale - 12);
+    }
   });
   p.addEventListener('dblclick', e => { const t = e.target.closest('.bm-t'); if (t) bmRename(t.closest('.bm-row')); });
 }
@@ -13403,7 +13447,7 @@ async function urlDialog(pre, auto, kind = 'pdf'){
   if (img) { setPendingImg(res.pic); setTool('image'); toast('在頁面上點一下放置圖片，或拖曳決定大小'); return; }
   busy(true, '開啟中…');
   try { await openInNewTab(res.data instanceof Uint8Array ? res.data : new Uint8Array(res.data), res.name, null); toast(`已從網址開啟「${res.name}」`); }   // (no copy)
-  catch (e) { toast(e && e.name === 'PasswordException' ? `「${res.name}」需要密碼才能開啟，PDF 工作台目前不支援` : '無法開啟這個 PDF：' + (e.message || e), 'err'); }
+  catch (e) { toast(e && e.name === 'PasswordCancelled' ? `沒有輸入密碼，「${res.name}」沒有開啟` : e && e.name === 'PasswordException' ? `「${res.name}」需要密碼才能開啟，這種加密方式目前不支援` : '無法開啟這個 PDF：' + (e.message || e), 'err'); }
   finally { busy(false); }
 }
 
@@ -14299,8 +14343,8 @@ Object.assign(CLAUDE_TOOLS, {
     if (!DESK) throw new Error('這個版本不能開啟電腦裡的檔案');
     if (/^[A-Za-z]:[\\/]/.test(p)) p = p.replace(/\//g, '\\');   // (C:/a.pdf is C:\a.pdf)
     let r; try { r = await readLocal(p, {quiet:true}); } catch (_) { throw new Error('讀不到這個檔案：' + p); }
-    try { await openFile({name:r.name, bytes:r.data}, desktopHandle(p, r.name), {rethrow:true}); }
-    catch (e) { throw new Error(e && e.name === 'PasswordException' ? '這個 PDF 需要密碼才能開啟，PDF 工作台目前不支援：' + p : '這個檔案打不開（可能不是 PDF，或檔案已損壞）：' + p); }
+    try { await openFile({name:r.name, bytes:r.data}, desktopHandle(p, r.name), {rethrow:true, ask:false}); }   // (no password window: nobody may be there to answer it)
+    catch (e) { throw new Error(e && (e.name === 'PasswordException' || e.name === 'PasswordCancelled') ? '這個 PDF 需要密碼才能開啟，請使用者在 PDF 工作台裡開啟它並輸入密碼：' + p : '這個檔案打不開（可能不是 PDF，或檔案已損壞）：' + p); }
     if (!S.pdf || !S.handle || !samePath(S.handle.path, p)) throw new Error('這個檔案打不開（可能不是 PDF，或檔案已損壞）：' + p);
     return {text:`已開啟「${r.name}」（${S.pages.length} 頁），它現在是目前的文件。`};
   },

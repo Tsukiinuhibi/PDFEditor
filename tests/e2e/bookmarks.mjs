@@ -54,6 +54,12 @@ check('Ch3 clicked (a GoTo action): page 5', await Ev(() => window.__pdfapp.S.cu
 await row('1.1'); await win.waitForTimeout(800);
 check('1.1 clicked: page 2', await Ev(() => window.__pdfapp.S.current) === 1);
 
+// Ch1 folded, then Ch2 moved above it: Ch1 stays folded (the fold goes with the bookmark, not its place)
+await Ev(() => { const r = [...document.querySelectorAll('#p-marks .bm-row')].find(x => x.querySelector('.bm-t').textContent === 'Ch1'); r.querySelector('.bm-c').click(); }); await win.waitForTimeout(600);
+await row('Ch2'); await btn('up'); await settle();
+check('Ch1 folded, Ch2 moved above it: Ch1 still folded (1.1 not shown)', JSON.stringify((await rows()).map(r => r.t)) === JSON.stringify(['Ch2', 'Ch1', 'Ch3']), await rows());
+await row('Ch2'); await btn('down'); await settle();
+await Ev(() => { const r = [...document.querySelectorAll('#p-marks .bm-row')].find(x => x.querySelector('.bm-t').textContent === 'Ch1'); r.querySelector('.bm-c').click(); }); await win.waitForTimeout(600);
 // ＋ at page 3, after Ch1 (chosen)
 await Ev(() => window.__pdfapp.goPage(2)); await win.waitForTimeout(800);
 await row('Ch1'); await win.waitForTimeout(400); await Ev(() => window.__pdfapp.goPage(2)); await win.waitForTimeout(600);
@@ -81,7 +87,7 @@ await row('附錄'); await btn('in'); await settle();
 await row('附錄'); await btn('out'); await settle();
 check('← : 附錄 out of 第二章, right after it', JSON.stringify((await outline()).map(x => [x.t, x.depth])) === JSON.stringify([['Ch1', 0], ['1.1', 1], ['第二章', 0], ['附錄', 0]]));
 const undo0 = await Ev(() => window.__pdfapp.S.undo.length);
-check('each change one undo step', undo0 === 6, undo0);
+check('each change one undo step', undo0 === 8, undo0);
 await win.keyboard.press('Control+z'); await settle();
 check('undo: 附錄 back inside 第二章', JSON.stringify((await outline()).map(x => [x.t, x.depth])) === JSON.stringify([['Ch1', 0], ['1.1', 1], ['第二章', 0], ['附錄', 1]]));
 // all deleted: none left; ＋ again makes a new outline

@@ -52,5 +52,15 @@ check('odd pages only: pages 1 and 3 cropped, 2 and 4 not', JSON.stringify(await
 await win.keyboard.press('Control+z'); await win.waitForTimeout(2500);
 check('undo: as before', JSON.stringify(await sizes()) === JSON.stringify([[595, 842], [595, 842], [842, 595], [595, 842]]), await sizes());
 
+// a document whose pages take their /CropBox from the page tree: 還原整頁 shows the whole page
+{ const d2 = await PDFDocument.create(); for (let k = 0; k < 2; k++) d2.addPage([595, 842]);
+  d2.catalog.lookup(PDFName.of('Pages')).set(PDFName.of('CropBox'), d2.context.obj([50, 50, 545, 792]));
+  fs.writeFileSync(path.join(TMP, '繼承裁切.pdf'), await d2.save()); }
+await app.evaluate(({BrowserWindow}, p) => BrowserWindow.getAllWindows()[0].webContents.send('open-path', p), path.join(TMP, '繼承裁切.pdf')); await win.waitForTimeout(2500);
+check('a page tree with a /CropBox: the pages show cropped', JSON.stringify(await sizes()) === JSON.stringify([[495, 742], [495, 742]]), await sizes());
+await Ev(() => window.__pdfapp.setTool('cropPage')); await win.waitForTimeout(300);
+await Ev(() => [...document.querySelectorAll('#hint button')].find(b => /還原整頁/.test(b.textContent)).click()); await win.waitForTimeout(800);
+await set('#cpAll', true); await press('還原'); await win.waitForTimeout(3000);
+check('…還原整頁: the whole page (its /MediaBox) shows', JSON.stringify(await sizes()) === JSON.stringify([[595, 842], [595, 842]]), await sizes());
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 await app.evaluate(({app}) => app.exit(0)).catch(() => {});

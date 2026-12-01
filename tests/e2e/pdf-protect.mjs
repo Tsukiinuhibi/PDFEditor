@@ -3,7 +3,7 @@
 // the same pages. The document and its file stay as they are. And a PDF that needs a password now opens here: the
 // password is asked for (a wrong one said so), then it opens as an unsaved copy without the password.
 import { launchPath, TMP } from './_env.mjs';
-import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { PDFDocument, StandardFonts, PDFName, PDFString } from 'pdf-lib';
 import fs from 'fs';
 import path from 'path';
 import { spawnSync } from 'child_process';
@@ -62,16 +62,47 @@ await press('加密另存'); await win.waitForTimeout(3000);
 // a PDF that needs a password, opened here
 await toasts();
 await app.evaluate(({BrowserWindow}, p) => BrowserWindow.getAllWindows()[0].webContents.send('open-path', p), A); await win.waitForTimeout(2500);
-{ const m = await Ev(() => document.querySelector('#mask').classList.contains('show') ? {t:document.querySelector('#modal .mh').textContent, b:document.querySelector('#modal .mb').textContent} : null);
-  check('opening it asks for the password (the file named)', !!m && /密碼/.test(m.t) && /out-open\.pdf/.test(m.b), m); }
-await set('#modal input[type="password"]', 'wrong'); await press('開啟'); await win.waitForTimeout(1500);
-check('a wrong password: said so, asked again', await Ev(() => document.querySelector('#mask').classList.contains('show') && /不正確/.test(document.querySelector('#modal').textContent)));
-await set('#modal input[type="password"]', 'abc123'); await press('開啟'); await win.waitForTimeout(3500);
+{ const m = await Ev(() => document.querySelector('#pwAsk') ? document.querySelector('#pwAsk').textContent : null);
+  check('opening it asks for the password (the file named)', !!m && /密碼/.test(m) && /out-open\.pdf/.test(m), m); }
+const typePw = pw => Ev((pw => { const i = document.querySelector('#pwAsk input'); i.value = pw; document.querySelector('#pwAsk [data-pw="ok"]').click(); }), pw);
+await typePw('wrong'); await win.waitForTimeout(1500);
+check('a wrong password: said so, asked again', await Ev(() => !!document.querySelector('#pwAsk') && /不正確/.test(document.querySelector('#pwAsk').textContent)));
+await typePw('abc123'); await win.waitForTimeout(3500);
 { const s = await Ev(async () => ({name:window.__pdfapp.S.name, n:window.__pdfapp.S.pages.length, t:(await (await window.__pdfapp.S.pdf.getPage(1)).getTextContent()).items.map(x => x.str).join('')}));
   check('the right one: it opens (its pages, its text)', s.name === 'out-open.pdf' && s.n === 2 && /Confidential page 1/.test(s.t), s); }
 // a change to it works (decrypted for editing)
 await Ev(() => window.__pdfapp.actions.rotR()); await win.waitForTimeout(2500);
 check('…and can be changed', await Ev(() => window.__pdfapp.S.undo.length) === 1);
+
+// a password asked for while 合併 is open: the merge window stays, the file in its list
+await app.evaluate(({ipcMain}, p) => { ipcMain.removeHandler('file:open-dialog'); ipcMain.handle('file:open-dialog', () => [p]); }, A);
+await Ev(() => { window.__pdfapp.actions.mergePdf(); }); await win.waitForTimeout(800);
+await Ev(() => [...document.querySelectorAll('#modal button')].find(b => /加入檔案/.test(b.textContent)).click()); await win.waitForTimeout(1500);
+check('合併 → 加入檔案 that needs a password: asked over the merge window', await Ev(() => !!document.querySelector('#pwAsk') && document.querySelector('#mask').classList.contains('show') && /合併/.test(document.querySelector('#modal .mh').textContent)));
+await typePw('abc123'); await win.waitForTimeout(2500);
+{ const rows = await Ev(() => document.querySelector('#mask').classList.contains('show') ? [...document.querySelectorAll('#modal [data-mg]')].map(r => r.textContent) : null);
+  check('…the merge window still open, the file in its list', !!rows && rows.some(r => /out-open\.pdf/.test(r)), rows); }
+await Ev(() => [...document.querySelectorAll('#modal .mf button')].find(b => b.textContent.trim() === '取消').click()); await win.waitForTimeout(500);
+
+// a password with full-width characters: other readers take it as typed, and so does this program
+const W = path.join(TMP, 'out-wide.pdf'); await saveTo(W);
+await Ev(() => { window.__pdfapp.actions.protectPdf(); }); await win.waitForTimeout(700);
+await set('#pwOpen', 'ＡＢＣ１２３'); await set('#pwOpen2', 'ＡＢＣ１２３'); await press('加密另存'); await win.waitForTimeout(3000);
+{ let t = ''; try { t = await textOf(await open(W, 'ＡＢＣ１２３')); } catch (e) { t = e.name; }
+  check('a full-width password: pdf.js opens it with the password as typed', /Confidential/.test(t), t); }
+await app.evaluate(({BrowserWindow}, p) => BrowserWindow.getAllWindows()[0].webContents.send('open-path', p), W); await win.waitForTimeout(2500);
+await typePw('ＡＢＣ１２３'); await win.waitForTimeout(3500);
+check('…and this program opens it with it too', await Ev(() => window.__pdfapp.S.name) === 'out-wide.pdf');
+
+// a signed document: 加密另存 says the signature will no longer be valid
+{ const sd = await PDFDocument.create(), sf = await sd.embedFont(StandardFonts.Helvetica), sctx = sd.context; sd.addPage([595, 842]).drawText('Signed', {x:60, y:760, size:24, font:sf});
+  const sig = sctx.register(sctx.obj({Type:'Sig', Filter:'Adobe.PPKLite', SubFilter:'adbe.pkcs7.detached', ByteRange:[0, 10, 20, 30]}));
+  const fld = sctx.register(sctx.obj({FT:'Sig', T:PDFString.of('Sig1'), V:sig, Type:'Annot', Subtype:'Widget', Rect:[0, 0, 0, 0], P:sd.getPage(0).ref}));
+  sd.getPage(0).node.set(PDFName.of('Annots'), sctx.obj([fld])); sd.catalog.set(PDFName.of('AcroForm'), sctx.obj({Fields:[fld], SigFlags:3}));
+  fs.writeFileSync(path.join(TMP, 'signed.pdf'), await sd.save()); }
+await app.evaluate(({BrowserWindow}, p) => BrowserWindow.getAllWindows()[0].webContents.send('open-path', p), path.join(TMP, 'signed.pdf')); await win.waitForTimeout(2500);
+await Ev(() => { window.__pdfapp.actions.protectPdf(); }); await win.waitForTimeout(1000);
+check('a signed document: 加密另存 says first that the signature will no longer be valid', await Ev(() => document.querySelector('#mask').classList.contains('show') && /數位簽章/.test(document.querySelector('#modal').textContent)));
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 await app.evaluate(({app}) => app.exit(0)).catch(() => {});

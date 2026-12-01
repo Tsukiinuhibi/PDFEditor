@@ -69,9 +69,10 @@ function hash20(rev, password, input, udata){
   return k.subarray(0, 32);
 }
 
-// a password as the security handler takes it: UTF-8 (NFKC, the main part of SASLprep), at most 127 bytes for AES-256;
-// Latin-1 (PDFDocEncoding for what it can write), at most 32 bytes, for the older ones
-const pwUtf8 = p => Buffer.from(String(p || '').normalize('NFKC'), 'utf8').subarray(0, 127);
+// a password as the security handler takes it: UTF-8, at most 127 bytes, for AES-256 — as typed, as pdf.js and qpdf
+// take it (decryptPdf also tries it NFKC-normalised, the main part of SASLprep, as other writers may have); Latin-1,
+// at most 32 bytes, for the older ones
+const pwUtf8 = p => Buffer.from(String(p || ''), 'utf8').subarray(0, 127);
 const pwLatin = p => Buffer.from([...String(p || '')].map(c => c.charCodeAt(0) & 255)).subarray(0, 32);
 const padPw = b => Buffer.concat([b, PAD]).subarray(0, 32);
 // the file key for a password (the open password, or the permissions password), or null when it is neither
@@ -217,7 +218,8 @@ async function decryptPdf(input, password = ''){
     if (![1, 2, 4, 5].includes(v)) return {state:'unsupported', reason:'encryption version ' + v};
     const ids = ti.ID instanceof PDFArray ? ti.ID : ctx.lookup(ti.ID);
     const id0 = ids instanceof PDFArray && ids.size() ? bytesOf(ids.lookup(0)) : Buffer.alloc(0);
-    const key = fileKey(enc, id0, password);
+    let key = null, used = '';
+    for (const cand of [...new Set([String(password || ''), String(password || '').normalize('NFKC')])]) { key = fileKey(enc, id0, cand); if (key) { used = cand; break; } }
     if (!key) return {state:'password'};
 
     // how strings, streams and embedded files are encrypted: 'rc4' | 'aes' (object key) | 'aes256' (file key) | null
@@ -297,7 +299,7 @@ async function decryptPdf(input, password = ''){
     // (no object streams: pdf-lib then gives way every 1000 objects while writing; with them it counts in steps of a
     // whole stream and may never land on a multiple of 1000. The next change saves with object streams again.)
     const out = await doc.save({updateFieldAppearances:false, addDefaultPage:false, useObjectStreams:false, objectsPerTick:1000});
-    return {state:'decrypted', bytes:out, signed:isSigned(ctx)};
+    return {state:'decrypted', password:used, bytes:out, signed:isSigned(ctx)};
   } catch (e) {
     return {state:'unsupported', reason:String((e && e.message) || e)};
   }
@@ -306,8 +308,10 @@ async function decryptPdf(input, password = ''){
 // the document encrypted with AES-256 (V5 R6). user: the open password ('' : none); owner: the permissions password
 // (none given: a random one, so nobody can lift the limits); allow: what may be done without the permissions password
 async function encryptPdf(input, {user = '', owner = '', allow = {}} = {}){
-  const doc = await PDFDocument.load(input, {updateMetadata:false});
-  if (doc.isEncrypted) throw new Error('already encrypted');
+  const doc = await PDFDocument.load(input, {updateMetadata:false, ignoreEncryption:true});
+  if (doc.isEncrypted) throw new Error('這份 PDF 仍有加密保護，無法另外加上密碼');
+  // objects pdf-lib could not read would be written as they are, unencrypted, into an encrypted file
+  if (PDFLib.PDFInvalidObject && doc.context.enumerateIndirectObjects().some(([, o]) => o instanceof PDFLib.PDFInvalidObject)) throw new Error('檔案裡有讀不懂的內容，無法加密');
   const ctx = doc.context, rnd = n => crypto.randomBytes(n), none = Buffer.alloc(0);
   const up = pwUtf8(user), op = String(owner || '').length ? pwUtf8(owner) : pwUtf8(rnd(24).toString('base64'));   // (no permissions password: a random one)
   const fk = rnd(32), h = (pw, salt, u) => hash20(6, pw, Buffer.concat([pw, salt, u]), u);

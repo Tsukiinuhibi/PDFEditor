@@ -141,13 +141,13 @@ check('the same, signed (kept encrypted): a change is refused, 「有加密保�
 // ---- needs a password: asked for; cancelled, nothing opens; the open password or the permissions password opens it ----
 let n0 = await tabs();
 await open(copy('r6-userpw.pdf'), false);
-check('a file that needs a password to open: the password asked for', await Ev(() => document.querySelector('#mask').classList.contains('show') && /需要密碼/.test(document.querySelector('#modal .mh').textContent)));
-await Ev(() => [...document.querySelectorAll('#modal .mf button')].find(b => b.textContent.trim() === '取消').click()); await win.waitForTimeout(1500);
+check('a file that needs a password to open: the password asked for', await Ev(() => !!document.querySelector('#pwAsk') && /需要密碼/.test(document.querySelector('#pwAsk').textContent)));
+await Ev(() => document.querySelector('#pwAsk [data-pw="cancel"]').click()); await win.waitForTimeout(1500);
 t = await toasts();
 check('…cancelled: said so, no tab', t.some(x => x.includes('沒有輸入密碼')) && (await tabs()) === n0, t);
 for (const pw of ['secret', 'owner-pw']) {
   await open(copy('r6-userpw.pdf', `userpw-${pw}.pdf`), false);
-  await Ev(pw => { const i = document.querySelector('#modal input[type="password"]'); i.value = pw; [...document.querySelectorAll('#modal .mf button')].find(b => b.textContent.trim() === '開啟').click(); }, pw);
+  await Ev((pw => { const i = document.querySelector('#pwAsk input'); i.value = pw; document.querySelector('#pwAsk [data-pw="ok"]').click(); }), pw);
   await win.waitForTimeout(3500);
   const s0 = await S();
   check(`…with ${pw === 'secret' ? 'the open password' : 'the permissions password'}: opened, decrypted`, s0.name === `userpw-${pw}.pdf` && !s0.encrypted && (await tabs()) === n0 + 1, s0);
