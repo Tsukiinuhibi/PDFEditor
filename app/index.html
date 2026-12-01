@@ -5513,7 +5513,7 @@ async function pagePicker({title, mode, count, initial = [], current = -1, getPa
     <div class="pp-bar">
       <button class="mini" data-b="all">全選</button><button class="mini" data-b="none">全不選</button><button class="mini" data-b="inv">反向選取</button>
       <span class="sep"></span>
-      <input type="text" id="ppRange" placeholder="頁碼範圍，例如 1-3, 5, 8-">
+      <label class="flab" for="ppRange">選取頁碼</label><input type="text" id="ppRange" placeholder="例如 1-5, 6, 9, 22-28" title="直接輸入頁碼就會選取，例如 1-5, 6, 9, 22-28（8- 表示第 8 頁到最後）">
       <button class="mini" data-b="range">套用</button>
       <span class="sep"></span>
       <span class="flab">縮圖</span><input type="range" id="ppSize" min="90" max="240" step="10" value="130">
@@ -5563,6 +5563,15 @@ async function pagePicker({title, mode, count, initial = [], current = -1, getPa
     sync();
   });
   body.querySelector('#ppRange').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); applyRange(); } });
+  // chosen as it is typed (text that does not read as pages yet: the choice stays, nothing said until Enter); clicked
+  // into: its text selected, so typing replaces it
+  body.querySelector('#ppRange').addEventListener('input', e => {
+    const v = e.target.value; if (!v.trim()) return;
+    const r = parseRange(v, count); if (!r || !r.size) return;
+    sel.clear(); r.forEach(k => sel.add(k)); sync();
+    const first = cards[Math.min(...r)]; if (first) first.scrollIntoView({block:'nearest'});
+  });
+  body.querySelector('#ppRange').addEventListener('focus', e => setTimeout(() => e.target.select(), 0));
   body.querySelector('#ppSize').addEventListener('input', e => grid.style.setProperty('--tw', e.target.value + 'px'));
   // lazy thumbnails
   const done = new Set();
