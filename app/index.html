@@ -1576,29 +1576,39 @@ function renderTabs(){
    document moves whole: its bytes, name, file, changes not saved, undo and redo steps (moveTabToWindow → main
    win:open → the new window's page takes it: adoptDoc). */
 function tabDragStart(e, d, el){
-  const x0 = e.clientX, y0 = e.clientY, bar = $('#tabbar').getBoundingClientRect(), canOut = !!(DESK && DESK.win);
-  let ghost = null, out = false, moved = false;
+  const x0 = e.clientX, y0 = e.clientY, bar = $('#tabbar').getBoundingClientRect(), canOut = !!(DESK && DESK.win) && docs.length > 1;   // (the only tab: nothing to move it away from)
+  let ghost = null, out = false, moved = false, ended = false;
   try { el.setPointerCapture(e.pointerId); } catch (_) {}
   const mv = ev => {
+    if (ended) return;
     if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 8) return;
     moved = true;
-    out = canOut && (ev.clientY > bar.bottom + 60 || ev.clientY < 0 || ev.clientX < 0 || ev.clientX > innerWidth || ev.clientY > innerHeight);
+    out = canOut && (ev.clientY > bar.bottom + 60 || ev.clientY < 0);   // (down out of the bar, or up out of the window; sideways is along the bar)
     if (!ghost) { ghost = document.createElement('div'); ghost.className = 'tab-ghost'; document.body.appendChild(ghost); }
     const nm = docField(d, 'name');
     ghost.textContent = out ? `放開：在新視窗開啟「${nm}」` : nm; ghost.classList.toggle('out', out);
     ghost.style.left = Math.min(ev.clientX + 12, innerWidth - 40) + 'px'; ghost.style.top = Math.min(ev.clientY + 12, innerHeight - 30) + 'px';
   };
+  const end = () => {
+    ended = true;
+    window.removeEventListener('pointermove', mv, true); window.removeEventListener('pointerup', up, true); window.removeEventListener('pointercancel', up, true);
+    window.removeEventListener('keydown', esc, true); el.removeEventListener('lostpointercapture', lost);
+    try { el.releasePointerCapture(e.pointerId); } catch (_) {}
+    if (ghost) { ghost.remove(); ghost = null; }
+  };
+  const esc = ev => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); end(); if (moved) { el._dragged = true; setTimeout(() => { el._dragged = false; }, 0); } } };
+  const lost = () => { if (!el.isConnected) end(); };   // (the bar drawn again under the drag)
   const up = ev => {
-    el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
-    try { el.releasePointerCapture(ev.pointerId); } catch (_) {}
-    if (ghost) ghost.remove();
-    if (!moved) return;
+    if (ended) return;
+    end();
+    if (!moved || ev.type !== 'pointerup') return;
     el._dragged = true; setTimeout(() => { el._dragged = false; }, 0);   // (not also a click)
-    if (out && ev.type === 'pointerup') { moveTabToWindow(d, {at:{x:ev.screenX, y:ev.screenY}}); return; }
+    if (out) { moveTabToWindow(d, {at:{x:ev.screenX, y:ev.screenY}}); return; }
     const over = [...document.querySelectorAll('#tabbar .dtab')].findIndex(t => { const r = t.getBoundingClientRect(); return ev.clientX >= r.left && ev.clientX <= r.right; });
     const from = docs.indexOf(d); if (over >= 0 && from >= 0 && over !== from) moveTabTo(from, over);
   };
-  el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  window.addEventListener('pointermove', mv, true); window.addEventListener('pointerup', up, true); window.addEventListener('pointercancel', up, true);
+  window.addEventListener('keydown', esc, true); el.addEventListener('lostpointercapture', lost);
 }
 function moveTabTo(from, to){
   const cur = docs[active], [d] = docs.splice(from, 1); docs.splice(to, 0, d);
@@ -1622,15 +1632,23 @@ async function moveTabToWindow(d, o = {}){
   if (d === activeDoc()) { await flushNudge(); await closeNote(true); await flushPen(); await commitTextEditor(); if (TBE) return; }
   if (!docs.includes(d)) return;
   const h = docField(d, 'handle'), step = u => u && {bytes:u.bytes, signed:!!u.signed, cur:u.cur || 0, label:u.label || '', by:u.by || ''};
-  const adopt = {bytes:docField(d, 'bytes'), name:docField(d, 'name'), dirty:!!docField(d, 'dirty'), signed:!!docField(d, 'signed'), current:docField(d, 'current') || 0,
-    handle:h && h.path ? {path:h.path, name:h.name || docField(d, 'name'), orig:h.orig || null, recovered:!!h.recovered} : null,
-    undo:(docField(d, 'undo') || []).map(step), redo:(docField(d, 'redo') || []).map(step)};
+  const bytes = docField(d, 'bytes');
+  // undo and redo steps (each a whole copy of the document) go along up to about 400 MB in all, the latest first
+  let room = Math.max(0, 400e6 - bytes.length), dropped = 0;
+  const keep = (list, newestLast) => { const out = [], l = (list || []).slice(); if (newestLast) l.reverse();
+    for (const u of l) { const n = u && u.bytes ? u.bytes.length : 0; if (n > room) { dropped++; continue; } room -= n; out.push(step(u)); }
+    return newestLast ? out.reverse() : out; };
+  const undo = keep(docField(d, 'undo'), true), redo = keep(docField(d, 'redo'), true);
+  const adopt = {bytes, name:docField(d, 'name'), dirty:!!docField(d, 'dirty'), signed:!!docField(d, 'signed'), sigChecked:!!docField(d, 'sigChecked'), current:docField(d, 'current') || 0,
+    handle:h && h.path ? {path:h.path, name:h.name || docField(d, 'name'), orig:h.orig || null, recovered:!!h.recovered} : null, undo, redo, dropped};
   busy(true, '移到新視窗…');
-  let ok = false;
-  try { ok = await DESK.win.open({adopt, tile:!!o.tile, at:o.at || null}); } catch (e) { toast('無法開新視窗：' + (e.message || e), 'err'); }
+  let r = null;
+  try { r = await DESK.win.open({adopt, tile:!!o.tile, at:o.at || null}); } catch (e) { toast('無法開新視窗：' + (e.message || e), 'err'); }
   finally { busy(false); }
+  if (o.tile && r && !r.tiled) toast('螢幕太窄，沒有左右並排', 'long');
   const k = docs.indexOf(d);
-  if (ok && k >= 0) await closeTab(k, {moved:true});
+  if (r && r.ok && k >= 0) { await closeTab(k, {moved:true}); return; }   // (the new window has it: closed here only now)
+  if (r) toast(`「${docField(d, 'name')}」沒有移到新視窗，仍留在這裡`, 'err');
 }
 // (a new window) the document another window handed over
 async function adoptDoc(a){
@@ -1638,10 +1656,11 @@ async function adoptDoc(a){
   const h = a.handle && a.handle.path ? {...desktopHandle(a.handle.path, a.handle.name || a.name), ...(a.handle.orig ? {orig:a.handle.orig} : {}), ...(a.handle.recovered ? {recovered:true} : {})} : null;
   busy(true, '開啟中…');
   try { await openInNewTab(bytes, a.name, h); } finally { busy(false); }
-  S.dirty = !!a.dirty; S.signed = !!a.signed; S.undo = a.undo || []; S.redo = a.redo || [];
+  S.dirty = !!a.dirty; S.signed = !!a.signed; S.sigChecked = !!a.sigChecked; S.undo = a.undo || []; S.redo = a.redo || [];
   updateUI(); renderTabs();
   if (a.current > 0) scrollToPage(clamp(a.current, 0, S.pages.length - 1));
-  if (S.dirty) backupDoc(activeDoc(), true);
+  if (S.dirty) await backupDoc(activeDoc(), true);   // (backed up here before the window it came from lets it go)
+  if (a.dropped) toast(`移過來的文件帶了最近的復原紀錄（太舊的 ${a.dropped} 步沒有帶過來）`, 'long');
 }
 // the list of open files: tick the ones to close (whole names; a click on 切換 goes to that tab)
 function showTabList(btn){
@@ -1950,7 +1969,7 @@ async function showRecent(){
 /* 自動備份未存檔的修改 (main.js recovery:*): every BK_TICK each document with changes not saved yet whose backup is older
    than its changes is backed up in the program's folder (a large file at most every BK_BIG_MS) — never next to the file.
    Saved, its tab closed, or the program closed normally: the backup goes. After a crash the next start offers them. */
-const BK_RUN = Date.now().toString(36), BK_TICK = 15000, BK_MS = 20000, BK_BIG_MS = 120000;
+const BK_RUN = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), BK_TICK = 15000, BK_MS = 20000, BK_BIG_MS = 120000;
 const BK = new Map();   // doc id → {ver: the version backed up, at: when}
 const bkId = d => `${BK_RUN}-${d.id}`;
 async function backupDoc(d, force = false){
@@ -3746,7 +3765,9 @@ function updateZoomUI(){
   $$('[data-zoom]').forEach(b => b.classList.toggle('on', b.dataset.zoom === S.zoomMode));
   $('#stZoom').textContent = S.pdf ? '縮放 ' + pct : '';
 }
+let DIRTY_TOLD = null;
 function updateUI(){
+  { const v = anyDirty(); if (v !== DIRTY_TOLD && DESK && DESK.win) { DIRTY_TOLD = v; DESK.win.setDirty(v); } }
   updatePager(); updateZoomUI();
   $$('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === S.view));
   $$('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === S.tool));
@@ -5642,7 +5663,7 @@ async function pagePicker({title, mode, count, initial = [], current = -1, getPa
   // chosen as it is typed (text that does not read as pages yet: the choice stays, nothing said until Enter); clicked
   // into: its text selected, so typing replaces it
   body.querySelector('#ppRange').addEventListener('input', e => {
-    const v = e.target.value; if (!v.trim()) return;
+    const v = e.target.value; if (!v.trim() || /[-~－–～]\s*$/.test(v)) return;   // (「1-」 still being typed: not every page from 1 yet)
     const r = parseRange(v, count); if (!r || !r.size) return;
     sel.clear(); r.forEach(k => sel.add(k)); sync();
     const first = cards[Math.min(...r)]; if (first) first.scrollIntoView({block:'nearest'});
@@ -15306,6 +15327,8 @@ function updateMessage(){
   }
 }
 async function installUpdate(){
+  const others = DESK && DESK.win ? await DESK.win.othersDirty().catch(() => 0) : 0;
+  if (others && !(await confirmDlg('安裝更新', `另外 ${others} 個 PDF 工作台視窗裡有尚未儲存的修改，重新啟動後這些修改會遺失。要繼續更新嗎？`, '仍要更新'))) return;
   if (anyDirty() && !(await confirmDlg('安裝更新', '文件有尚未儲存的修改，重新啟動後這些修改會遺失。要繼續更新嗎？（建議先按「另存新檔」）', '仍要更新'))) return;
   S.dirty = false; docs.forEach(d => d.dirty = false);
   toast('正在重新啟動並安裝更新…');
@@ -15335,8 +15358,9 @@ if (DESK) {
   DESK.update.state().then(st => { if (st) { UPD.state = st; renderUpdate(); } });
   DESK.onOpenPath(p => queueOpenPath(p));
   DESK.ready().then(async list => {
-    const a = DESK.win && await DESK.win.take().catch(() => null);   // (a new window: the tab moved into it)
-    if (a) { try { await adoptDoc(a); } catch (e) { console.error(e); toast('無法開啟移過來的文件：' + (e.message || e), 'err'); } }
+    let a = null;   // (a new window: the tab moved into it; it says whether it has it, and only then is the tab closed there)
+    try { a = DESK.win ? await DESK.win.take() : null; } catch (e) { toast('移過來的文件沒有收到：' + (e.message || e), 'err'); if (DESK.win) DESK.win.adopted(false); }
+    if (a) { try { await adoptDoc(a); DESK.win.adopted(true); } catch (e) { console.error(e); toast('無法開啟移過來的文件，它仍留在原來的視窗：' + (e.message || e), 'err'); DESK.win.adopted(false); } }
     for (const p of (list || [])) await openPath(p);
   });
 }
@@ -15362,6 +15386,24 @@ function setTheme(t){
 }
 if (DESK && DESK.setTheme) DESK.setTheme(THEME).then(applyTheme); else applyTheme();
 paintSplitButtons(); paintActionButtons(); applyRibbon();
+window.addEventListener('storage', e => {
+  if (!e.key || e.storageArea !== localStorage) return;
+  const val = (() => { try { return JSON.parse(e.newValue); } catch (_) { return null; } })(), obj = val && typeof val === 'object' ? val : {};
+  const into = (o, v) => { Object.keys(o).forEach(k => { if (!(k in v)) delete o[k]; }); Object.assign(o, v); };
+  switch (e.key) {
+    case STYLE_KEY: Object.keys(STYLES).forEach(k => Object.assign(STYLES[k], obj[k] || {})); break;
+    case PEOPLE_KEY: { const names = [...new Set((Array.isArray(obj.names) ? obj.names : []).filter(n => typeof n === 'string').map(n => n.trim()).filter(Boolean))]; if (names.length) PEOPLE = {names, def:names.includes(obj.def) ? obj.def : names[0]}; break; }
+    case BIND_KEY: BINDS = {...structuredClone(DEFAULT_BINDS), ...obj}; break;
+    case 'pdfeditor.colors.v1': into(CPS, {fav:[], use:{}, ...obj}); break;
+    case 'pdfeditor.lasttool.v1': into(LAST_TOOL, obj); paintSplitButtons(); break;
+    case 'pdfeditor.lastact.v1': into(LAST_ACT, obj); paintActionButtons(); break;
+    case 'pdfeditor.textbox.v1': into(TB_STYLE, {...TB_DEF, ...obj}); break;
+    case RIBBON_KEY: RIBBON = obj; applyRibbon(); break;
+    case VIEW_KEY: Object.assign(VIEW, obj); break;
+    case THEME_KEY: THEME = e.newValue || 'system'; applyTheme(); break;
+    case PAGE_KEY: PAGECOLOR = e.newValue || 'original'; applyTheme(); break;
+  }
+});
 window.__pdfapp = {
   setNoDecrypt:v => { NO_DECRYPT = !!v; },
   mutate:(label, fn) => mutate(label, fn),   // (tests) a change made by the test itself
@@ -15449,7 +15491,7 @@ window.__pdfapp = {
       groups:[...p.querySelectorAll('.fi-img .fi-grp')].map(g => ({title:(g.querySelector('.fi-h') || {}).textContent || '', rows:[...g.querySelectorAll('.fi-row')].map(row)}))}; },
   fontIdGoogle:(fn, {timeout = 8000, deadline = 12000} = {}) => { FONTID.fetchCss = fn || null; FONTID.timeout = timeout; FONTID.deadline = deadline; },
   fontIdRecent:() => FONTID.recent.map(r => ({...r})),
-  slowOpenAfter:ms => { SLOW_OPEN = ms; }, menuItems:m => (ACTION_MENUS[m] || []).map(x => x.label), backupNow:() => backupTick(true), recentFiles, pageCacheAfter:ms => { PAGE_CACHE_MS = ms; }, closeTab:i => closeTab(i), activeIndex:() => active, splitMin:n => { SPLIT_MIN = n; RW.split.clear(); }, splitPlan:i => splitPlan(i).then(p => p && p.parts.length), readWay:() => READ_WAY, rangeBytes:() => RANGE_BYTES, appendContent:(i, t) => mutate("", doc => appendPageContent(doc, i, t)), noSnap:() => { VIEW.snap = false; }, toolMenu:m => TOOL_MENUS[m] || [], boxAnnot:async (i, id, nb) => { const a = (await getAnns(i)).find(x => x.id === id); if (a) await commitAnnotBox(i, a, {x:a.x, y:a.y, w:a.w, h:a.h}, nb); }, goPage:i => scrollToPage(i), breakGeo:() => { GEO_DOC = {bytes:S.bytes, p:Promise.reject(new Error('test'))}; GEO_DOC.p.catch(() => {}); },
+  slowOpenAfter:ms => { SLOW_OPEN = ms; }, menuItems:m => (ACTION_MENUS[m] || []).map(x => x.label), backupNow:() => backupTick(true), recentFiles, pageCacheAfter:ms => { PAGE_CACHE_MS = ms; }, closeTab:i => closeTab(i), activeIndex:() => active, splitMin:n => { SPLIT_MIN = n; RW.split.clear(); }, splitPlan:i => splitPlan(i).then(p => p && p.parts.length), readWay:() => READ_WAY, rangeBytes:() => RANGE_BYTES, appendContent:(i, t) => mutate("", doc => appendPageContent(doc, i, t)), styleOf:t => ({...STYLES[t]}), setStyle:(t, v) => { Object.assign(STYLES[t], v); saveStyles(); }, noSnap:() => { VIEW.snap = false; }, toolMenu:m => TOOL_MENUS[m] || [], boxAnnot:async (i, id, nb) => { const a = (await getAnns(i)).find(x => x.id === id); if (a) await commitAnnotBox(i, a, {x:a.x, y:a.y, w:a.w, h:a.h}, nb); }, goPage:i => scrollToPage(i), breakGeo:() => { GEO_DOC = {bytes:S.bytes, p:Promise.reject(new Error('test'))}; GEO_DOC.p.catch(() => {}); },
   rw:{stats:() => ({...RW.stats, worker:RW.ok && !!RW.w}), fail:why => rwFail(why || 'test'), probe:rwProbe}, detectImages,
   S, setTool, renderForExport, renderRegion, setTheme, setPageColor, actions, scrollToPage, makeSample, pageChars:i => pageChars(i), getAnns, TBE:() => TBE && {i:TBE.i, html:TBE.el.innerHTML}, sel:() => AS && {id:AS.a.id, sub:AS.a.subtype, box:AS.box, rot:AS.rot || 0}, annRot, recolorShape, pdfeBlocks, applyTextFormat, textItems:i => pageTextItems(i), readRegion, ocrText:() => OCR.panel && OCR.panel.querySelector('.ocr-tx').value, ocrBox:() => OCR.box, tidyOcr, denoiseCanvas,
   fontCat:() => ({ok:FONTCAT.ok, fams:FONTCAT.fams.map(f => ({...f}))}), fontLoad:loadFontCatalog,

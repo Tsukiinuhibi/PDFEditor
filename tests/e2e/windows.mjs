@@ -61,5 +61,28 @@ const w4 = await ready(await nw4); await w4.waitForTimeout(2000);
 check('新視窗: an empty window, nothing offered to restore (the first window\'s backup is its own)', await w4.evaluate(() => window.__pdfapp.S.pages.length) === 0 && !(await w4.evaluate(() => document.querySelector('#mask').classList.contains('show'))));
 check('four windows open', (await bounds()).length === 4);
 
+// a move the new window cannot take (its document unreadable there): the tab stays where it was, said so
+await openIn(P('改.pdf')); await win.waitForTimeout(2500);
+await app.evaluate(({ipcMain}) => { const orig = ipcMain._invokeHandlers.get('win:take'); ipcMain._invokeHandlers.set('win:take', (...a) => { ipcMain._invokeHandlers.set('win:take', orig); return {bytes:new Uint8Array([1, 2, 3]), name:'壞.pdf'}; }); });
+await win.evaluate(() => { window.__toasts = []; new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => n.classList && n.classList.contains('toast') && window.__toasts.push(n.textContent)))).observe(document.querySelector('#toasts'), {childList:true}); });
+const nw5 = app.waitForEvent('window');
+await win.evaluate(() => { const t = [...document.querySelectorAll('.dtab')].find(x => /改/.test(x.textContent)); t.dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, clientX:200, clientY:100})); });
+await win.waitForTimeout(300); await win.evaluate(() => [...document.querySelectorAll('#ctx button')].find(b => /移到新視窗/.test(b.textContent)).click());
+await ready(await nw5); await win.waitForTimeout(3000);
+{ const t = await win.evaluate(() => window.__toasts.splice(0));
+  check('the new window could not take it: the tab stays here, said so', (await tabs(win)).includes('改.pdf') && t.some(x => /沒有移/.test(x)), {tabs:await tabs(win), t}); }
+// a drag out let go after Esc: nothing moves
+{ const r = await win.evaluate(() => { const t = [...document.querySelectorAll('.dtab')].find(x => /改/.test(x.textContent)).querySelector('.nm').getBoundingClientRect(); return {x:t.x + t.width / 2, y:t.y + t.height / 2}; });
+  const n0 = (await bounds()).length;
+  await win.mouse.move(r.x, r.y); await win.mouse.down(); await win.mouse.move(r.x + 20, r.y + 260, {steps:8}); await win.keyboard.press('Escape'); await win.mouse.up(); await win.waitForTimeout(2500);
+  check('Esc during a drag out: no new window, the tab stays, nothing left on the screen', (await bounds()).length === n0 && (await tabs(win)).includes('改.pdf') && !(await win.evaluate(() => !!document.querySelector('.tab-ghost')))); }
+// a setting changed in one window reaches the others (and is not lost when they save theirs)
+await win.evaluate(() => window.__pdfapp.setStyle('rect', {width:7}));
+await w2.waitForTimeout(500);
+check('a style set in one window: the other window has it too', await w2.evaluate(() => window.__pdfapp.styleOf('rect').width) === 7);
+await w2.evaluate(() => window.__pdfapp.setStyle('ellipse', {width:4}));
+await win.waitForTimeout(500);
+check('…and when that window saves its own, both are kept', await win.evaluate(() => { const s = JSON.parse(localStorage.getItem('pdfeditor.styles.v1')); return s.rect.width === 7 && s.ellipse.width === 4; }));
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 await app.evaluate(({app}) => app.exit(0)).catch(() => {});

@@ -609,6 +609,17 @@ npm start          # 開啟程式（開發模式不會檢查更新）
   - 為此 `applyPageMarks` 拆出 `hfMarkDoc(doc, o, seen, name)`，`hfFill(t, i, o, n, name)`、`imageDrawsIn(doc, i, seen, shown)`、`compressKeep(src, preset, step, shown)` 都可以給別份文件的頁面（預設仍是目前的分頁）。
 - 測試：`measure.mjs`、`batch.mjs`。
 
+### 3.9.44 多視窗、直接輸入頁碼（v4.20.0）
+- **多視窗**（main.js：`wins`、`wstate`（每個 webContents id：ready、loading、gone、run、adopt、primary、dirty、settle）、`targetWin`、`usable`、`winOf(e)`、`createWindow({bounds, adopt})`；IPC `win:open`、`win:take`、`win:adopted`、`win:info`、`win:dirty`、`win:others-dirty`）：
+  - 對話框掛在發出要求的視窗（`winOf(e)`）；`send` 送給所有視窗（更新）；Claude 的呼叫和從檔案總管開的檔案送到最後使用、而且可以回應的視窗；Claude 的呼叫記著送去的視窗，那個視窗重新載入、當掉或關閉就回覆失敗。
+  - 自動備份每個視窗一個 run（`recovery:begin` 記在 `wstate`）；`recovery:list` 排除所有還開著的視窗的 run；視窗正常關閉刪掉它的備份（`rcDropRun`，並記成 `deadRuns`，寫到一半的備份不留）；當掉的留著（`rcKeep`）。只有第一個視窗（`primary`）啟動時問要不要恢復。`BK_RUN` 加亂數尾巴。
+  - `win:open`：`at`（放開的位置，大小同原視窗）、`tile`（原視窗左半、新視窗右半；一半不到 600 寬就不並排；全螢幕先離開）、都沒有時偏移 32 px。帶 `adopt` 時等新視窗回報 `win:adopted` 才回 `{ok}`；新視窗關閉、當掉、載入失敗或回報失敗都是 `ok:false`，原分頁留著。`minWidth` 改成 600。
+  - 畫面：分頁拖曳（`tabDragStart`：在分頁列左右拖＝調整順序（`moveTabTo`）；往下拖出分頁列或往上拖出視窗＝移到新視窗；只有一個分頁時不能拖出去；Esc 取消；監聽掛在 window，分頁列重畫時用 `lostpointercapture` 收尾）、分頁右鍵選單（`showTabMenu`）、`moveTabToWindow`（交出 bytes、name、handle、dirty、signed、sigChecked、目前頁、復原／重做（最新的優先，總共約 400 MB 內））、`adoptDoc`（開好、先備份，再回報）、`closeTab(i, {moved})`、〔開啟 ▾〕→〔新視窗〕、`document.title` 顯示檔名。
+  - 設定同步：`storage` 事件時重新載入記在記憶體的設定（STYLES、PEOPLE、BINDS、CPS、LAST_TOOL、LAST_ACT、TB_STYLE、RIBBON、VIEW、THEME、PAGECOLOR），不然最後存的視窗會蓋掉別的視窗的設定。
+  - 安裝更新：`updateUI` 把本視窗是否有未存修改告訴 main（`win:dirty`），`installUpdate` 先問其他視窗的。
+- **直接輸入頁碼**（`pagePicker` 的 `#ppRange`）：輸入時就套用（看得懂才換，「1-」這種還在打的不算），點進去先全選原本的字。
+- 測試：`windows.mjs`、`page-range-select.mjs`。
+
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
 - 檢視列（v1.0.25）：`#viewbar` 的項目不會被壓縮（`flex-shrink:0`）。`fitViewbar()`（ResizeObserver）在放不下時依序加上 `c1`～`c5`：拿掉「縮放」「檢視」小標籤、縮放按鈕只留圖示、檢視模式只留圖示（「封面單獨」→「封面」）、輔助工具與圖層只留圖示、縮小間距；還是放不下就用滾輪左右捲動（`wheelSideways`，和上方工具列共用）。按鈕文字包在 `<span class="vt">` 裡，新增按鈕時也要這樣包。

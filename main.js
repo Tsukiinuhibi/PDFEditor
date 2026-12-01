@@ -17,7 +17,9 @@ let win = null;   // the window last used (Claude's calls and files opened from 
 // to it (adopt: a tab moved out of another window), whether it was the first (primary: the one that offers to restore)
 const wins = new Set(), wstate = new Map();
 const stOf = w => (w && !w.isDestroyed() && wstate.get(w.webContents.id)) || null;
-const targetWin = () => (win && !win.isDestroyed() ? win : [...wins].reverse().find(w => !w.isDestroyed()) || null);
+const usable = w => { const st = stOf(w); return !!(st && st.ready && !st.gone && !st.loading); };
+// the window last used, or (that one loading or stopped) another that can answer
+const targetWin = () => (usable(win) ? win : [...wins].reverse().find(usable) || (win && !win.isDestroyed() ? win : [...wins].reverse().find(w => !w.isDestroyed()) || null));
 const winOf = e => (e && e.sender && BrowserWindow.fromWebContents(e.sender)) || targetWin();
 let pendingOpen = [];          // PDF paths waiting for the renderer
 
@@ -44,8 +46,8 @@ if (!app.requestSingleInstanceLock()) {
 }
 function queueOpen(p) {
   const abs = path.resolve(p);
-  const w = targetWin(), st = stOf(w);
-  if (st && st.ready) w.webContents.send('open-path', abs);
+  const w = targetWin();
+  if (usable(w)) w.webContents.send('open-path', abs);
   else pendingOpen.push(abs);
 }
 pdfArgs(process.argv).forEach(queueOpen);
@@ -68,7 +70,7 @@ function createWindow({ bounds = null, adopt = null } = {}) {
     },
   });
   const id = w.webContents.id;
-  wins.add(w); wstate.set(id, { ready: false, loading: false, gone: false, run: null, adopt, primary: wins.size === 1 });
+  wins.add(w); wstate.set(id, { ready: false, loading: false, gone: false, run: null, adopt, primary: wins.size === 1, dirty: false, settle: null });
   if (!win || win.isDestroyed()) win = w;
   w.on('focus', () => { win = w; });
   Menu.setApplicationMenu(null);
@@ -98,20 +100,25 @@ function createWindow({ bounds = null, adopt = null } = {}) {
   w.on('app-command', (_e, cmd) => { if (!w.isDestroyed()) w.webContents.send('app-command', cmd); });
   w.on('closed', () => {   // (closed normally: its backups go; stopped: they stay for the next start)
     const st = wstate.get(id); wins.delete(w); wstate.delete(id);
+    if (st && st.settle) st.settle(false);   // (closed before it took the tab handed to it: the tab stays where it was)
     if (st && st.run && !st.gone) rcDropRun(st.run);
+    dropClaudeCalls('PDF 工作台的視窗關閉了，這個呼叫沒有完成', id);
     if (win === w) win = [...wins].reverse().find(x => !x.isDestroyed()) || null;
   });
   // a Claude call waiting for the page: answered at once if the page reloads or stops (it would never answer)
   const st = () => wstate.get(id) || {};
-  w.webContents.on('did-start-loading', () => { st().loading = true; if (win === w) dropClaudeCalls('PDF 工作台的畫面重新載入了，這個呼叫沒有完成'); });
+  w.webContents.on('did-start-loading', () => { st().loading = true; dropClaudeCalls('PDF 工作台的畫面重新載入了，這個呼叫沒有完成', id); });
   w.webContents.on('did-stop-loading', () => { st().loading = false; });
-  w.webContents.on('render-process-gone', () => { const s0 = st(); s0.gone = true; if (s0.run) rcKeep.add(s0.run); if (win === w) dropClaudeCalls('PDF 工作台的畫面停止回應了，這個呼叫沒有完成'); });
+  w.webContents.on('did-fail-load', () => { const s0 = st(); if (s0.settle) s0.settle(false); });
+  w.webContents.on('render-process-gone', () => { const s0 = st(); s0.gone = true; if (s0.run) rcKeep.add(s0.run); if (s0.settle) s0.settle(false); dropClaudeCalls('PDF 工作台的畫面停止回應了，這個呼叫沒有完成', id); });
   return w;
 }
 // 多視窗: a new window — empty, or with a tab moved out of another (adopt: its document, given to it once its page asks);
 // at: where the tab was let go (the window there, as large as the one it came from); tile: the two side by side, each
 // half the screen the first is on
-ipcMain.handle('win:open', (e, opts) => {
+// → {ok, tiled}: with a document handed over, ok only once the new window has it (win:adopted) — the tab it came from is
+// closed only then; closed, stopped or failing to load first: ok false, the tab stays
+ipcMain.handle('win:open', async (e, opts) => {
   const o = opts && typeof opts === 'object' ? opts : {}, from = winOf(e), fb = from ? from.getBounds() : { x: 80, y: 80, width: 1400, height: 900 };
   const num = v => typeof v === 'number' && isFinite(v);
   let bounds = null;
@@ -119,18 +126,31 @@ ipcMain.handle('win:open', (e, opts) => {
     const d = screen.getDisplayNearestPoint({ x: Math.round(o.at.x), y: Math.round(o.at.y) }).workArea, ww = Math.min(fb.width, d.width), hh = Math.min(fb.height, d.height);
     bounds = { x: Math.round(Math.max(d.x, Math.min(o.at.x - 160, d.x + d.width - ww))), y: Math.round(Math.max(d.y, Math.min(o.at.y - 20, d.y + d.height - hh))), width: ww, height: hh };
   }
+  let tiled = false;
   if (o.tile && from) {
     const d = screen.getDisplayMatching(fb).workArea, half = Math.floor(d.width / 2);
-    if (from.isMaximized()) from.unmaximize();
-    if (from.isFullScreen()) from.setFullScreen(false);
-    from.setBounds({ x: d.x, y: d.y, width: half, height: d.height });
-    bounds = { x: d.x + half, y: d.y, width: d.width - half, height: d.height };
+    if (half >= 600) {   // (a screen too narrow for two: not side by side)
+      if (from.isFullScreen()) await new Promise(res => { from.once('leave-full-screen', res); from.setFullScreen(false); setTimeout(res, 1500); });
+      if (from.isMaximized()) from.unmaximize();
+      from.setBounds({ x: d.x, y: d.y, width: half, height: d.height });
+      bounds = { x: d.x + half, y: d.y, width: d.width - half, height: d.height }; tiled = true;
+    }
+  }
+  if (!bounds) {   // (a little down and right of the window it came from)
+    const d = screen.getDisplayMatching(fb).workArea, ww = Math.min(fb.width, d.width), hh = Math.min(fb.height, d.height);
+    bounds = { x: Math.min(fb.x + 32, d.x + d.width - ww), y: Math.min(fb.y + 32, d.y + d.height - hh), width: ww, height: hh };
   }
   const w = createWindow({ bounds, adopt: o.adopt || null });
-  if (o.tile && bounds) w.setBounds(bounds);   // (some window managers place a new window themselves)
-  return true;
+  if (tiled) w.setBounds(bounds);   // (some window managers place a new window themselves)
+  if (!o.adopt) return { ok: true, tiled };
+  const st = wstate.get(w.webContents.id);
+  const ok = await new Promise(res => { st.settle = v => { st.settle = null; st.adopt = null; res(!!v); }; });
+  return { ok, tiled };
 });
-ipcMain.handle('win:take', e => { const st = wstate.get(e.sender.id); const a = st && st.adopt; if (st) st.adopt = null; return a || null; });
+ipcMain.on('win:adopted', (e, ok) => { const st = wstate.get(e.sender.id); if (st && st.settle) st.settle(!!ok); });
+ipcMain.on('win:dirty', (e, v) => { const st = wstate.get(e.sender.id); if (st) st.dirty = !!v; });
+ipcMain.handle('win:others-dirty', e => [...wstate.entries()].filter(([wid, s]) => wid !== e.sender.id && s.dirty).length);
+ipcMain.handle('win:take', e => { const st = wstate.get(e.sender.id); return (st && st.adopt) || null; });   // (kept until it says it has it: a reload asks again)
 ipcMain.handle('win:info', e => { const st = wstate.get(e.sender.id); return { primary: !!(st && st.primary), windows: wins.size }; });
 
 /* ---------------- IPC: files ---------------- */
@@ -227,7 +247,8 @@ const rcKeep = new Set();   // runs whose window stopped: their backups stay for
 const liveRuns = () => [...wstate.values()].filter(s => s.run && !s.gone).map(s => s.run);
 const rcId = id => typeof id === 'string' && /^[0-9a-z-]{1,64}$/i.test(id);
 ipcMain.handle('recovery:begin', (e, run) => { const st = wstate.get(e.sender.id); if (st && rcId(run)) st.run = run; });   // (a window loaded again after a stop: a new run)
-function rcDropRun(run) { try { for (const n of require('fs').readdirSync(rcDir())) if (n.startsWith(run + '-')) require('fs').rmSync(path.join(rcDir(), n), { force: true }); } catch (_) {} }   // (a window loaded again after a crash: a new run)
+const deadRuns = new Set();   // runs whose window closed: a backup still being written for them is not kept
+function rcDropRun(run) { deadRuns.add(run); try { for (const n of require('fs').readdirSync(rcDir())) if (n.startsWith(run + '-')) require('fs').rmSync(path.join(rcDir(), n), { force: true }); } catch (_) {} }   // (a window loaded again after a crash: a new run)
 ipcMain.handle('recovery:url', (_e, id, meta) => {
   if (!rcId(id) || !meta || typeof meta !== 'object') return null;
   const t = require('crypto').randomBytes(16).toString('hex');
@@ -260,7 +281,7 @@ async function rcSave(tok, req){
   if (!job) return new Response('gone', { status: 410 });
   await fs.mkdir(rcDir(), { recursive: true });
   const f = path.join(rcDir(), job.id + '.pdf'), tmp = `${f}.${tok}.tmp`, meta = path.join(rcDir(), job.id + '.json');
-  const live = () => (rcGen.get(job.id) || 0) === job.gen;   // (dropped meanwhile: saved or closed)
+  const live = () => (rcGen.get(job.id) || 0) === job.gen && ![...deadRuns].some(r => job.id.startsWith(r + '-'));   // (dropped meanwhile: saved, closed, its window closed)
   const data = Buffer.from(await req.arrayBuffer());
   if (!live()) return new Response('dropped', { status: 409 });
   await fs.writeFile(tmp, data);
@@ -368,11 +389,12 @@ const bridge = CL.createBridge({
     if (st.gone) return resolve({ error: 'PDF 工作台的畫面停止回應了。請關閉並重新開啟 PDF 工作台，再試一次。' });
     if (st.loading || !st.ready) return resolve({ error: 'PDF 工作台的畫面正在載入，請稍後再試一次。' });
     const id = ++claudeSeq, t = setTimeout(() => { claudeWait.delete(id); resolve({ error: 'PDF 工作台太久沒有完成（它可能正在等使用者處理某個視窗）' }); }, 170000);
-    claudeWait.set(id, r => { clearTimeout(t); resolve(r); });
+    const done = r => { clearTimeout(t); resolve(r); }; done.wid = w.webContents.id;   // (the window it went to: its reload or close answers it)
+    claudeWait.set(id, done);
     w.webContents.send('claude:call', id, tool, args);
   }),
 });
-function dropClaudeCalls(why){ for (const [id, f] of claudeWait) { claudeWait.delete(id); f({ error: why }); } }
+function dropClaudeCalls(why, wid){ for (const [id, f] of claudeWait) if (wid == null || f.wid === wid) { claudeWait.delete(id); f({ error: why }); } }
 ipcMain.on('claude:result', (_e, id, r) => { const f = claudeWait.get(id); if (f) { claudeWait.delete(id); f(r && typeof r === 'object' ? r : { error: '沒有結果' }); } });
 const claudeState = () => ({ enabled: !!(claudeSet && claudeSet.enabled), port: bridge.port, key: claudeSet ? claudeSet.key : '', error: claudeErr, last: claudeLast });
 async function claudeApply(){
