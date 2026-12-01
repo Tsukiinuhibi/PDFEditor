@@ -603,6 +603,12 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 - **有密碼的 PDF**：`decryptPdf(bytes, password)`／`fileKey(enc, id0, password)` 接受開啟密碼或權限密碼（R2–R6；AES-256 時照原樣和 NFKC 兩種都試，回傳成功的那個給 pdf.js 比對用）。`readablePdf(bytes, name, {ask})` 需要密碼時用 `askPassword`（自己的 `#pwAsk` 視窗，蓋在其他視窗上，不會把合併／比對視窗換掉）；取消時 `openInNewTab` 丟 `PasswordCancelled`。Claude 的 `pdf_open` 用 `ask:false`，回報需要密碼；PDF 包裡的檔案也不問。用密碼開啟的檔案顯示解密後的內容（另存不會有密碼）。
 - 測試：`bookmarks.mjs`、`crop-pages.mjs`、`images-to-pdf.mjs`、`pdf-protect.mjs`（含 pikepdf 交叉驗證），`encrypted-open.mjs`、`insert-pdf.mjs` 改成問密碼的新行為。
 
+### 3.9.43 量測、批次處理（v4.19.0）
+- **量測**（`DRAW_TOOLS` 的 `measureDist`／`measureArea`，在〔箭頭 ▾〕；`measurePrefs`、`measureBarHTML`、`measureOf`、`measureText`、`measureNum`、`geomMeasure`、`createMeasure`）：比例 1:N 和單位（mm/cm/m）在工具列（輸入時就記住，`pdfeditor.measure.v1`）。距離點兩下就完成（第二下在同一點不算），面積照多邊形。結果是 PolyLine／Polygon，`/IT /PolyLineDimension`／`/PolygonDimension`，Contents 是數值，`PDFE_Measure` 存 {kind, scale, unit}（讀回時驗證）。外觀：線（距離兩端有短橫線）＋白底＋數值（Helvetica，WinAnsi，² 用 \262，不嵌入；寬度用 canvas 量）。數值放在中間那段的外側（畫面上偏上）或面積的形心（形心跑出頂點範圍時用頂點平均），夾在頁面內。移動、縮放、改樣式（`regenAP`）、旋轉（`commitGeom`）、填色工具（`recolorShape`）都重畫並重算數值。小於 1 的數值用三位有效數字。
+- **批次處理**（〔輸出 ▾〕，`showBatch`、`batchOne`、`pagesSeen`、`hfSummary`、`hfAny`、`BATCH_JOBS`）：檔案清單（Word 檔、重複的略過並說明）、工作（頁碼浮水印：用 `hfLast()` 的設定，〔修改設定…〕開 `showPageMarks({settingsOnly:true})` 後回到批次視窗；壓縮：`compressKeep` 保留文字；加密：`pruneUnused` 後 `DESK.encryptPdf`）、存到哪裡（預設第一個檔案的資料夾）。每個檔案用 `readLocal`（不是 quiet，資料夾才會被允許寫入）、`readablePdf`（第一次取消密碼後其他需要密碼的不再問）、有數位簽章的略過；頁面大小用 pdf.js 另開 worker 量（`pagesSeen`，和 `S.pages` 一樣的 `getViewport({scale:1})`）。壓縮後沒變小的不存。檔名「原名＋_頁碼／_壓縮／_加密」用 `export:plan` rename。進度視窗有〔停止〕；結束列出每個「原檔 → 新檔」和沒處理的原因（非中文的錯誤訊息換成一般說明）。
+  - 為此 `applyPageMarks` 拆出 `hfMarkDoc(doc, o, seen, name)`，`hfFill(t, i, o, n, name)`、`imageDrawsIn(doc, i, seen, shown)`、`compressKeep(src, preset, step, shown)` 都可以給別份文件的頁面（預設仍是目前的分頁）。
+- 測試：`measure.mjs`、`batch.mjs`。
+
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
 - 檢視列（v1.0.25）：`#viewbar` 的項目不會被壓縮（`flex-shrink:0`）。`fitViewbar()`（ResizeObserver）在放不下時依序加上 `c1`～`c5`：拿掉「縮放」「檢視」小標籤、縮放按鈕只留圖示、檢視模式只留圖示（「封面單獨」→「封面」）、輔助工具與圖層只留圖示、縮小間距；還是放不下就用滾輪左右捲動（`wheelSideways`，和上方工具列共用）。按鈕文字包在 `<span class="vt">` 裡，新增按鈕時也要這樣包。
