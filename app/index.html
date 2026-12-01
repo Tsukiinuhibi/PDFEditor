@@ -1165,6 +1165,7 @@ input.bm-ren{flex:1;min-width:0;font:inherit;margin-right:4px}
 <div class="busy" id="busy"><div><span class="spin"></span><span id="busyTxt">處理中…</span></div></div>
 <input type="file" id="fOpen" accept="application/pdf,.pdf">
 <input type="file" id="fAttach" multiple>
+<input type="file" id="fImgPdf" multiple accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,.png,.jpg,.jpeg,.webp,.gif,.bmp">
 <input type="file" id="fInsert" accept="application/pdf,.pdf">
 
 <script src="../node_modules/pdf-lib/dist/pdf-lib.min.js"></script>
@@ -2568,6 +2569,63 @@ async function showCompress(){
     toast(`已另存壓縮版：${baseName(where)}（${fmtBytes(before)} → ${fmtBytes(bytes.length)}）`, 'long');
   } else await saveFile(fn, new Blob([bytes], {type:'application/pdf'}));
 }
+/* 用圖片建立 PDF (開啟 ▾ → 用圖片建立 PDF): pictures become a new document, one a page, in the order set (↑ ↓ ×,
+   加入圖片…). Page size: A4 or Letter, upright or across to suit each picture, the picture as large as fits and
+   centred; or 原圖大小 (96 dpi). Margin 0 or 10 mm. JPEGs are kept as they are (a turned one drawn upright:
+   loadImageFile), other kinds stored as PNG. A new tab, not saved yet. */
+async function showImagesToPdf(files){
+  const list = [];
+  const add = async fs => { for (const f of fs) { try { list.push(await loadImageFile(f)); } catch (e) { toast(`「${f.name}」：${e.message || '無法讀取'}`, 'err'); } } };
+  busy(true, '讀取圖片…'); try { await add(files); } finally { busy(false); }
+  if (!list.length) return;
+  const body = document.createElement('div'); body.style.cssText = 'width:min(560px,86vw);display:grid;gap:8px';
+  const paint = () => {
+    body.innerHTML = `<div class="mg-list" style="max-height:44vh;overflow:auto">${list.map((im, k) => `<div class="rf-row" data-ip="${k}"><img src="${im.url}" style="width:40px;height:40px;object-fit:contain;flex:none;background:#fff;border:1px solid var(--line)">
+        <div style="flex:1;min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(im.name)}</b><span class="rf-dir">${im.w} × ${im.h}</span></div>
+        <button class="rf-x" data-up title="往上"${k ? '' : ' disabled'}>↑</button><button class="rf-x" data-down title="往下"${k < list.length - 1 ? '' : ' disabled'}>↓</button><button class="rf-x" data-del title="拿掉">×</button></div>`).join('')}</div>
+      <div><button class="btn" data-add>加入圖片…</button></div>
+      <div class="hf-row">頁面大小 <select id="ipSize"><option value="a4">A4（依圖片直放或橫放）</option><option value="letter">Letter（依圖片直放或橫放）</option><option value="own">原圖大小</option></select>
+        邊界 <select id="ipMargin"><option value="0">無</option><option value="10">10 mm</option></select></div>`;
+  };
+  let size = 'a4', margin = '0';
+  body.addEventListener('change', e => { if (e.target.id === 'ipSize') size = e.target.value; if (e.target.id === 'ipMargin') margin = e.target.value; });
+  body.addEventListener('click', async e => {
+    const row = e.target.closest('[data-ip]'), k = row ? +row.dataset.ip : -1;
+    if (e.target.closest('[data-up]') && k > 0) { [list[k - 1], list[k]] = [list[k], list[k - 1]]; }
+    else if (e.target.closest('[data-down]') && k >= 0 && k < list.length - 1) { [list[k + 1], list[k]] = [list[k], list[k + 1]]; }
+    else if (e.target.closest('[data-del]') && k >= 0) { URL.revokeObjectURL(list[k].url); list.splice(k, 1); }
+    else if (e.target.closest('[data-add]')) {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true; inp.accept = $('#fImgPdf').accept;
+      const fs = await new Promise(r => { inp.onchange = () => r([...inp.files]); inp.oncancel = () => r([]); inp.click(); });
+      await add(fs);
+    } else return;
+    paint(); body.querySelector('#ipSize').value = size; body.querySelector('#ipMargin').value = margin;
+  });
+  paint();
+  const go = await openModal({title:'用圖片建立 PDF', body, buttons:[{label:'取消', value:null}, {label:'建立', primary:true, handler:() => list.length ? true : (toast('還沒有圖片', 'err'), undefined)}]});
+  try {
+    if (!go) return;
+    busy(true, '建立 PDF…');
+    let bytes;
+    try {
+      const out = await PDFDocument.create(), m = (+margin || 0) * 72 / 25.4;
+      for (const im of list) {
+        const emb = im.kind === 'jpg' ? await out.embedJpg(im.bytes) : await out.embedPng(im.bytes);
+        let pw, ph, k;
+        if (size === 'own') { k = .75; pw = im.w * k + 2 * m; ph = im.h * k + 2 * m; }
+        else { const [a, b] = size === 'letter' ? [612, 792] : [595.28, 841.89], across = im.w > im.h; pw = across ? b : a; ph = across ? a : b; k = Math.min((pw - 2 * m) / im.w, (ph - 2 * m) / im.h); }
+        const dw = im.w * k, dh = im.h * k;
+        out.addPage([pw, ph]).drawImage(emb, {x:(pw - dw) / 2, y:(ph - dh) / 2, width:dw, height:dh});
+      }
+      bytes = await out.save();
+    } finally { busy(false); }
+    await openInNewTab(bytes, '圖片.pdf', null);
+    S.dirty = true; updateUI(); renderTabs();
+    toast(`已用 ${list.length} 張圖片建立 PDF，請另存新檔`, 'long');
+  } catch (e) { toast('建立失敗：' + (e.message || e), 'err'); }
+  finally { list.forEach(im => URL.revokeObjectURL(im.url)); }
+}
+$('#fImgPdf').addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) showImagesToPdf(fs); });
 /* 裁切頁面 (加頁 ▾ → 裁切頁面, a tool): a box dragged on page i (as seen) is what stays of it — its /CropBox. The box
    is kept as margins from the page's edges as seen, so each page it is put on (this one, all, odd, even, pages typed
    in) loses the same margins, a turned page too; a page too small for them is left as it is. A page cropped again is
@@ -5827,6 +5885,7 @@ const actions = {
   imageUrl(){ return imageUrlDialog(); },
   print(){ return openPrint(); },
   fillForm(){ return showFillForm(); },
+  imagesToPdf(){ $('#fImgPdf').click(); },
   compare(){ return showCompare(); },
   async delPage(){
     const n = S.pages.length;
@@ -7942,14 +8001,34 @@ async function loadImageFile(file){
   if (w * h > 150e6) { URL.revokeObjectURL(url); throw new Error('圖片太大（超過 1.5 億像素），無法插入'); }
   const isJpg = /jpe?g$/i.test(file.type) || /\.jpe?g$/i.test(file.name);
   let bytes, kind;
-  if (isJpg && Math.max(w, h) <= 6000) { bytes = new Uint8Array(await file.arrayBuffer()); kind = 'jpg'; }   // keep the original JPEG data
-  else {
+  const raw = isJpg ? new Uint8Array(await file.arrayBuffer()) : null;
+  if (raw && Math.max(w, h) <= 6000 && jpegOrientation(raw) <= 1) { bytes = raw; kind = 'jpg'; }   // keep the original JPEG data
+  else {   // (drawn again: too large, not a JPEG, or a JPEG its EXIF turns — the image element shows it turned, as the phone did)
     const k = Math.min(1, 4000 / Math.max(w, h)), c = document.createElement('canvas');
     c.width = Math.round(w * k); c.height = Math.round(h * k);
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    bytes = new Uint8Array(await (await blobOf(c, 'image/png')).arrayBuffer()); kind = 'png';
+    const g = c.getContext('2d'); if (raw) { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); }
+    g.drawImage(img, 0, 0, c.width, c.height);
+    if (raw) { bytes = new Uint8Array(await (await blobOf(c, 'image/jpeg', .92)).arrayBuffer()); kind = 'jpg'; w = c.width; h = c.height; }
+    else { bytes = new Uint8Array(await (await blobOf(c, 'image/png')).arrayBuffer()); kind = 'png'; }
   }
   return {bytes, kind, w, h, name:file.name, url};
+}
+// a JPEG's EXIF orientation (1–8; 0: none said)
+function jpegOrientation(b){
+  if (b[0] !== 0xff || b[1] !== 0xd8) return 0;
+  for (let o = 2; o + 4 < b.length;) {
+    if (b[o] !== 0xff) return 0;
+    const m = b[o + 1], len = (b[o + 2] << 8) | b[o + 3];
+    if (m === 0xda || m === 0xd9) return 0;
+    if (m === 0xe1 && b[o + 4] === 0x45 && b[o + 5] === 0x78 && b[o + 6] === 0x69 && b[o + 7] === 0x66) {   // APP1 "Exif"
+      const t = o + 10, le = b[t] === 0x49, u16 = k => le ? b[k] | (b[k + 1] << 8) : (b[k] << 8) | b[k + 1], u32 = k => le ? (b[k] | (b[k + 1] << 8) | (b[k + 2] << 16)) + b[k + 3] * 16777216 : b[k] * 16777216 + ((b[k + 1] << 16) | (b[k + 2] << 8) | b[k + 3]);
+      const ifd = t + u32(t + 4); if (ifd + 2 > b.length) return 0;
+      for (let k = 0, n = u16(ifd); k < n && ifd + 2 + k * 12 + 10 <= b.length; k++) { const e = ifd + 2 + k * 12; if (u16(e) === 0x0112) return u16(e + 8); }
+      return 0;
+    }
+    o += 2 + len;
+  }
+  return 0;
 }
 // ask for a picture file and read it (null: none chosen or not readable, with a message)
 function pickImage(){
@@ -9269,7 +9348,7 @@ document.addEventListener('pointerdown', e => { const m = $('#toolMenu'); if (m.
 /* buttons that gather a few related actions (加頁、旋轉、簽署): the main part repeats the one used last, ▾ lists them all */
 const ACTION_MENUS = {
   insert:[{tool:'image', ic:'insImg', label:'插入圖片', long:'插入圖片…（也可以把圖片檔拖到頁面上）'}, {tool:'link', ic:'link', label:'連結', long:'連結（網址、本文件的頁面、電子郵件）'}, {act:'imageUrl', ic:'web', label:'網址圖片', long:'從網址插入圖片…'}],   // (new items at the end: the last action is kept by its place)
-  openm:[{act:'open', ic:'open', label:'開啟', long:'開啟檔案…（Ctrl+O）'}, {act:'recent', ic:'open', label:'最近開啟', long:'最近開啟的檔案…'}, {act:'compare', ic:'open', label:'比對版本', long:'和另一個版本比對…'}, {act:'openUrl', ic:'web', label:'從網址', long:'從網址開啟…（Ctrl+Shift+O）'}, {act:'fileInfo', ic:'image', label:'檔案資訊', long:'檔案資訊（開啟花的時間、圖片格式）…'}],
+  openm:[{act:'open', ic:'open', label:'開啟', long:'開啟檔案…（Ctrl+O）'}, {act:'recent', ic:'open', label:'最近開啟', long:'最近開啟的檔案…'}, {act:'imagesToPdf', ic:'insImg', label:'圖片轉PDF', long:'用圖片建立 PDF…'}, {act:'compare', ic:'open', label:'比對版本', long:'和另一個版本比對…'}, {act:'openUrl', ic:'web', label:'從網址', long:'從網址開啟…（Ctrl+Shift+O）'}, {act:'fileInfo', ic:'image', label:'檔案資訊', long:'檔案資訊（開啟花的時間、圖片格式）…'}],
   output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成可編輯的 Word 檔（.docx）…'}, {act:'compressPdf', ic:'toImage', label:'壓縮另存', long:'另存一份比較小的檔案…'}],
   pageAdd:[{act:'addPage', ic:'pageAdd', label:'加頁', long:'加入空白頁…'}, {act:'insertPdf', ic:'pageIns', label:'插入PDF', long:'從 PDF 插入頁面…'}, {tool:'cropPage', ic:'crop', label:'裁切頁面', long:'裁切頁面（拖曳框出要保留的範圍）'}, {act:'pageMarks', ic:'text', label:'頁碼浮水印', long:'頁碼、頁首頁尾、浮水印…'}, {act:'splitPdf', ic:'pageDel', label:'分割', long:'分割成多個 PDF…'}, {act:'mergePdf', ic:'pageIns', label:'合併', long:'合併多個 PDF…'}],
   rotate:[{act:'rotL', ic:'rotL', label:'左轉', long:'向左轉 90°'}, {act:'rotR', ic:'rotR', label:'右轉', long:'向右轉 90°'}],
