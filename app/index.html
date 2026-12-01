@@ -3583,6 +3583,8 @@ const HINTS = {
   hlText:'從文字上拖曳選取要高亮的文字。', strike:'從文字上拖曳選取要加刪除線的文字。', underline:'從文字上拖曳選取要加底線的文字。',
   arrow:'拖曳畫出箭頭（按住 Shift 以 15° 為單位）。', line:'拖曳畫出線條（按住 Shift 以 15° 為單位）。',
   rect:'拖曳畫出矩形（按住 Shift 為正方形）。', ellipse:'拖曳畫出橢圓形（按住 Shift 為正圓）。', cloud:'拖曳畫出雲狀框。',
+  measureDist:'點起點和終點量距離（比例和單位在右邊設定，例如圖面比例 1:100、單位 m）；量好的結果是一個物件，可以移動、刪除。',
+  measureArea:'逐一點選範圍的各個角，點回第一點、雙擊或按 Enter 完成，算出面積（比例和單位在右邊設定）；Esc 取消。',
   polyline:'逐一點選各點，雙擊或按 Enter 完成；Backspace 刪除上一點，Esc 取消。', polygon:'逐一點選各點，點回第一點、雙擊或按 Enter 完成；Esc 取消。',
   fill:'點一下要填色的區塊（例如表格欄位、圖形內部）即自動填滿；也可以拖曳矩形，或改用套索圈出範圍。點在已畫好的圖形內則會改變它的填色。',
   pen:'按住拖曳即可手繪，停筆約 1 秒後自動儲存。', eraser:'在畫筆筆跡上拖曳即可擦除經過的部分。', stamp:'在頁面上點一下放置戳記，或拖曳決定大小。',
@@ -3628,7 +3630,7 @@ function setTool(t){
   }
   if (DRAW_TOOLS[t]) {
     const sw = toolSwitcher(t);
-    h.innerHTML = `${sw || `<b class="sb-t" title="${esc(HINTS[t])}">${icon(DRAW_TOOLS[t].ic)}${DRAW_TOOLS[t].label}</b>`}<span class="sb-q" title="${esc(HINTS[t])}">?</span><span class="sb-row">${styleBar(t)}</span><span class="sp"></span><button data-h="done" title="回到選取工具（Esc，或在頁面空白處按右鍵）">完成 (Esc)</button>`;
+    h.innerHTML = `${sw || `<b class="sb-t" title="${esc(HINTS[t])}">${icon(DRAW_TOOLS[t].ic)}${DRAW_TOOLS[t].label}</b>`}<span class="sb-q" title="${esc(HINTS[t])}">?</span><span class="sb-row">${DRAW_TOOLS[t].measure ? measureBarHTML() : ''}${styleBar(t)}</span><span class="sp"></span><button data-h="done" title="回到選取工具（Esc，或在頁面空白處按右鍵）">完成 (Esc)</button>`;
     h.classList.add('show');
     if (S.lastHintTool !== t) { S.lastHintTool = t; toast(HINTS[t]); }
     if (t === 'stamp') { let picked = false; try { picked = !!localStorage.getItem('pdfeditor.stamp.v1'); } catch (_) {} if (!picked) setTimeout(openStampPicker, 0); }
@@ -8406,6 +8408,8 @@ const DRAW_TOOLS = {
   ellipse:{label:'橢圓形工具', kind:'box', shape:'ellipse', ic:'ellipseI'},
   polyline:{label:'多邊形線條工具', kind:'poly', closed:false, ic:'polylineI'},
   polygon:{label:'多邊形工具', kind:'poly', closed:true, ic:'polygonI'},
+  measureDist:{label:'量測距離', kind:'poly', closed:false, measure:'dist', ic:'rulerI'},
+  measureArea:{label:'量測面積', kind:'poly', closed:true, measure:'area', ic:'polygonI'},
   cloud:{label:'雲狀工具', kind:'box', shape:'cloud', ic:'cloudI'},
   pen:{label:'畫筆', kind:'pen', ic:'pen2'},
   eraser:{label:'橡皮擦', kind:'eraser', ic:'eraser'},
@@ -8802,7 +8806,7 @@ const STYLES = (() => {
     arrow:{color:'#e03131', width:2, opacity:1, dash:false, head:'open'}, line:{color:'#212529', width:1, opacity:1, dash:false},
     rect:{color:'#e03131', width:2, fill:'', opacity:1, dash:false}, ellipse:{color:'#1c64d9', width:1.5, fill:'', opacity:1, dash:false},
     polyline:{color:'#e03131', width:2, opacity:1, dash:false}, polygon:{color:'#1c64d9', width:1.5, fill:'', opacity:1, dash:false},
-    cloud:{color:'#e03131', width:1.5, fill:'', opacity:1, dash:false}, pen:{color:'#1f2328', width:1.2, opacity:1}, eraser:{size:14}, fill:{color:'#ffd43b', opacity:1, mode:'auto', tol:'32'}};
+    cloud:{color:'#e03131', width:1.5, fill:'', opacity:1, dash:false}, measureDist:{color:'#c2255c', width:1.2, opacity:1, dash:false}, measureArea:{color:'#c2255c', width:1.2, fill:'', opacity:1, dash:false}, pen:{color:'#1f2328', width:1.2, opacity:1}, eraser:{size:14}, fill:{color:'#ffd43b', opacity:1, mode:'auto', tol:'32'}};
   try { const s = JSON.parse(localStorage.getItem(STYLE_KEY)) || {}; Object.keys(base).forEach(k => Object.assign(base[k], s[k] || {})); } catch (_) {}
   return base;
 })();
@@ -8936,6 +8940,70 @@ async function createBox(i, r, t){
   const st = STYLES[t], def = DRAW_TOOLS[t], geom = geomBox(r, st, def.shape);
   const sub = def.shape === 'ellipse' ? 'Circle' : 'Square';
   await addGeomAnnot(i, def.label.replace('工具', ''), geom, baseDict(sub, def.label.replace('工具', ''), st, {BS:bsDict(st), ...(st.fill ? {IC:hexColor(st.fill)} : {}), ...(def.shape === 'cloud' ? {BE:{S:'C', I:1}} : {})}), gsRes(st));
+}
+/* 量測 (箭頭 ▾ → 量測距離 / 量測面積): a distance (two clicks) or an area (a polygon's corners) at the scale in the bar
+   (1:N, in mm, cm or m; remembered), written as a PolyLine / Polygon (/IT /PolyLineDimension / /PolygonDimension) with
+   the value on it (Helvetica, not embedded) and in Contents, and its scale in PDFE_Measure: moved, resized or restyled,
+   it is drawn again and its value worked out again (regenAP). The value is upright as seen, on a white patch. */
+const MEASURE_KEY = 'pdfeditor.measure.v1';
+const measurePrefs = () => { try { const v = JSON.parse(localStorage.getItem(MEASURE_KEY)) || {}; return {scale:+v.scale > 0 ? +v.scale : 1, unit:['mm', 'cm', 'm'].includes(v.unit) ? v.unit : 'mm'}; } catch (_) { return {scale:1, unit:'mm'}; } };
+function measureBarHTML(){
+  const m = measurePrefs();
+  return `<label class="sb-l">比例 1:<input id="msScale" type="number" min="0.0001" step="any" value="${m.scale}" style="width:72px"></label>
+    <label class="sb-l">單位<select id="msUnit">${['mm', 'cm', 'm'].map(u => `<option${u === m.unit ? ' selected' : ''}>${u}</option>`).join('')}</select></label>`;
+}
+$('#hint').addEventListener('change', e => {
+  if (e.target.id !== 'msScale' && e.target.id !== 'msUnit') return;
+  const m = measurePrefs();
+  if (e.target.id === 'msScale') { const v = +e.target.value; if (v > 0) m.scale = v; else { e.target.value = m.scale; toast('比例要大於 0', 'err'); return; } }
+  else m.unit = e.target.value;
+  try { localStorage.setItem(MEASURE_KEY, JSON.stringify(m)); } catch (_) {}
+  e.target.blur();
+});
+const measureOf = dict => { try { const v = dict.lookupMaybe(N_('PDFE_Measure'), PDFHexString, PDFString); return v ? JSON.parse(v.decodeText()) : null; } catch (_) { return null; } };
+// the value of a measure (points in page units, as seen): a distance along them, or the area they close
+function measureText(pts, ms){
+  const k = 25.4 / 72 * ms.scale, div = {mm:1, cm:10, m:1000}[ms.unit] || 1;
+  if (ms.kind === 'area') {
+    let a = 0; for (let j = 0; j < pts.length; j++) { const p = pts[j], q = pts[(j + 1) % pts.length]; a += p.x * q.y - q.x * p.y; }
+    const v = Math.abs(a) / 2 * k * k / (div * div);
+    return `${v.toFixed(ms.unit === 'mm' ? 0 : 2)} ${ms.unit}²`;
+  }
+  let d = 0; for (let j = 1; j < pts.length; j++) d += Math.hypot(pts[j].x - pts[j - 1].x, pts[j].y - pts[j - 1].y);
+  return `${(d * k / div).toFixed(ms.unit === 'mm' ? 1 : 2)} ${ms.unit}`;
+}
+let MEASURE_CTX = null;
+const measureWidth = (t, fs) => { if (!MEASURE_CTX) MEASURE_CTX = document.createElement('canvas').getContext('2d'); MEASURE_CTX.font = `${fs}px Helvetica, Arial, sans-serif`; return MEASURE_CTX.measureText(t).width; };
+// a measure's drawing: the line (with end ticks) or the outline, and its value on a white patch
+function geomMeasure(pts, st, ms){
+  const label = measureText(pts, ms), fs = 10, tw = measureWidth(label, fs), th = fs * 1.3, w = +st.width || 1;
+  let at;
+  if (ms.kind === 'area') {   // (the centroid; a degenerate one: the middle of the corners)
+    let a = 0, cx = 0, cy = 0;
+    for (let j = 0; j < pts.length; j++) { const p = pts[j], q = pts[(j + 1) % pts.length], c = p.x * q.y - q.x * p.y; a += c; cx += (p.x + q.x) * c; cy += (p.y + q.y) * c; }
+    at = Math.abs(a) > 1e-6 ? {x:cx / (3 * a), y:cy / (3 * a)} : {x:pts.reduce((t, p) => t + p.x, 0) / pts.length, y:pts.reduce((t, p) => t + p.y, 0) / pts.length};
+  } else { const m = Math.floor((pts.length - 1) / 2), p = pts[m], q = pts[m + 1] || p; at = {x:(p.x + q.x) / 2, y:(p.y + q.y) / 2 - th * .75 - w}; }
+  const lb = {x:at.x - tw / 2 - 3, y:at.y - th / 2, w:tw + 6, h:th};
+  const ticks = [];
+  if (ms.kind !== 'area' && pts.length >= 2) for (const [p, q] of [[pts[0], pts[1]], [pts[pts.length - 1], pts[pts.length - 2]]]) {
+    const L = Math.hypot(q.x - p.x, q.y - p.y) || 1, nx = -(q.y - p.y) / L * 5, ny = (q.x - p.x) / L * 5;
+    ticks.push([{x:p.x - nx, y:p.y - ny}, {x:p.x + nx, y:p.y + ny}]);
+  }
+  const all = [...pts, ...ticks.flat(), {x:lb.x, y:lb.y}, {x:lb.x + lb.w, y:lb.y + lb.h}], b = bboxOf(all, w + 2);
+  const P = p => loc(b, p).join(' ');
+  const lit = '(' + [...label].map(c => c === '²' ? '\\262' : c === '(' || c === ')' || c === '\\' ? '\\' + c : c).join('') + ')';
+  const ops = `${strokePrefix(st)}${st.fill && ms.kind === 'area' ? hexRgb(st.fill) + ' rg ' : ''}${pts.map((p, k) => `${P(p)} ${k ? 'l' : 'm'}`).join(' ')} ${ms.kind === 'area' ? 'h ' + (st.fill ? 'B' : 'S') : 'S'}`
+    + ticks.map(([p, q]) => ` ${P(p)} m ${P(q)} l S`).join('')
+    + ` q 1 1 1 rg ${(lb.x - b.x).toFixed(2)} ${(b.y + b.h - lb.y - lb.h).toFixed(2)} ${lb.w.toFixed(2)} ${lb.h.toFixed(2)} re f Q`
+    + ` q ${hexRgb(st.color || '#c2255c')} rg BT /MsF ${fs} Tf ${(lb.x - b.x + 3).toFixed(2)} ${(b.y + b.h - lb.y - lb.h + th * .28).toFixed(2)} Td ${lit} Tj ET Q`;
+  return {b, ops, label, res:{Font:{MsF:{Type:'Font', Subtype:'Type1', BaseFont:'Helvetica', Encoding:'WinAnsiEncoding'}}}};
+}
+async function createMeasure(i, pts, t){
+  const st = STYLES[t], def = DRAW_TOOLS[t], m = measurePrefs(), ms = {kind:def.measure, scale:m.scale, unit:m.unit}, geom = geomMeasure(pts, st, ms);
+  const what = def.measure === 'area' ? '面積' : '距離';
+  await addGeomAnnot(i, `${what}量測（${geom.label}）`, geom, baseDict(def.closed ? 'Polygon' : 'PolyLine', `${what}量測`, st, {Vertices:toPdfPts(i, pts), BS:bsDict(st),
+    IT:def.closed ? 'PolygonDimension' : 'PolyLineDimension', Contents:PDFHexString.fromText(geom.label), PDFE_Measure:PDFHexString.fromText(JSON.stringify(ms)),
+    ...(st.fill && def.closed ? {IC:hexColor(st.fill)} : {})}), {...(gsRes(st) || {}), ...geom.res});
 }
 async function createPoly(i, pts, t){
   const st = STYLES[t], def = DRAW_TOOLS[t], geom = geomPoly(pts, st, def.closed);
@@ -9275,6 +9343,7 @@ async function finishPoly(){
   POLY = null; svg.innerHTML = '';
   const need = def.closed ? 3 : 2;
   if (pts.length < need) { toast(`至少需要 ${need} 個點`, 'err'); return; }
+  if (def.measure) { await createMeasure(i, pts, t); return; }
   await createPoly(i, pts, t);
 }
 function constrain45(p0, p){
@@ -9296,6 +9365,7 @@ function drawToolDown(i, e){
     if (last && Math.hypot(last.x - p.x, last.y - p.y) * S.scale < 3) { finishPoly(); return true; }   // double-click on the last point finishes
     POLY.pts.push(e.shiftKey && last ? constrain45(last, p) : p);
     svg.innerHTML = previewMarkup(t, {pts:POLY.pts});
+    if (def.measure === 'dist' && POLY.pts.length === 2) finishPoly();   // (a distance: its two ends)
     return true;
   }
   if (def.kind === 'fill') return fillToolDown(i, e);
@@ -9390,10 +9460,10 @@ pagesEl.addEventListener('pointermove', e => {
 /* ---------- tool dropdown menus in the ribbon ---------- */
 const TOOL_MENUS = {
   markText:['hlText', 'strike', 'underline', 'highlight', 'redact'],
-  drawMenu:['arrow', 'line', 'rect', 'ellipse', 'polyline', 'polygon', 'cloud'],
+  drawMenu:['arrow', 'line', 'rect', 'ellipse', 'polyline', 'polygon', 'cloud', 'measureDist', 'measureArea'],
 };
 const SHORT = {redact:'塗黑', hlText:'高亮', strike:'刪除線', underline:'底線', highlight:'螢光筆', arrow:'箭頭', line:'線條', rect:'矩形', ellipse:'橢圓',
-  polyline:'折線', polygon:'多邊形', cloud:'雲狀', pen:'畫筆', eraser:'橡皮擦'};
+  polyline:'折線', polygon:'多邊形', cloud:'雲狀', measureDist:'量距離', measureArea:'量面積', pen:'畫筆', eraser:'橡皮擦'};
 const TOOL_GROUPS = {...TOOL_MENUS, inkGroup:['pen', 'eraser']};
 const groupOf = t => Object.keys(TOOL_GROUPS).find(g => TOOL_GROUPS[g].includes(t));
 const LAST_TOOL = (() => { try { return JSON.parse(localStorage.getItem('pdfeditor.lasttool.v1')) || {}; } catch (_) { return {}; } })();
@@ -10103,15 +10173,16 @@ function regenAP(doc, i, dict, st, map = p => p, nb = null, prev = null){   // p
   } else if (sub === 'Square' || sub === 'Circle') {
     geom = shapeGeom(dict, st, nb || vRect(i, turned ? turned.baseRect : numArr(dict.lookup(N_('Rect'), PDFArray))), nb ? null : prev);
   } else if (sub === 'Polygon' || sub === 'PolyLine') {
-    const pts = flatPts(i, numArr(dict.lookup(N_('Vertices'), PDFArray))).map(map);
-    geom = geomPoly(pts, st, sub === 'Polygon');
+    const pts = flatPts(i, numArr(dict.lookup(N_('Vertices'), PDFArray))).map(map), ms = measureOf(dict);
+    geom = ms ? geomMeasure(pts, st, ms) : geomPoly(pts, st, sub === 'Polygon');
+    if (ms) dict.set(N_('Contents'), PDFHexString.fromText(geom.label));
     dict.set(N_('Vertices'), ctx.obj(toPdfPts(i, pts)));
   } else if (sub === 'Ink') {
     const strokes = dict.lookup(N_('InkList'), PDFArray).asArray().map(s => flatPts(i, numArr(s)).map(map));
     geom = geomInk(strokes, st);
     dict.set(N_('InkList'), ctx.obj(strokes.map(s => toPdfPts(i, s))));
   } else return false;
-  const g = visToPdf(i, geom.b), ap = formAP(doc, geom.ops, geom.b.w, geom.b.h, rot, gsRes(st));
+  const g = visToPdf(i, geom.b), ap = formAP(doc, geom.ops, geom.b.w, geom.b.h, rot, geom.res ? {...(gsRes(st) || {}), ...geom.res} : gsRes(st));
   if (turned) { setTurn(doc, dict, ap, g.rect, turned.deg); return true; }
   dict.set(N_('Rect'), ctx.obj(g.rect));
   dict.set(N_('AP'), ctx.obj({N:ap}));
@@ -15158,7 +15229,7 @@ window.__pdfapp = {
       groups:[...p.querySelectorAll('.fi-img .fi-grp')].map(g => ({title:(g.querySelector('.fi-h') || {}).textContent || '', rows:[...g.querySelectorAll('.fi-row')].map(row)}))}; },
   fontIdGoogle:(fn, {timeout = 8000, deadline = 12000} = {}) => { FONTID.fetchCss = fn || null; FONTID.timeout = timeout; FONTID.deadline = deadline; },
   fontIdRecent:() => FONTID.recent.map(r => ({...r})),
-  slowOpenAfter:ms => { SLOW_OPEN = ms; }, menuItems:m => (ACTION_MENUS[m] || []).map(x => x.label), backupNow:() => backupTick(true), recentFiles, pageCacheAfter:ms => { PAGE_CACHE_MS = ms; }, closeTab:i => closeTab(i), activeIndex:() => active, splitMin:n => { SPLIT_MIN = n; RW.split.clear(); }, splitPlan:i => splitPlan(i).then(p => p && p.parts.length), readWay:() => READ_WAY, rangeBytes:() => RANGE_BYTES, appendContent:(i, t) => mutate("", doc => appendPageContent(doc, i, t)), goPage:i => scrollToPage(i), breakGeo:() => { GEO_DOC = {bytes:S.bytes, p:Promise.reject(new Error('test'))}; GEO_DOC.p.catch(() => {}); },
+  slowOpenAfter:ms => { SLOW_OPEN = ms; }, menuItems:m => (ACTION_MENUS[m] || []).map(x => x.label), backupNow:() => backupTick(true), recentFiles, pageCacheAfter:ms => { PAGE_CACHE_MS = ms; }, closeTab:i => closeTab(i), activeIndex:() => active, splitMin:n => { SPLIT_MIN = n; RW.split.clear(); }, splitPlan:i => splitPlan(i).then(p => p && p.parts.length), readWay:() => READ_WAY, rangeBytes:() => RANGE_BYTES, appendContent:(i, t) => mutate("", doc => appendPageContent(doc, i, t)), noSnap:() => { VIEW.snap = false; }, toolMenu:m => TOOL_MENUS[m] || [], boxAnnot:async (i, id, nb) => { const a = (await getAnns(i)).find(x => x.id === id); if (a) await commitAnnotBox(i, a, {x:a.x, y:a.y, w:a.w, h:a.h}, nb); }, goPage:i => scrollToPage(i), breakGeo:() => { GEO_DOC = {bytes:S.bytes, p:Promise.reject(new Error('test'))}; GEO_DOC.p.catch(() => {}); },
   rw:{stats:() => ({...RW.stats, worker:RW.ok && !!RW.w}), fail:why => rwFail(why || 'test'), probe:rwProbe}, detectImages,
   S, setTool, renderForExport, renderRegion, setTheme, setPageColor, actions, scrollToPage, makeSample, pageChars:i => pageChars(i), getAnns, TBE:() => TBE && {i:TBE.i, html:TBE.el.innerHTML}, sel:() => AS && {id:AS.a.id, sub:AS.a.subtype, box:AS.box, rot:AS.rot || 0}, annRot, recolorShape, pdfeBlocks, applyTextFormat, textItems:i => pageTextItems(i), readRegion, ocrText:() => OCR.panel && OCR.panel.querySelector('.ocr-tx').value, ocrBox:() => OCR.box, tidyOcr, denoiseCanvas,
   fontCat:() => ({ok:FONTCAT.ok, fams:FONTCAT.fams.map(f => ({...f}))}), fontLoad:loadFontCatalog,
