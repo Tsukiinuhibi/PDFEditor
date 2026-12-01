@@ -7,7 +7,10 @@
  * (pdf.js 4.10 CipherTransformFactory): the Standard security handler, V1/V2/V4/V5, R2–R6 (RC4 40–128 bit, AES-128,
  * AES-256), crypt filters (StmF/StrF/EFF, Identity), EncryptMetadata false and object streams. A signature's /Contents
  * is never encrypted, so it is left as it is.
- *   decryptPdf(bytes) → {state:'plain'} | {state:'decrypted', bytes, signed} | {state:'password'} | {state:'unsupported', reason}
+ *   decryptPdf(bytes, password = '') → {state:'plain'} | {state:'decrypted', bytes, signed} | {state:'password'} | {state:'unsupported', reason}
+ * The password may be the open password or the permissions (owner) password; '' is the empty open password.
+ *   encryptPdf(bytes, {user, owner, allow:{print, copy, modify}}) → bytes: the same document encrypted with AES-256
+ * (V5 R6, ISO 32000-2 Algorithms 8–10), every string and stream with the file key; saved without object streams.
  * Runs in the main process (Node's crypto); the window asks for it through IPC 'pdf:decrypt'.
  */
 const crypto = require('crypto');
@@ -66,16 +69,28 @@ function hash20(rev, password, input, udata){
   return k.subarray(0, 32);
 }
 
-// the file key for the empty open password, or null when that is not the password
-function fileKey(enc, id0){
+// a password as the security handler takes it: UTF-8 (NFKC, the main part of SASLprep), at most 127 bytes for AES-256;
+// Latin-1 (PDFDocEncoding for what it can write), at most 32 bytes, for the older ones
+const pwUtf8 = p => Buffer.from(String(p || '').normalize('NFKC'), 'utf8').subarray(0, 127);
+const pwLatin = p => Buffer.from([...String(p || '')].map(c => c.charCodeAt(0) & 255)).subarray(0, 32);
+const padPw = b => Buffer.concat([b, PAD]).subarray(0, 32);
+// the file key for a password (the open password, or the permissions password), or null when it is neither
+function fileKey(enc, id0, password = ''){
   const V = enc.lookup(N('V')), R = enc.lookup(N('R')), num = o => o instanceof PDFNumber ? o.asNumber() : undefined;
   const v = num(V), r = num(R);
-  const O = bytesOf(enc.lookup(N('O'))), U = bytesOf(enc.lookup(N('U'))), pw = Buffer.alloc(0);
+  const O = bytesOf(enc.lookup(N('O'))), U = bytesOf(enc.lookup(N('U')));
   if (v === 5) {
     if (r !== 5 && r !== 6) throw new Error('unsupported revision ' + r);
-    if (!hash20(r, pw, Buffer.concat([pw, U.subarray(32, 40)]), Buffer.alloc(0)).equals(U.subarray(0, 32))) return null;
-    const ik = hash20(r, pw, Buffer.concat([pw, U.subarray(40, 48)]), Buffer.alloc(0));
-    return aesRaw(ik, ZERO16, bytesOf(enc.lookup(N('UE'))).subarray(0, 32), false);
+    const pw = pwUtf8(password), none = Buffer.alloc(0), U48 = U.subarray(0, 48);
+    if (hash20(r, pw, Buffer.concat([pw, U.subarray(32, 40)]), none).equals(U.subarray(0, 32))) {   // the open password
+      const ik = hash20(r, pw, Buffer.concat([pw, U.subarray(40, 48)]), none);
+      return aesRaw(ik, ZERO16, bytesOf(enc.lookup(N('UE'))).subarray(0, 32), false);
+    }
+    if (pw.length && hash20(r, pw, Buffer.concat([pw, O.subarray(32, 40), U48]), U48).equals(O.subarray(0, 32))) {   // the permissions password
+      const ik = hash20(r, pw, Buffer.concat([pw, O.subarray(40, 48), U48]), U48);
+      return aesRaw(ik, ZERO16, bytesOf(enc.lookup(N('OE'))).subarray(0, 32), false);
+    }
+    return null;
   }
   let bits = num(enc.lookup(N('Length')));
   if (!bits) {
@@ -89,17 +104,27 @@ function fileKey(enc, id0){
   if (!(bits >= 40 && bits % 8 === 0)) throw new Error('invalid key length');
   const n = bits >> 3, P = num(enc.lookup(N('P'))) | 0;
   const meta = enc.lookup(N('EncryptMetadata'));
-  const parts = [PAD, O.subarray(0, 32), Buffer.from([P & 255, (P >> 8) & 255, (P >> 16) & 255, (P >>> 24) & 255]), id0];
-  if (r >= 4 && v >= 4 && meta instanceof PDFBool && meta.asBoolean() === false) parts.push(Buffer.from([255, 255, 255, 255]));
-  let key = md5(...parts);
-  if (r >= 3) for (let j = 0; j < 50; j++) key = md5(key.subarray(0, n));
-  key = key.subarray(0, n);
-  if (r >= 3) {
-    let x = rc4(key, md5(PAD, id0));
-    for (let j = 1; j <= 19; j++) x = rc4(Buffer.from(key.map(b => b ^ j)), x);
-    return x.equals(U.subarray(0, 16)) ? key : null;
-  }
-  return rc4(key, PAD).equals(U.subarray(0, 32)) ? key : null;
+  // Algorithms 2 and 6: the key from a padded open password, checked against /U
+  const keyFor = padded => {
+    const parts = [padded, O.subarray(0, 32), Buffer.from([P & 255, (P >> 8) & 255, (P >> 16) & 255, (P >>> 24) & 255]), id0];
+    if (r >= 4 && v >= 4 && meta instanceof PDFBool && meta.asBoolean() === false) parts.push(Buffer.from([255, 255, 255, 255]));
+    let key = md5(...parts);
+    if (r >= 3) for (let j = 0; j < 50; j++) key = md5(key.subarray(0, n));
+    key = key.subarray(0, n);
+    if (r >= 3) {
+      let x = rc4(key, md5(PAD, id0));
+      for (let j = 1; j <= 19; j++) x = rc4(Buffer.from(key.map(b => b ^ j)), x);
+      return x.equals(U.subarray(0, 16)) ? key : null;
+    }
+    return rc4(key, PAD).equals(U.subarray(0, 32)) ? key : null;
+  };
+  const pw = padPw(pwLatin(password)), asUser = keyFor(pw);
+  if (asUser || !String(password || '').length) return asUser;
+  // Algorithm 7: the permissions password gives back the padded open password from /O
+  let k = md5(pw); if (r >= 3) for (let j = 0; j < 50; j++) k = md5(k.subarray(0, n)); k = k.subarray(0, n);
+  let x = Buffer.from(O.subarray(0, 32));
+  if (r === 2) x = rc4(k, x); else for (let j = 19; j >= 0; j--) x = rc4(Buffer.from(k.map(b => b ^ j)), x);
+  return keyFor(x);
 }
 
 // signed: a signature dictionary (with /ByteRange, or /Type /Sig or /DocTimeStamp) anywhere in the document, however its
@@ -123,7 +148,7 @@ function isSigned(ctx){
   return false;
 }
 
-async function decryptPdf(input){
+async function decryptPdf(input, password = ''){
   // views on the bytes that came in, not copies (a big file is held once). u8 is a plain Uint8Array even when a Buffer
   // came in, so u8.slice() below always copies
   const u8 = ArrayBuffer.isView(input) ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength) : input instanceof ArrayBuffer ? new Uint8Array(input) : null;
@@ -192,7 +217,7 @@ async function decryptPdf(input){
     if (![1, 2, 4, 5].includes(v)) return {state:'unsupported', reason:'encryption version ' + v};
     const ids = ti.ID instanceof PDFArray ? ti.ID : ctx.lookup(ti.ID);
     const id0 = ids instanceof PDFArray && ids.size() ? bytesOf(ids.lookup(0)) : Buffer.alloc(0);
-    const key = fileKey(enc, id0);
+    const key = fileKey(enc, id0, password);
     if (!key) return {state:'password'};
 
     // how strings, streams and embedded files are encrypted: 'rc4' | 'aes' (object key) | 'aes256' (file key) | null
@@ -278,4 +303,53 @@ async function decryptPdf(input){
   }
 }
 
-module.exports = { decryptPdf };
+// the document encrypted with AES-256 (V5 R6). user: the open password ('' : none); owner: the permissions password
+// (none given: a random one, so nobody can lift the limits); allow: what may be done without the permissions password
+async function encryptPdf(input, {user = '', owner = '', allow = {}} = {}){
+  const doc = await PDFDocument.load(input, {updateMetadata:false});
+  if (doc.isEncrypted) throw new Error('already encrypted');
+  const ctx = doc.context, rnd = n => crypto.randomBytes(n), none = Buffer.alloc(0);
+  const up = pwUtf8(user), op = String(owner || '').length ? pwUtf8(owner) : pwUtf8(rnd(24).toString('base64'));   // (no permissions password: a random one)
+  const fk = rnd(32), h = (pw, salt, u) => hash20(6, pw, Buffer.concat([pw, salt, u]), u);
+  const uvs = rnd(8), uks = rnd(8), U = Buffer.concat([h(up, uvs, none), uvs, uks]), UE = aesRaw(h(up, uks, none), ZERO16, fk, true);
+  const ovs = rnd(8), oks = rnd(8), O = Buffer.concat([h(op, ovs, U), ovs, oks]), OE = aesRaw(h(op, oks, U), ZERO16, fk, true);
+  // /P: bits 7–8 and 13–32 set; 3 and 12 print, 5 copy (10 copy for accessibility, always), 4 6 9 11 changes
+  let P = 0xFFFFF0C0 | 512;
+  if (allow.print) P |= 4 | 2048;
+  if (allow.copy) P |= 16;
+  if (allow.modify) P |= 8 | 32 | 256 | 1024;
+  P |= 0;
+  const permsPlain = Buffer.alloc(16); permsPlain.writeInt32LE(P, 0); permsPlain.writeUInt32LE(0xFFFFFFFF, 4); permsPlain.write('Tadb', 8, 'latin1'); rnd(4).copy(permsPlain, 12);
+  const ecb = crypto.createCipheriv('aes-256-ecb', fk, null); ecb.setAutoPadding(false);
+  const Perms = Buffer.concat([ecb.update(permsPlain), ecb.final()]);
+  const enc = b => { const iv = rnd(16), c = crypto.createCipheriv('aes-256-cbc', fk, iv); return Buffer.concat([iv, c.update(b), c.final()]); };
+  const hex = b => PDFHexString.of(Buffer.from(b).toString('hex'));
+  const seen = new Set();
+  const walk = (o, sig) => {
+    if (o instanceof PDFString || o instanceof PDFHexString) return hex(enc(bytesOf(o)));
+    if (o instanceof PDFArray) { for (let k = 0; k < o.size(); k++) o.set(k, walk(o.get(k))); return o; }
+    if (o instanceof PDFDict) {
+      if (seen.has(o)) return o; seen.add(o);
+      const isSig = o.has(N('ByteRange'));   // (a signature's /Contents is never encrypted)
+      for (const [k, v] of o.entries()) if (!(isSig && k === N('Contents'))) o.set(k, walk(v));
+      return o;
+    }
+    return o;
+  };
+  for (const [ref, o] of ctx.enumerateIndirectObjects()) {
+    if (o instanceof PDFRawStream) { walk(o.dict); ctx.assign(ref, PDFRawStream.of(o.dict, enc(Buffer.from(o.contents)))); }
+    else if (o instanceof PDFDict || o instanceof PDFArray) walk(o);
+    else if (o instanceof PDFString || o instanceof PDFHexString) ctx.assign(ref, walk(o));
+    else if (o && o.dict instanceof PDFDict && typeof o.getContents === 'function') { walk(o.dict); ctx.assign(ref, PDFRawStream.of(o.dict, enc(Buffer.from(o.getContents())))); }
+  }
+  const encRef = ctx.register(ctx.obj({Filter:'Standard', V:5, R:6, Length:256, P,
+    CF:{StdCF:{AuthEvent:'DocOpen', CFM:'AESV3', Length:32}}, StmF:'StdCF', StrF:'StdCF', EncryptMetadata:true}));
+  const ed = ctx.lookup(encRef);
+  ed.set(N('O'), hex(O)); ed.set(N('U'), hex(U)); ed.set(N('OE'), hex(OE)); ed.set(N('UE'), hex(UE)); ed.set(N('Perms'), hex(Perms));
+  ctx.trailerInfo.Encrypt = encRef;
+  const ids = ctx.trailerInfo.ID instanceof PDFArray ? ctx.trailerInfo.ID : null, id0 = ids && ids.size() ? bytesOf(ids.lookup(0)) : rnd(16);
+  ctx.trailerInfo.ID = ctx.obj([hex(id0), hex(rnd(16))]);
+  return doc.save({useObjectStreams:false, updateFieldAppearances:false, addDefaultPage:false});
+}
+
+module.exports = { decryptPdf, encryptPdf };

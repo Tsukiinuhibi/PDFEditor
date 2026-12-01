@@ -1447,10 +1447,19 @@ const hasText = (bytes, str) => {   // whether the bytes hold this ASCII text an
   }
   return false;
 };
-async function readablePdf(bytes){
+async function readablePdf(bytes, name = ''){
   if (NO_DECRYPT || !DESK || !DESK.decryptPdf || !hasText(bytes, '/Encrypt')) return {bytes, state:'plain'};
   try {
-    const r = await DESK.decryptPdf(bytes);
+    let r = await DESK.decryptPdf(bytes), pw = '';
+    // a password needed to open it: asked for (a wrong one said so); cancelled: left as 'password'
+    for (let msg = ''; r && r.state === 'password';) {
+      const typed = await askPassword(name, msg); if (typed == null) return {bytes, state:'password'};
+      pw = typed; r = await DESK.decryptPdf(bytes, pw); msg = '密碼不正確，請再試一次。';
+    }
+    if (r && r.state === 'decrypted' && r.bytes && pw) {   // (opened with a password: the decrypted copy is what is shown)
+      const dec = new Uint8Array(r.bytes);
+      return (await readsAlike(bytes, dec, pw)) ? {bytes:dec, state:'decrypted', signed:!!r.signed, withPassword:true} : {bytes, state:'unsupported'};
+    }
     if (r && r.state === 'decrypted' && r.bytes) {
       const dec = new Uint8Array(r.bytes);
       // a copy that does not read as the original does in pdf.js is not used: the file stays as it is
@@ -1461,10 +1470,10 @@ async function readablePdf(bytes){
 }
 // two versions of a document read alike in pdf.js: the same number of pages, the same page sizes and turns (the first
 // 20 pages), the same text on page 1
-async function readsAlike(a, b){
+async function readsAlike(a, b, password = ''){
   const worker = new pdfjsLib.PDFWorker(), docs = [];
   try {
-    for (const bytes of [a, b]) docs.push(await pdfjsLib.getDocument({...PDF_OPTS, data:bytes.slice(), worker}).promise);
+    for (const bytes of [a, b]) docs.push(await pdfjsLib.getDocument({...PDF_OPTS, data:bytes.slice(), worker, ...(bytes === a && password ? {password} : {})}).promise);
     const [x, y] = docs;
     if (x.numPages !== y.numPages) return false;
     for (let i = 1; i <= Math.min(x.numPages, 20); i++) {
@@ -1479,7 +1488,8 @@ async function readsAlike(a, b){
 async function openInNewTab(bytes, name, handle, {t0 = null} = {}){
   try { await flushNudge(); } catch (_) {}   // (a nudge in the tab being left: written first, or it would be dropped)
   // a signed one stays as it is: rewriting it on opening would quietly break its signature
-  const rd = await readablePdf(bytes), freed = rd.state === 'decrypted' && !rd.signed;
+  const rd = await readablePdf(bytes, name), freed = rd.state === 'decrypted' && (!rd.signed || rd.withPassword);
+  if (rd.state === 'password') { const e = new Error('沒有輸入密碼'); e.name = 'PasswordCancelled'; throw e; }
   const prev = active;
   stashActive();
   const d = blankDoc(); d.name = name; d.handle = handle;
@@ -1491,7 +1501,8 @@ async function openInNewTab(bytes, name, handle, {t0 = null} = {}){
     else { active = -1; showWelcome(); }
     throw e;
   }
-  if (freed) toast('這份 PDF 有「限制編輯」的保護：PDF 工作台已解除，修改後另存的新檔不會再有這個保護', 'long');
+  if (freed && rd.withPassword) toast('已用密碼開啟。修改後另存的新檔不會有密碼；要加上密碼，請用〔輸出 ▾〕→〔加密另存〕', 'long');
+  else if (freed) toast('這份 PDF 有「限制編輯」的保護：PDF 工作台已解除，修改後另存的新檔不會再有這個保護', 'long');
   const pdf = S.pdf;
   pdf.getMetadata().then(m => { if (m && m.info && m.info.IsCollectionPresent) toast('這是 PDF 包：裡面的檔案在左側「附件」分頁，可以按〔開啟〕', 'long'); }).catch(() => {});
 }
@@ -2569,6 +2580,58 @@ async function showCompress(){
     toast(`已另存壓縮版：${baseName(where)}（${fmtBytes(before)} → ${fmtBytes(bytes.length)}）`, 'long');
   } else await saveFile(fn, new Blob([bytes], {type:'application/pdf'}));
 }
+// the password to open a PDF (null: cancelled); msg: said above it (a wrong one before)
+function askPassword(name, msg = ''){
+  const body = document.createElement('div'); body.style.cssText = 'width:min(400px,80vw);display:grid;gap:8px';
+  body.innerHTML = `<div>「${esc(name || '這份 PDF')}」需要密碼才能開啟。</div>${msg ? `<div style="color:var(--err,#c92a2a)">${esc(msg)}</div>` : ''}<input type="password" class="ex-in" autocomplete="off">`;
+  const inp = body.querySelector('input');
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); const b = document.querySelector('#modal .mf .btn.pri'); b && b.click(); } });
+  const wasBusy = $('#busy').classList.contains('show'); if (wasBusy) busy(false);
+  return openModal({title:'需要密碼', body, buttons:[{label:'取消', value:null}, {label:'開啟', primary:true, handler:() => inp.value === '' ? (toast('請輸入密碼', 'err'), undefined) : inp.value}],
+    onOpen:() => setTimeout(() => inp.focus(), 0)}).then(v => { if (wasBusy) busy(true); return v; });
+}
+/* 加密另存 (輸出 ▾ → 加密另存): a copy saved with an open password (typed twice) and/or a permissions password with what
+   may be done without it (print, copy, change); AES-256 (pdfcrypt.js encryptPdf, in the main process). The document and
+   its file stay as they are. */
+async function showProtect(){
+  if (!S.pdf) { toast('請先開啟檔案'); return; }
+  if (!DESK || !DESK.encryptPdf) { toast('加密另存只在電腦版程式裡有'); return; }
+  const body = document.createElement('div'); body.style.cssText = 'width:min(480px,84vw);display:grid;gap:8px';
+  body.innerHTML = `<div class="set-h" style="margin:0">開啟密碼 <small>開啟檔案時要輸入（留空：不需要密碼）</small></div>
+    <input type="password" id="pwOpen" class="ex-in" placeholder="密碼" autocomplete="new-password"><input type="password" id="pwOpen2" class="ex-in" placeholder="再輸入一次" autocomplete="new-password">
+    <label class="set-opt"><input type="checkbox" id="pwLimit"> 限制列印、複製或修改</label>
+    <div id="pwLimits" style="display:none;gap:6px;padding-left:22px">
+      <input type="password" id="pwOwner" class="ex-in" placeholder="權限密碼（解除限制時要輸入）" autocomplete="new-password">
+      <label class="set-opt"><input type="checkbox" id="pwPrint" checked> 允許列印</label>
+      <label class="set-opt"><input type="checkbox" id="pwCopy" checked> 允許複製文字與圖片</label>
+      <label class="set-opt"><input type="checkbox" id="pwEdit"> 允許修改（註解、填表、增刪頁面）</label></div>
+    <div class="note">使用 AES-256 加密。密碼忘記就無法再開啟，請保留一份沒有加密的檔案。</div>`;
+  const lim = body.querySelector('#pwLimit'), box = body.querySelector('#pwLimits');
+  lim.addEventListener('change', () => { box.style.display = lim.checked ? 'grid' : 'none'; });
+  const v = await openModal({title:'加密另存', body, buttons:[{label:'取消', value:null}, {label:'加密另存', primary:true, handler:() => {
+    const q = id => body.querySelector(id), user = q('#pwOpen').value, limit = q('#pwLimit').checked, owner = q('#pwOwner').value;
+    if (user !== q('#pwOpen2').value) { toast('兩次輸入的開啟密碼不一樣', 'err'); return undefined; }
+    if (!user && !limit) { toast('請設定開啟密碼，或勾選限制', 'err'); return undefined; }
+    if (limit && !owner) { toast('請設定權限密碼', 'err'); return undefined; }
+    if (limit && owner === user) { toast('權限密碼要和開啟密碼不一樣', 'err'); return undefined; }
+    return {user, owner:limit ? owner : user, allow:limit ? {print:q('#pwPrint').checked, copy:q('#pwCopy').checked, modify:q('#pwEdit').checked} : {print:true, copy:true, modify:true}}; }}]});
+  if (!v) return;
+  busy(true, '加密中…');
+  let bytes;
+  try {
+    let src = S.bytes; if (!S.signed) src = await pruneUnused(src);
+    const r = await DESK.encryptPdf(src, v);
+    if (!r || r.error || !r.bytes) throw new Error(r && r.error || '加密失敗');
+    bytes = new Uint8Array(r.bytes);
+  } catch (e) { busy(false); toast('加密失敗：' + (e.message || e), 'err'); return; }
+  busy(false);
+  const base = S.name.replace(/\.pdf$/i, '').replace(/_已編輯(\(\d+\))?$/, ''), fn = base + '_加密.pdf', orig = S.handle && (S.handle.orig || S.handle.path);
+  const dir = S.handle && S.handle.path ? S.handle.path.replace(/[\\/][^\\/]*$/, '') : '';
+  const where = await DESK.saveAs(dir ? dir + (S.handle.path.includes('\\') ? '\\' : '/') + fn : fn, bytes, {avoid:orig ? [orig] : []});
+  if (!where) { toast('已取消儲存'); return; }
+  if (where.error) { toast(where.error, 'err'); return; }
+  toast(`已加密另存：${where.split(/[\\/]/).pop()}（目前的文件沒有改變）`, 'long');
+}
 /* 用圖片建立 PDF (開啟 ▾ → 用圖片建立 PDF): pictures become a new document, one a page, in the order set (↑ ↓ ×,
    加入圖片…). Page size: A4 or Letter, upright or across to suit each picture, the picture as large as fits and
    centred; or 原圖大小 (96 dpi). Margin 0 or 10 mm. JPEGs are kept as they are (a turned one drawn upright:
@@ -2779,8 +2842,8 @@ async function openFile(file, handle = null, {rethrow = false, said = '', t0 = n
     toast(said || '已開啟 ' + file.name + '（修改不會動到原檔，完成後請另存新檔）', said ? 'long' : undefined);
     if (handle && handle.path && DESK) addRecent(handle.path);
   } catch (e) {
-    console.error(e);
-    toast(e && e.name === 'PasswordException' ? '此 PDF 受密碼保護，目前版本尚不支援' : '無法開啟此檔案：' + (e.message || e), 'err');
+    if (!(e && e.name === 'PasswordCancelled')) console.error(e);
+    toast(e && e.name === 'PasswordCancelled' ? `沒有輸入密碼，「${file.name || '檔案'}」沒有開啟` : e && e.name === 'PasswordException' ? '此 PDF 需要密碼才能開啟，這種加密方式目前不支援' : '無法開啟此檔案：' + (e.message || e), 'err');
     if (rethrow) throw e;
   } finally { busy(false); }
 }
@@ -5885,6 +5948,7 @@ const actions = {
   imageUrl(){ return imageUrlDialog(); },
   print(){ return openPrint(); },
   fillForm(){ return showFillForm(); },
+  protectPdf(){ return showProtect(); },
   imagesToPdf(){ $('#fImgPdf').click(); },
   compare(){ return showCompare(); },
   async delPage(){
@@ -9349,7 +9413,7 @@ document.addEventListener('pointerdown', e => { const m = $('#toolMenu'); if (m.
 const ACTION_MENUS = {
   insert:[{tool:'image', ic:'insImg', label:'插入圖片', long:'插入圖片…（也可以把圖片檔拖到頁面上）'}, {tool:'link', ic:'link', label:'連結', long:'連結（網址、本文件的頁面、電子郵件）'}, {act:'imageUrl', ic:'web', label:'網址圖片', long:'從網址插入圖片…'}],   // (new items at the end: the last action is kept by its place)
   openm:[{act:'open', ic:'open', label:'開啟', long:'開啟檔案…（Ctrl+O）'}, {act:'recent', ic:'open', label:'最近開啟', long:'最近開啟的檔案…'}, {act:'imagesToPdf', ic:'insImg', label:'圖片轉PDF', long:'用圖片建立 PDF…'}, {act:'compare', ic:'open', label:'比對版本', long:'和另一個版本比對…'}, {act:'openUrl', ic:'web', label:'從網址', long:'從網址開啟…（Ctrl+Shift+O）'}, {act:'fileInfo', ic:'image', label:'檔案資訊', long:'檔案資訊（開啟花的時間、圖片格式）…'}],
-  output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成可編輯的 Word 檔（.docx）…'}, {act:'compressPdf', ic:'toImage', label:'壓縮另存', long:'另存一份比較小的檔案…'}],
+  output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'protectPdf', ic:'shield', label:'加密另存', long:'加密另存（設定開啟密碼、限制列印或複製）…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成可編輯的 Word 檔（.docx）…'}, {act:'compressPdf', ic:'toImage', label:'壓縮另存', long:'另存一份比較小的檔案…'}],
   pageAdd:[{act:'addPage', ic:'pageAdd', label:'加頁', long:'加入空白頁…'}, {act:'insertPdf', ic:'pageIns', label:'插入PDF', long:'從 PDF 插入頁面…'}, {tool:'cropPage', ic:'crop', label:'裁切頁面', long:'裁切頁面（拖曳框出要保留的範圍）'}, {act:'pageMarks', ic:'text', label:'頁碼浮水印', long:'頁碼、頁首頁尾、浮水印…'}, {act:'splitPdf', ic:'pageDel', label:'分割', long:'分割成多個 PDF…'}, {act:'mergePdf', ic:'pageIns', label:'合併', long:'合併多個 PDF…'}],
   rotate:[{act:'rotL', ic:'rotL', label:'左轉', long:'向左轉 90°'}, {act:'rotR', ic:'rotR', label:'右轉', long:'向右轉 90°'}],
   sign:[{tool:'signature', ic:'pen', label:'手寫簽名', long:'手寫簽名'}, {act:'fillForm', ic:'text', label:'填表單', long:'填寫表單欄位…'}, {tool:'digisign', ic:'shield', label:'數位簽章', long:'數位簽章（憑證）'}, {act:'attach', ic:'clip', label:'附加檔案', long:'附加檔案到 PDF 內'}],

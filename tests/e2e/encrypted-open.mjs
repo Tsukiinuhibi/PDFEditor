@@ -138,11 +138,21 @@ expectErrors = false;
 t = await toasts(); s = await S();
 check('the same, signed (kept encrypted): a change is refused, 「有加密保護」; nothing changed', s.name === 'lin-signed-aes128.pdf' && t.some(x => x.includes('有加密保護')) && s.undo === 0 && !s.dirty, {t, s});
 
-// ---- needs a password: as before ---------------------------------------------------------------------------------------
+// ---- needs a password: asked for; cancelled, nothing opens; the open password or the permissions password opens it ----
 let n0 = await tabs();
 await open(copy('r6-userpw.pdf'), false);
+check('a file that needs a password to open: the password asked for', await Ev(() => document.querySelector('#mask').classList.contains('show') && /需要密碼/.test(document.querySelector('#modal .mh').textContent)));
+await Ev(() => [...document.querySelectorAll('#modal .mf button')].find(b => b.textContent.trim() === '取消').click()); await win.waitForTimeout(1500);
 t = await toasts();
-check('a file that needs a password to open: 「此 PDF 受密碼保護」 as before, no tab', t.some(x => x.includes('受密碼保護')) && (await tabs()) === n0, t);
+check('…cancelled: said so, no tab', t.some(x => x.includes('沒有輸入密碼')) && (await tabs()) === n0, t);
+for (const pw of ['secret', 'owner-pw']) {
+  await open(copy('r6-userpw.pdf', `userpw-${pw}.pdf`), false);
+  await Ev(pw => { const i = document.querySelector('#modal input[type="password"]'); i.value = pw; [...document.querySelectorAll('#modal .mf button')].find(b => b.textContent.trim() === '開啟').click(); }, pw);
+  await win.waitForTimeout(3500);
+  const s0 = await S();
+  check(`…with ${pw === 'secret' ? 'the open password' : 'the permissions password'}: opened, decrypted`, s0.name === `userpw-${pw}.pdf` && !s0.encrypted && (await tabs()) === n0 + 1, s0);
+  await Ev(() => window.__pdfapp.closeTab(window.__pdfapp.activeIndex())); await win.waitForTimeout(800);
+}
 
 // ---- not decrypted (test hook): a change fails plainly and leaves nothing behind -----------------------------------------
 await Ev(() => window.__pdfapp.setNoDecrypt && window.__pdfapp.setNoDecrypt(true));

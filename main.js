@@ -277,7 +277,10 @@ ipcMain.handle('file:save-as', async (_e, suggested, data, opts) => {
 });
 // PDFs encrypted with only a permissions password (no password to open them): the window gets them decrypted, so they
 // can be edited and their pages copied (pdfcrypt.js; loaded when first needed)
-ipcMain.handle('pdf:decrypt', async (_e, bytes) => require('./pdfcrypt').decryptPdf(bytes));
+ipcMain.handle('pdf:decrypt', async (_e, bytes, password) => require('./pdfcrypt').decryptPdf(bytes, typeof password === 'string' ? password : ''));
+ipcMain.handle('pdf:encrypt', async (_e, bytes, opts) => {   // 加密另存: AES-256 (pdfcrypt.js)
+  try { return {bytes:await require('./pdfcrypt').encryptPdf(bytes, opts && typeof opts === 'object' ? opts : {})}; } catch (e) { return {error:String(e && e.message || e)}; }
+});
 // 轉存 Word with Microsoft Word: see word.js (it runs Word through PowerShell; kept apart so it can be tested without Word)
 const W = require('./word');
 const WORD_KINDS = ['docx', 'doc', 'docm', 'dotx', 'dotm', 'dot', 'rtf', 'odt'];
