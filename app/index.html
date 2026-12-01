@@ -2229,9 +2229,9 @@ function hfPages(o, n){
   if (o.skipFirst) list = list.filter(i => i !== 0);
   return list;
 }
-const hfFill = (t, i, o) => String(t || '').replace(/\{頁碼\}/g, String(i + (o.start || 1))).replace(/\{總頁數\}/g, String(S.pages.length + (o.start || 1) - 1))
+const hfFill = (t, i, o, n = S.pages.length, name = S.name) => String(t || '').replace(/\{頁碼\}/g, String(i + (o.start || 1))).replace(/\{總頁數\}/g, String(n + (o.start || 1) - 1))
   .replace(/\{日期\}/g, (() => { const d = new Date(), p = v => String(v).padStart(2, '0'); return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())}`; })())
-  .replace(/\{檔名\}/g, () => S.name.replace(/\.pdf$/i, ''));   // (a function: a name with $ in it stays as it is)
+  .replace(/\{檔名\}/g, () => String(name || '').replace(/\.pdf$/i, ''));   // (a function: a name with $ in it stays as it is)
 const hfRgb = h => { const m = /^#?([0-9a-f]{6})$/i.exec(h || ''); const v = m ? parseInt(m[1], 16) : 0; return [(v >> 16 & 255) / 255, (v >> 8 & 255) / 255, (v & 255) / 255]; };
 // the marks taken off a page (its own drawing as it was): their streams (marked PDFE_HF), or, once an edit has made the
 // page's content one stream, what in it is marked: the marks /PDFE_HF BMC … EMC, the q … Q around the page's own drawing
@@ -2283,23 +2283,28 @@ function hfRes(doc, page, cat, name, ref){
   return '/' + name;
 }
 async function applyPageMarks(o){
-  const targets = hfPages(o, S.pages.length), slots = {}, N = n => PDFName.of(n);
+  const n = hfPages(o, S.pages.length).length;
+  return mutate(o.remove ? '已移除頁碼、頁首頁尾與浮水印' : `已加入頁碼／頁首頁尾／浮水印（${n} 頁）`, doc => hfMarkDoc(doc, o, S.pages, S.name));
+}
+// the marks put on (or taken off) a document: seen, its pages as seen ([{w, h, vp1}]); name, for {檔名}
+async function hfMarkDoc(doc, o, seen, name){
+  const targets = hfPages(o, seen.length), slots = {}, N = n => PDFName.of(n);
   for (const [k] of HF_SLOTS) if (o[k]) slots[k] = o[k];
   if (o.numOn) slots[o.numPos || 'fc'] = o.numFmt || '{頁碼}';
   const wm = String(o.wm || '').trim(), any = Object.keys(slots).length || wm;
-  return mutate(o.remove ? '已移除頁碼、頁首頁尾與浮水印' : `已加入頁碼／頁首頁尾／浮水印（${targets.length} 頁）`, async doc => {
+  {
     const ctx = doc.context, pages = doc.getPages();
     pages.forEach(p => hfStrip(doc, p));   // (put again: the old ones off first)
     if (o.remove || !any || !targets.length) return;
     // the text every page needs, for the font's subset
-    const texts = targets.map(i => ({i, slots:Object.fromEntries(Object.entries(slots).map(([k, v]) => [k, hfFill(v, i, o)])), wm:wm && hfFill(wm, i, o)}));
+    const texts = targets.map(i => ({i, slots:Object.fromEntries(Object.entries(slots).map(([k, v]) => [k, hfFill(v, i, o, seen.length, name)])), wm:wm && hfFill(wm, i, o, seen.length, name)}));
     const all = texts.map(t => Object.values(t.slots).join('') + (t.wm || '')).join('') + '0123456789';
     doc.registerFontkit(fontkit);
     const fi = await realFontInfo('', false), font = await doc.embedFont(fi.bytes, {subset:await subsetIsSound(fi.fk, all)});
     const size = +o.size || 10, margin = 24, color = hfRgb(o.color || '#000000');
     const gsRef = wm ? ctx.register(ctx.obj({Type:'ExtGState', ca:Math.max(.02, Math.min(1, (+o.wmOp || 30) / 100)), CA:1, BM:'Normal'})) : null;
     for (const t of texts) {
-      const page = pages[t.i], pg = S.pages[t.i], vp = pg.vp1, P = (x, y) => vp.convertToPdfPoint(x, y);
+      const page = pages[t.i], pg = seen[t.i], vp = pg.vp1, P = (x, y) => vp.convertToPdfPoint(x, y);
       const fname = hfRes(doc, page, 'Font', 'PDFE_HFF', font.ref), f2 = v => (+v).toFixed(3);
       // text drawn from s along d (d: the baseline, n: up, both on the page as seen) → the operators
       const run = (str, fs, s, d, n) => { const o0 = P(s.x, s.y), a = P(s.x + d.x, s.y + d.y), b = P(s.x + n.x, s.y + n.y);
@@ -2329,10 +2334,11 @@ async function applyPageMarks(o){
       if (over) post.push(mark(`${color.map(f2).join(' ')} rg\n${over}`));
       page.node.set(N('Contents'), ctx.obj([...pre, ...list, ...post]));
     }
-  });
+  }
 }
-async function showPageMarks(){
-  if (!S.pdf) { toast('請先開啟檔案'); return; }
+// settingsOnly: the settings asked for and kept (for 批次處理), nothing put on the document open
+async function showPageMarks({settingsOnly = false} = {}){
+  if (!S.pdf && !settingsOnly) { toast('請先開啟檔案'); return; }
   const L = hfLast(), opt = (v, t, cur) => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(t)}</option>`;
   const body = document.createElement('div'); body.className = 'hf-dlg'; body.style.cssText = 'width:min(600px,86vw);display:grid;gap:10px';
   body.innerHTML = `
@@ -2360,11 +2366,12 @@ async function showPageMarks(){
     wm:v('hfWm').value, wmSize:+v('hfWmSize').value || 60, wmOp:+v('hfWmOp').value || 30, wmAng:+v('hfWmAng').value || 0, wmColor:v('hfWmColor').value, wmUnder:v('hfWmUnder').checked,
     range:v('hfRange').value, some:v('hfSome').value, skipFirst:v('hfSkipFirst').checked};
     for (const [k] of HF_SLOTS) o[k] = v('hf_' + k).value; return o; };
-  const v = await openModal({title:'頁碼、頁首頁尾、浮水印', body, buttons:[{label:'移除全部', value:'remove'}, {spacer:true}, {label:'取消', value:null},
-    {label:'套用', primary:true, handler:() => { const o = read(); if (o.range === 'some' && !hfPages(o, S.pages.length).length) { toast('請輸入要套用的頁面，例如 1-3,5', 'err'); return undefined; } return o; }}]});
+  const v = await openModal({title:'頁碼、頁首頁尾、浮水印', body, buttons:[...(settingsOnly ? [] : [{label:'移除全部', value:'remove'}, {spacer:true}]), {label:'取消', value:null},
+    {label:settingsOnly ? '儲存設定' : '套用', primary:true, handler:() => { const o = read(); if (o.range === 'some' && !hfPages(o, settingsOnly ? 9999 : S.pages.length).length) { toast('請輸入要套用的頁面，例如 1-3,5', 'err'); return undefined; } return o; }}]});
   if (v === 'remove') return applyPageMarks({remove:true});
   if (!v) return;
   try { localStorage.setItem(HF_KEY, JSON.stringify(v)); } catch (_) {}
+  if (settingsOnly) return v;
   return applyPageMarks(v);
 }
 /* 分割與合併 (加頁 ▾). 分割: the open document cut into several files — every N pages, each page, or ranges (1-3, 4-6, 7-)
@@ -2510,9 +2517,9 @@ async function imageBitmapOf(ctx, x){
   for (let k = 0, o = 0; k < w * h; k++, o += comps) { const r = px[o], g = comps === 3 ? px[o + 1] : r, b = comps === 3 ? px[o + 2] : r; rgba[k * 4] = r; rgba[k * 4 + 1] = g; rgba[k * 4 + 2] = b; rgba[k * 4 + 3] = 255; }
   try { return await createImageBitmap(new ImageData(rgba, w, h)); } catch (_) { return null; }
 }
-async function compressKeep(src, preset, step){
+async function compressKeep(src, preset, step, shown = S.pages){
   const ctx = src.context, need = new Map();   // image ref → the pixels it needs ({w, h})
-  for (let i = 0; i < src.getPageCount(); i++) for (const d of imageDrawsIn(src, i)) {
+  for (let i = 0; i < src.getPageCount(); i++) for (const d of imageDrawsIn(src, i, null, shown)) {
     if (!d.ref) continue;
     const k = d.ref.toString(), w = Math.ceil(d.full.w / 72 * preset.dpi), h = Math.ceil(d.full.h / 72 * preset.dpi), o = need.get(k);
     need.set(k, {ref:d.ref, w:Math.max(w, o ? o.w : 0), h:Math.max(h, o ? o.h : 0)});
@@ -2647,6 +2654,93 @@ async function showProtect(){
   if (!where) { toast('已取消儲存'); return; }
   if (where.error) { toast(where.error, 'err'); return; }
   toast(`已加密另存：${where.split(/[\\/]/).pop()}（目前的文件沒有改變）`, 'long');
+}
+/* 批次處理 (輸出 ▾ → 批次處理): files chosen, one job for all — 頁碼／浮水印 (the settings of 頁碼浮水印, changed here
+   too), 壓縮 (保留文字, a quality), 加上密碼 — each written as a new file (原名_頁碼.pdf, _壓縮, _加密) in a folder chosen
+   (the first file's by default), a name taken already getting a number (export:plan rename). Each is read as when
+   opening (a password asked for), its pages measured with pdf.js in a worker of its own; one that cannot be done is
+   listed, the others go on. Nothing open is changed. */
+const BATCH_JOBS = {marks:{name:'加上頁碼／浮水印', suffix:'_頁碼'}, compress:{name:'壓縮（保留文字）', suffix:'_壓縮'}, protect:{name:'加上開啟密碼', suffix:'_加密'}};
+function hfSummary(o){
+  const bits = [];
+  if (o.numOn !== false) bits.push(`頁碼「${(o.numFmt || '{頁碼}').replace(/\{頁碼\}/g, '1').replace(/\{總頁數\}/g, 'N')}」`);
+  for (const [k, n] of HF_SLOTS) if (o[k]) bits.push(`${n}「${o[k]}」`);
+  if (String(o.wm || '').trim()) bits.push(`浮水印「${o.wm}」`);
+  return bits.length ? bits.join('、') : '（還沒有設定）';
+}
+// the pages of a document as seen ([{w, h, vp1}]), read with pdf.js in a worker of its own
+async function pagesSeen(bytes){
+  const worker = new pdfjsLib.PDFWorker(); let pdf = null;
+  try {
+    pdf = await pdfjsLib.getDocument({...PDF_OPTS, data:bytes.slice(), worker}).promise;
+    const out = []; for (let k = 1; k <= pdf.numPages; k++) { const vp = (await pdf.getPage(k)).getViewport({scale:1}); out.push({w:vp.width, h:vp.height, vp1:vp}); }
+    return out;
+  } finally { if (pdf) await pdf.destroy().catch(() => {}); worker.destroy(); }
+}
+async function batchOne(job, bytes, name, opt){
+  if (job === 'protect') { const r = await DESK.encryptPdf(bytes, {user:opt.pw, owner:opt.pw, allow:{print:true, copy:true, modify:true}}); if (!r || r.error || !r.bytes) throw new Error(r && r.error || '加密失敗'); return new Uint8Array(r.bytes); }
+  const seen = await pagesSeen(bytes), doc = await PDFDocument.load(bytes, {ignoreEncryption:true, updateMetadata:false});
+  if (doc.isEncrypted) throw new Error('有加密保護，無法處理');
+  if (job === 'marks') { doc.registerFontkit(fontkit); await hfMarkDoc(doc, hfLast(), seen, name); return doc.save(); }
+  await compressKeep(doc, COMPRESS[opt.q] || COMPRESS.print, () => {}, seen);
+  return pruneUnused(await doc.save({useObjectStreams:true}));
+}
+async function showBatch(){
+  if (!DESK) { toast('批次處理只在電腦版程式裡有'); return; }
+  const st = {items:[], dir:'', job:'marks', q:'print', pw:'', pw2:''};
+  for (;;) {
+    const body = document.createElement('div'); body.style.cssText = 'width:min(580px,88vw);display:grid;gap:8px';
+    const paint = () => {
+      body.innerHTML = `<div class="mg-list" style="max-height:30vh;overflow:auto">${st.items.length ? st.items.map((p, k) => `<div class="rf-row" data-bt="${k}"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(baseName(p))}</span><button class="rf-x" data-del title="拿掉">×</button></div>`).join('') : '<div class="empty-note">還沒有檔案</div>'}</div>
+        <div><button class="btn" data-add>加入檔案…</button></div>
+        <div class="hf-row">要做的事 <select id="btJob">${Object.entries(BATCH_JOBS).map(([k, j]) => `<option value="${k}"${k === st.job ? ' selected' : ''}>${j.name}</option>`).join('')}</select></div>
+        <div id="btOpts"></div>
+        <div class="hf-row">存到：<span style="flex:1;word-break:break-all">${esc(st.dir || (st.items[0] ? folderOf(st.items[0]) : '（第一個檔案所在的資料夾）'))}</span><button class="btn" data-dir>選擇資料夾…</button></div>
+        <div class="note">每個檔案另存成新檔（檔名加上「${BATCH_JOBS[st.job].suffix}」），同名的檔案不會被覆蓋；原本的檔案都不會改變。</div>`;
+      const o = body.querySelector('#btOpts');
+      if (st.job === 'marks') o.innerHTML = `<div class="hf-row"><span style="flex:1">${esc(hfSummary(hfLast()))}</span><button class="btn" data-hf>修改設定…</button></div>`;
+      if (st.job === 'compress') o.innerHTML = `<div class="hf-row">品質 <select id="btQ">${Object.entries(COMPRESS).map(([k, v]) => `<option value="${k}"${k === st.q ? ' selected' : ''}>${v.name}</option>`).join('')}</select></div>`;
+      if (st.job === 'protect') o.innerHTML = `<div class="hf-row"><input type="password" id="btPw" class="ex-in" placeholder="開啟密碼" value="${esc(st.pw)}" autocomplete="new-password"><input type="password" id="btPw2" class="ex-in" placeholder="再輸入一次" value="${esc(st.pw2)}" autocomplete="new-password"></div>`;
+    };
+    body.addEventListener('change', e => { const t = e.target; if (t.id === 'btJob') { st.job = t.value; paint(); } if (t.id === 'btQ') st.q = t.value; });
+    body.addEventListener('input', e => { if (e.target.id === 'btPw') st.pw = e.target.value; if (e.target.id === 'btPw2') st.pw2 = e.target.value; });
+    body.addEventListener('click', async e => {
+      const row = e.target.closest('[data-bt]');
+      if (e.target.closest('[data-del]') && row) { st.items.splice(+row.dataset.bt, 1); paint(); return; }
+      if (e.target.closest('[data-add]')) { const l = await DESK.openDialog(); for (const p of (Array.isArray(l) ? l : l ? [l] : [])) if (!WORD_EXT.test(p) && !st.items.includes(p)) st.items.push(p); paint(); return; }
+      if (e.target.closest('[data-dir]')) { const d = await DESK.exportImages.chooseDir(st.dir || (st.items[0] ? folderOf(st.items[0]) : ''), '選擇批次處理的檔案要存到哪裡'); if (d) { st.dir = d; paint(); } return; }
+      if (e.target.closest('[data-hf]')) { const b = document.querySelector('#modal .mf [data-settings]'); b && b.click(); }
+    });
+    paint();
+    const v = await openModal({title:'批次處理', body, buttons:[{label:'取消', value:null}, {label:'修改設定', value:'settings', hidden:true}, {label:'開始', primary:true, handler:() => {
+      if (!st.items.length) { toast('請先加入檔案', 'err'); return undefined; }
+      if (st.job === 'protect' && !st.pw) { toast('請輸入開啟密碼', 'err'); return undefined; }
+      if (st.job === 'protect' && st.pw !== st.pw2) { toast('兩次輸入的密碼不一樣', 'err'); return undefined; }
+      return 'go'; }}],
+      onOpen:(mb, mf) => { const b = [...mf.querySelectorAll('button')].find(x => x.textContent === '修改設定'); if (b) { b.dataset.settings = '1'; b.style.display = 'none'; } }});
+    if (v === 'settings') { await showPageMarks({settingsOnly:true}); continue; }
+    if (v !== 'go') return;
+    break;
+  }
+  const dir = st.dir || folderOf(st.items[0]), job = BATCH_JOBS[st.job], done = [], fails = [];
+  try {
+    for (let k = 0; k < st.items.length; k++) {
+      const p = st.items[k], name = baseName(p);
+      busy(true, `批次處理：${k + 1}／${st.items.length}　${name}`);
+      try {
+        const r = await readLocal(p, {quiet:true});
+        if (!isPdfBytes(r.data)) throw new Error('不是 PDF 檔');
+        const rd = await readablePdf(r.data, r.name);
+        if (rd.state === 'password') throw new Error('沒有輸入密碼');
+        if (rd.state === 'unsupported') throw new Error('有加密保護，無法處理');
+        const out = await batchOne(st.job, rd.state === 'decrypted' ? rd.bytes : r.data, r.name, st);
+        const plan = await DESK.exportImages.plan(dir, '', [r.name.replace(/\.pdf$/i, '').slice(0, 150) + job.suffix + '.pdf'], 'rename');
+        const fn = plan.files[0].name; await DESK.exportImages.write(dir, '', fn, out); done.push(fn);
+      } catch (e) { console.warn('批次處理', name, e); fails.push(`${name}：${e && e.message || e}`); }
+    }
+  } finally { busy(false); }
+  await openModal({title:'批次處理完成', body:`<div style="max-width:480px">完成 ${done.length} 個檔案，存在「${esc(dir)}」。${fails.length ? `<div class="set-h" style="margin:10px 0 4px">${fails.length} 個無法處理</div>${fails.map(f => `<div>${esc(f)}</div>`).join('')}` : ''}</div>`,
+    buttons:[{label:'關閉', value:true, primary:true}]});
 }
 /* 用圖片建立 PDF (開啟 ▾ → 用圖片建立 PDF): pictures become a new document, one a page, in the order set (↑ ↓ ×,
    加入圖片…). Page size: A4 or Letter, upright or across to suit each picture, the picture as large as fits and
@@ -5969,6 +6063,7 @@ const actions = {
   print(){ return openPrint(); },
   fillForm(){ return showFillForm(); },
   protectPdf(){ return showProtect(); },
+  batch(){ return showBatch(); },
   imagesToPdf(){ $('#fImgPdf').click(); },
   compare(){ return showCompare(); },
   async delPage(){
@@ -6976,8 +7071,8 @@ function removePageText(doc, i, U, {invisibleOnly = false, pick = null} = {}){
    takes the picture's unit square to the page, and what of it can be seen. The red boxes are matched to these by their
    whole box (full), which neither walker clips. */
 const streamBytes = st => st.contents && !st.dict.get(N_('Filter')) ? st.contents : PDFLib.decodePDFRawStream(st).decode();
-function imageDrawsIn(doc, i, seen = null){   // seen: a Set that collects the resources dictionaries walked through
-  const page = doc.getPage(i), pg = S.pages[i], V = pg.vp1.transform, ctx = doc.context, out = [];
+function imageDrawsIn(doc, i, seen = null, shown = S.pages){   // (shown: the pages as seen, [{vp1}])   // seen: a Set that collects the resources dictionaries walked through
+  const page = doc.getPage(i), pg = shown[i], V = pg.vp1.transform, ctx = doc.context, out = [];
   const num = v => typeof v === 'number' ? v : 0;
   const toView = (r, m) => { const q = [[r[0], r[1]], [r[2], r[1]], [r[0], r[3]], [r[2], r[3]]].map(p => MPT(V, ...MPT(m, p[0], p[1]))), xs = q.map(p => p[0]), ys = q.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
   const userBox = (r, m) => { const q = [[r[0], r[1]], [r[2], r[1]], [r[0], r[3]], [r[2], r[3]]].map(p => MPT(m, p[0], p[1])), xs = q.map(p => p[0]), ys = q.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
@@ -9501,7 +9596,7 @@ document.addEventListener('pointerdown', e => { const m = $('#toolMenu'); if (m.
 const ACTION_MENUS = {
   insert:[{tool:'image', ic:'insImg', label:'插入圖片', long:'插入圖片…（也可以把圖片檔拖到頁面上）'}, {tool:'link', ic:'link', label:'連結', long:'連結（網址、本文件的頁面、電子郵件）'}, {act:'imageUrl', ic:'web', label:'網址圖片', long:'從網址插入圖片…'}],   // (new items at the end: the last action is kept by its place)
   openm:[{act:'open', ic:'open', label:'開啟', long:'開啟檔案…（Ctrl+O）'}, {act:'recent', ic:'open', label:'最近開啟', long:'最近開啟的檔案…'}, {act:'imagesToPdf', ic:'insImg', label:'圖片轉PDF', long:'用圖片建立 PDF…'}, {act:'compare', ic:'open', label:'比對版本', long:'和另一個版本比對…'}, {act:'openUrl', ic:'web', label:'從網址', long:'從網址開啟…（Ctrl+Shift+O）'}, {act:'fileInfo', ic:'image', label:'檔案資訊', long:'檔案資訊（開啟花的時間、圖片格式）…'}],
-  output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'protectPdf', ic:'shield', label:'加密另存', long:'加密另存（設定開啟密碼、限制列印或複製）…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成可編輯的 Word 檔（.docx）…'}, {act:'compressPdf', ic:'toImage', label:'壓縮另存', long:'另存一份比較小的檔案…'}],
+  output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'batch', ic:'copy', label:'批次處理', long:'批次處理多個檔案（頁碼浮水印、壓縮、加密）…'}, {act:'protectPdf', ic:'shield', label:'加密另存', long:'加密另存（設定開啟密碼、限制列印或複製）…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成可編輯的 Word 檔（.docx）…'}, {act:'compressPdf', ic:'toImage', label:'壓縮另存', long:'另存一份比較小的檔案…'}],
   pageAdd:[{act:'addPage', ic:'pageAdd', label:'加頁', long:'加入空白頁…'}, {act:'insertPdf', ic:'pageIns', label:'插入PDF', long:'從 PDF 插入頁面…'}, {tool:'cropPage', ic:'crop', label:'裁切頁面', long:'裁切頁面（拖曳框出要保留的範圍）'}, {act:'pageMarks', ic:'text', label:'頁碼浮水印', long:'頁碼、頁首頁尾、浮水印…'}, {act:'splitPdf', ic:'pageDel', label:'分割', long:'分割成多個 PDF…'}, {act:'mergePdf', ic:'pageIns', label:'合併', long:'合併多個 PDF…'}],
   rotate:[{act:'rotL', ic:'rotL', label:'左轉', long:'向左轉 90°'}, {act:'rotR', ic:'rotR', label:'右轉', long:'向右轉 90°'}],
   sign:[{tool:'signature', ic:'pen', label:'手寫簽名', long:'手寫簽名'}, {act:'fillForm', ic:'text', label:'填表單', long:'填寫表單欄位…'}, {tool:'digisign', ic:'shield', label:'數位簽章', long:'數位簽章（憑證）'}, {act:'attach', ic:'clip', label:'附加檔案', long:'附加檔案到 PDF 內'}],
