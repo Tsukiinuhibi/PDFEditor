@@ -2663,11 +2663,12 @@ async function showProtect(){
 const BATCH_JOBS = {marks:{name:'加上頁碼／浮水印', suffix:'_頁碼'}, compress:{name:'壓縮（保留文字）', suffix:'_壓縮'}, protect:{name:'加上開啟密碼', suffix:'_加密'}};
 function hfSummary(o){
   const bits = [];
-  if (o.numOn !== false) bits.push(`頁碼「${(o.numFmt || '{頁碼}').replace(/\{頁碼\}/g, '1').replace(/\{總頁數\}/g, 'N')}」`);
+  if (o.numOn) bits.push(`頁碼「${(o.numFmt || '{頁碼}').replace(/\{頁碼\}/g, '1').replace(/\{總頁數\}/g, 'N')}」`);
   for (const [k, n] of HF_SLOTS) if (o[k]) bits.push(`${n}「${o[k]}」`);
   if (String(o.wm || '').trim()) bits.push(`浮水印「${o.wm}」`);
   return bits.length ? bits.join('、') : '（還沒有設定）';
 }
+const hfAny = o => !!(o && (o.numOn || HF_SLOTS.some(([k]) => o[k]) || String(o.wm || '').trim()));
 // the pages of a document as seen ([{w, h, vp1}]), read with pdf.js in a worker of its own
 async function pagesSeen(bytes){
   const worker = new pdfjsLib.PDFWorker(); let pdf = null;
@@ -2678,12 +2679,17 @@ async function pagesSeen(bytes){
   } finally { if (pdf) await pdf.destroy().catch(() => {}); worker.destroy(); }
 }
 async function batchOne(job, bytes, name, opt){
-  if (job === 'protect') { const r = await DESK.encryptPdf(bytes, {user:opt.pw, owner:opt.pw, allow:{print:true, copy:true, modify:true}}); if (!r || r.error || !r.bytes) throw new Error(r && r.error || '加密失敗'); return new Uint8Array(r.bytes); }
+  if (job === 'protect') { const r = await DESK.encryptPdf(await pruneUnused(bytes), {user:opt.pw, owner:opt.pw, allow:{print:true, copy:true, modify:true}}); if (!r || r.error || !r.bytes) throw new Error(r && r.error || '加密失敗'); return new Uint8Array(r.bytes); }
   const seen = await pagesSeen(bytes), doc = await PDFDocument.load(bytes, {ignoreEncryption:true, updateMetadata:false});
   if (doc.isEncrypted) throw new Error('有加密保護，無法處理');
-  if (job === 'marks') { doc.registerFontkit(fontkit); await hfMarkDoc(doc, hfLast(), seen, name); return doc.save(); }
+  if (job === 'marks') {
+    const o = hfLast(); if (!hfPages(o, seen.length).length) throw new Error('沒有符合「套用到」的頁面');
+    doc.registerFontkit(fontkit); await hfMarkDoc(doc, o, seen, name); return doc.save();
+  }
   await compressKeep(doc, COMPRESS[opt.q] || COMPRESS.print, () => {}, seen);
-  return pruneUnused(await doc.save({useObjectStreams:true}));
+  const out = await pruneUnused(await doc.save({useObjectStreams:true}));
+  if (out.length >= bytes.length) throw Object.assign(new Error('已經很精簡，沒有另存'), {skip:true});
+  return out;
 }
 async function showBatch(){
   if (!DESK) { toast('批次處理只在電腦版程式裡有'); return; }
@@ -2696,7 +2702,7 @@ async function showBatch(){
         <div class="hf-row">要做的事 <select id="btJob">${Object.entries(BATCH_JOBS).map(([k, j]) => `<option value="${k}"${k === st.job ? ' selected' : ''}>${j.name}</option>`).join('')}</select></div>
         <div id="btOpts"></div>
         <div class="hf-row">存到：<span style="flex:1;word-break:break-all">${esc(st.dir || (st.items[0] ? folderOf(st.items[0]) : '（第一個檔案所在的資料夾）'))}</span><button class="btn" data-dir>選擇資料夾…</button></div>
-        <div class="note">每個檔案另存成新檔（檔名加上「${BATCH_JOBS[st.job].suffix}」），同名的檔案不會被覆蓋；原本的檔案都不會改變。</div>`;
+        <div class="note">每個檔案另存成新檔（檔名加上「${BATCH_JOBS[st.job].suffix}」），同名的檔案不會被覆蓋；原本的檔案都不會改變。處理的是磁碟上的檔案（開著的分頁裡還沒另存的修改不會包含在內）；有數位簽章的檔案會略過。</div>`;
       const o = body.querySelector('#btOpts');
       if (st.job === 'marks') o.innerHTML = `<div class="hf-row"><span style="flex:1">${esc(hfSummary(hfLast()))}</span><button class="btn" data-hf>修改設定…</button></div>`;
       if (st.job === 'compress') o.innerHTML = `<div class="hf-row">品質 <select id="btQ">${Object.entries(COMPRESS).map(([k, v]) => `<option value="${k}"${k === st.q ? ' selected' : ''}>${v.name}</option>`).join('')}</select></div>`;
@@ -2707,13 +2713,19 @@ async function showBatch(){
     body.addEventListener('click', async e => {
       const row = e.target.closest('[data-bt]');
       if (e.target.closest('[data-del]') && row) { st.items.splice(+row.dataset.bt, 1); paint(); return; }
-      if (e.target.closest('[data-add]')) { const l = await DESK.openDialog(); for (const p of (Array.isArray(l) ? l : l ? [l] : [])) if (!WORD_EXT.test(p) && !st.items.includes(p)) st.items.push(p); paint(); return; }
+      if (e.target.closest('[data-add]')) {
+        const l = await DESK.openDialog(); let word = 0, dup = 0;
+        for (const p of (Array.isArray(l) ? l : l ? [l] : [])) { if (WORD_EXT.test(p)) word++; else if (st.items.includes(p)) dup++; else st.items.push(p); }
+        if (word || dup) toast([word ? `已略過 ${word} 個 Word 檔（批次處理只處理 PDF）` : '', dup ? `${dup} 個已經在清單裡` : ''].filter(Boolean).join('；'));
+        paint(); return;
+      }
       if (e.target.closest('[data-dir]')) { const d = await DESK.exportImages.chooseDir(st.dir || (st.items[0] ? folderOf(st.items[0]) : ''), '選擇批次處理的檔案要存到哪裡'); if (d) { st.dir = d; paint(); } return; }
       if (e.target.closest('[data-hf]')) { const b = document.querySelector('#modal .mf [data-settings]'); b && b.click(); }
     });
     paint();
     const v = await openModal({title:'批次處理', body, buttons:[{label:'取消', value:null}, {label:'修改設定', value:'settings', hidden:true}, {label:'開始', primary:true, handler:() => {
       if (!st.items.length) { toast('請先加入檔案', 'err'); return undefined; }
+      if (st.job === 'marks' && !hfAny(hfLast())) { toast('請先按〔修改設定…〕設定頁碼、頁首頁尾或浮水印', 'err'); return undefined; }
       if (st.job === 'protect' && !st.pw) { toast('請輸入開啟密碼', 'err'); return undefined; }
       if (st.job === 'protect' && st.pw !== st.pw2) { toast('兩次輸入的密碼不一樣', 'err'); return undefined; }
       return 'go'; }}],
@@ -2723,23 +2735,31 @@ async function showBatch(){
     break;
   }
   const dir = st.dir || folderOf(st.items[0]), job = BATCH_JOBS[st.job], done = [], fails = [];
-  try {
-    for (let k = 0; k < st.items.length; k++) {
-      const p = st.items[k], name = baseName(p);
-      busy(true, `批次處理：${k + 1}／${st.items.length}　${name}`);
-      try {
-        const r = await readLocal(p, {quiet:true});
-        if (!isPdfBytes(r.data)) throw new Error('不是 PDF 檔');
-        const rd = await readablePdf(r.data, r.name);
-        if (rd.state === 'password') throw new Error('沒有輸入密碼');
-        if (rd.state === 'unsupported') throw new Error('有加密保護，無法處理');
-        const out = await batchOne(st.job, rd.state === 'decrypted' ? rd.bytes : r.data, r.name, st);
-        const plan = await DESK.exportImages.plan(dir, '', [r.name.replace(/\.pdf$/i, '').slice(0, 150) + job.suffix + '.pdf'], 'rename');
-        const fn = plan.files[0].name; await DESK.exportImages.write(dir, '', fn, out); done.push(fn);
-      } catch (e) { console.warn('批次處理', name, e); fails.push(`${name}：${e && e.message || e}`); }
-    }
-  } finally { busy(false); }
-  await openModal({title:'批次處理完成', body:`<div style="max-width:480px">完成 ${done.length} 個檔案，存在「${esc(dir)}」。${fails.length ? `<div class="set-h" style="margin:10px 0 4px">${fails.length} 個無法處理</div>${fails.map(f => `<div>${esc(f)}</div>`).join('')}` : ''}</div>`,
+  // progress in a window of its own, with 停止 (after the file being done); a password not given: the others needing one
+  // are not asked for again
+  let stop = false, noAsk = false;
+  openModal({title:'批次處理中', body:'<div id="btTxt" style="min-width:320px">準備中…</div>', buttons:[{label:'停止', handler:() => { stop = true; const t = $('#btTxt'); if (t) t.textContent = '正在停止…'; }}]});
+  const zh = e => { const m = String(e && e.message || e); return /[\u3400-\u9fff]/.test(m) ? m : '讀不到，或檔案格式有問題'; };
+  for (let k = 0; k < st.items.length && !stop; k++) {
+    const p = st.items[k], name = baseName(p), t = $('#btTxt');
+    if (t) t.innerHTML = `正在處理第 <b>${k + 1}</b> 個（共 ${st.items.length} 個）<br><span style="color:var(--ink3);font-size:12px">${esc(name)}</span>`;
+    try {
+      const r = await readLocal(p);   // (not quiet: its folder may be written to, the default 存到)
+      if (!isPdfBytes(r.data)) throw new Error('不是 PDF 檔');
+      const rd = await readablePdf(r.data, r.name, {ask:!noAsk});
+      if (rd.state === 'password') { noAsk = true; throw new Error('需要密碼，已略過'); }
+      if (rd.state === 'unsupported') throw new Error('有加密保護，無法處理');
+      const src = rd.state === 'decrypted' ? rd.bytes : r.data;
+      if (rd.signed || signedDoc(await PDFDocument.load(src, {ignoreEncryption:true, updateMetadata:false}))) throw new Error('有數位簽章（處理後簽章會失效），已略過');
+      const out = await batchOne(st.job, src, r.name, st);
+      const plan = await DESK.exportImages.plan(dir, '', [[...r.name.replace(/\.pdf$/i, '')].slice(0, 150).join('') + job.suffix + '.pdf'], 'rename');
+      const fn = plan.files[0].name; await DESK.exportImages.write(dir, '', fn, out); done.push(`${name} → ${fn}`);
+    } catch (e) { if (!(e && e.skip)) console.warn('批次處理', name, e); fails.push(`${name}：${zh(e)}`); }
+  }
+  const left = st.items.length - done.length - fails.length;
+  await openModal({title:stop ? '批次處理已停止' : '批次處理完成', body:`<div style="max-width:520px;max-height:60vh;overflow:auto">完成 ${done.length} 個檔案，存在「${esc(dir)}」。${left ? `（停止時還有 ${left} 個沒有處理）` : ''}
+      ${done.length ? `<div style="margin-top:6px">${done.map(d => `<div>${esc(d)}</div>`).join('')}</div>` : ''}
+      ${fails.length ? `<div class="set-h" style="margin:10px 0 4px">${fails.length} 個沒有處理</div>${fails.map(f => `<div>${esc(f)}</div>`).join('')}` : ''}</div>`,
     buttons:[{label:'關閉', value:true, primary:true}]});
 }
 /* 用圖片建立 PDF (開啟 ▾ → 用圖片建立 PDF): pictures become a new document, one a page, in the order set (↑ ↓ ×,
@@ -8787,8 +8807,9 @@ async function recolorShape(i, a, color){
     if (!dict.get(N('PDFE'))) { dict.delete(N('AP')); return; }   // other apps' shapes: let the viewer redraw from /IC
     const st = readAnnStyle(dict), turned = ROT_BOX.has(sub) && boxTurn(dict);
     const box = turned ? vRect(i, turned.baseRect) : {x:a.x, y:a.y, w:a.w, h:a.h};   // a turned shape is redrawn upright, then turned again
-    const geom = sub === 'Polygon' ? geomPoly(flatPts(i, numArr(dict.lookup(N('Vertices'), PDFArray))), st, true) : shapeGeom(dict, st, box);
-    const g = visToPdf(i, geom.b), ap = formAP(doc, geom.ops, geom.b.w, geom.b.h, S.pages[i].rot, gsRes(st));
+    const ms = sub === 'Polygon' && measureOf(dict), vs = sub === 'Polygon' && flatPts(i, numArr(dict.lookup(N('Vertices'), PDFArray)));
+    const geom = ms ? geomMeasure(vs, st, ms, S.pages[i]) : sub === 'Polygon' ? geomPoly(vs, st, true) : shapeGeom(dict, st, box);
+    const g = visToPdf(i, geom.b), ap = formAP(doc, geom.ops, geom.b.w, geom.b.h, S.pages[i].rot, geom.res ? {...(gsRes(st) || {}), ...geom.res} : gsRes(st));
     if (turned) { setTurn(doc, dict, ap, g.rect, turned.deg); return; }
     dict.set(N('Rect'), ctx.obj(g.rect));
     dict.set(N('AP'), ctx.obj({N:ap}));
@@ -9047,38 +9068,51 @@ function measureBarHTML(){
   return `<label class="sb-l">比例 1:<input id="msScale" type="number" min="0.0001" step="any" value="${m.scale}" style="width:72px"></label>
     <label class="sb-l">單位<select id="msUnit">${['mm', 'cm', 'm'].map(u => `<option${u === m.unit ? ' selected' : ''}>${u}</option>`).join('')}</select></label>`;
 }
-$('#hint').addEventListener('change', e => {
+const measureSet = (e, done) => {
   if (e.target.id !== 'msScale' && e.target.id !== 'msUnit') return;
   const m = measurePrefs();
-  if (e.target.id === 'msScale') { const v = +e.target.value; if (v > 0) m.scale = v; else { e.target.value = m.scale; toast('比例要大於 0', 'err'); return; } }
+  if (e.target.id === 'msScale') { const v = +e.target.value; if (v > 0 && isFinite(v)) m.scale = v; else { if (done) { e.target.value = m.scale; toast('比例要大於 0', 'err'); } return; } }
   else m.unit = e.target.value;
   try { localStorage.setItem(MEASURE_KEY, JSON.stringify(m)); } catch (_) {}
-  e.target.blur();
-});
-const measureOf = dict => { try { const v = dict.lookupMaybe(N_('PDFE_Measure'), PDFHexString, PDFString); return v ? JSON.parse(v.decodeText()) : null; } catch (_) { return null; } };
+  if (done) e.target.blur();
+};
+$('#hint').addEventListener('input', e => measureSet(e, false));   // (kept as it is typed: the next measure uses it even before Enter)
+$('#hint').addEventListener('change', e => measureSet(e, true));
+const measureOf = dict => { try { const v = dict.lookupMaybe(N_('PDFE_Measure'), PDFHexString, PDFString), m = v ? JSON.parse(v.decodeText()) : null;   // (only what this program writes is taken)
+  return m && (m.kind === 'dist' || m.kind === 'area') && ['mm', 'cm', 'm'].includes(m.unit) && +m.scale > 0 && isFinite(+m.scale) ? {kind:m.kind, unit:m.unit, scale:+m.scale} : null; } catch (_) { return null; } };
+// a value: fixed decimals from 1 up; below that three significant digits (4 mm in m: 0.004, not 0.00)
+const measureNum = (v, dec) => !(v > 0) ? (0).toFixed(dec) : v >= 1 ? v.toFixed(dec) : String(Number(v.toPrecision(3)));
 // the value of a measure (points in page units, as seen): a distance along them, or the area they close
 function measureText(pts, ms){
   const k = 25.4 / 72 * ms.scale, div = {mm:1, cm:10, m:1000}[ms.unit] || 1;
   if (ms.kind === 'area') {
     let a = 0; for (let j = 0; j < pts.length; j++) { const p = pts[j], q = pts[(j + 1) % pts.length]; a += p.x * q.y - q.x * p.y; }
     const v = Math.abs(a) / 2 * k * k / (div * div);
-    return `${v.toFixed(ms.unit === 'mm' ? 0 : 2)} ${ms.unit}²`;
+    return `${measureNum(v, ms.unit === 'mm' ? 0 : 2)} ${ms.unit}²`;
   }
   let d = 0; for (let j = 1; j < pts.length; j++) d += Math.hypot(pts[j].x - pts[j - 1].x, pts[j].y - pts[j - 1].y);
-  return `${(d * k / div).toFixed(ms.unit === 'mm' ? 1 : 2)} ${ms.unit}`;
+  return `${measureNum(d * k / div, ms.unit === 'mm' ? 1 : 2)} ${ms.unit}`;
 }
 let MEASURE_CTX = null;
 const measureWidth = (t, fs) => { if (!MEASURE_CTX) MEASURE_CTX = document.createElement('canvas').getContext('2d'); MEASURE_CTX.font = `${fs}px Helvetica, Arial, sans-serif`; return MEASURE_CTX.measureText(t).width; };
 // a measure's drawing: the line (with end ticks) or the outline, and its value on a white patch
-function geomMeasure(pts, st, ms){
+function geomMeasure(pts, st, ms, page = null){   // (page: {w, h} the value is kept on)
   const label = measureText(pts, ms), fs = 10, tw = measureWidth(label, fs), th = fs * 1.3, w = +st.width || 1;
   let at;
   if (ms.kind === 'area') {   // (the centroid; a degenerate one: the middle of the corners)
     let a = 0, cx = 0, cy = 0;
     for (let j = 0; j < pts.length; j++) { const p = pts[j], q = pts[(j + 1) % pts.length], c = p.x * q.y - q.x * p.y; a += c; cx += (p.x + q.x) * c; cy += (p.y + q.y) * c; }
-    at = Math.abs(a) > 1e-6 ? {x:cx / (3 * a), y:cy / (3 * a)} : {x:pts.reduce((t, p) => t + p.x, 0) / pts.length, y:pts.reduce((t, p) => t + p.y, 0) / pts.length};
-  } else { const m = Math.floor((pts.length - 1) / 2), p = pts[m], q = pts[m + 1] || p; at = {x:(p.x + q.x) / 2, y:(p.y + q.y) / 2 - th * .75 - w}; }
+    const mean = {x:pts.reduce((t, p) => t + p.x, 0) / pts.length, y:pts.reduce((t, p) => t + p.y, 0) / pts.length};
+    const xs = pts.map(p => p.x), ys = pts.map(p => p.y), c = Math.abs(a) > 1e-6 ? {x:cx / (3 * a), y:cy / (3 * a)} : mean;
+    at = c.x >= Math.min(...xs) && c.x <= Math.max(...xs) && c.y >= Math.min(...ys) && c.y <= Math.max(...ys) ? c : mean;   // (corners clicked crossing: the centroid flies off)
+  } else {   // (beside its middle segment, on the side away from it, upward on screen)
+    const m = Math.floor((pts.length - 1) / 2), p = pts[m], q = pts[m + 1] || p, L = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+    let nx = (q.y - p.y) / L, ny = -(q.x - p.x) / L; if (ny > 0 || (ny === 0 && nx < 0)) { nx = -nx; ny = -ny; }
+    const off = Math.abs(nx) * (tw / 2 + 3) + Math.abs(ny) * th / 2 + w + 2;
+    at = {x:(p.x + q.x) / 2 + nx * off, y:(p.y + q.y) / 2 + ny * off};
+  }
   const lb = {x:at.x - tw / 2 - 3, y:at.y - th / 2, w:tw + 6, h:th};
+  if (page) { lb.x = clamp(lb.x, 0, Math.max(0, page.w - lb.w)); lb.y = clamp(lb.y, 0, Math.max(0, page.h - lb.h)); }
   const ticks = [];
   if (ms.kind !== 'area' && pts.length >= 2) for (const [p, q] of [[pts[0], pts[1]], [pts[pts.length - 1], pts[pts.length - 2]]]) {
     const L = Math.hypot(q.x - p.x, q.y - p.y) || 1, nx = -(q.y - p.y) / L * 5, ny = (q.x - p.x) / L * 5;
@@ -9094,7 +9128,7 @@ function geomMeasure(pts, st, ms){
   return {b, ops, label, res:{Font:{MsF:{Type:'Font', Subtype:'Type1', BaseFont:'Helvetica', Encoding:'WinAnsiEncoding'}}}};
 }
 async function createMeasure(i, pts, t){
-  const st = STYLES[t], def = DRAW_TOOLS[t], m = measurePrefs(), ms = {kind:def.measure, scale:m.scale, unit:m.unit}, geom = geomMeasure(pts, st, ms);
+  const st = STYLES[t], def = DRAW_TOOLS[t], m = measurePrefs(), ms = {kind:def.measure, scale:m.scale, unit:m.unit}, geom = geomMeasure(pts, st, ms, S.pages[i]);
   const what = def.measure === 'area' ? '面積' : '距離';
   await addGeomAnnot(i, `${what}量測（${geom.label}）`, geom, baseDict(def.closed ? 'Polygon' : 'PolyLine', `${what}量測`, st, {Vertices:toPdfPts(i, pts), BS:bsDict(st),
     IT:def.closed ? 'PolygonDimension' : 'PolyLineDimension', Contents:PDFHexString.fromText(geom.label), PDFE_Measure:PDFHexString.fromText(JSON.stringify(ms)),
@@ -9457,7 +9491,7 @@ function drawToolDown(i, e){
     const first = POLY.pts[0];
     if (def.closed && first && POLY.pts.length >= 3 && Math.hypot(first.x - p.x, first.y - p.y) * S.scale < 9) { finishPoly(); return true; }
     const last = POLY.pts[POLY.pts.length - 1];
-    if (last && Math.hypot(last.x - p.x, last.y - p.y) * S.scale < 3) { finishPoly(); return true; }   // double-click on the last point finishes
+    if (last && Math.hypot(last.x - p.x, last.y - p.y) * S.scale < 3) { if (def.measure === 'dist') return true; finishPoly(); return true; }   // double-click on the last point finishes (a distance: its end is still to come)
     POLY.pts.push(e.shiftKey && last ? constrain45(last, p) : p);
     svg.innerHTML = previewMarkup(t, {pts:POLY.pts});
     if (def.measure === 'dist' && POLY.pts.length === 2) finishPoly();   // (a distance: its two ends)
@@ -9545,7 +9579,7 @@ function drawToolDown(i, e){
   return true;
 }
 pagesEl.addEventListener('pointermove', e => {
-  if (!POLY || S.tool !== 'polyline' && S.tool !== 'polygon') return;
+  if (!POLY || !DRAW_TOOLS[S.tool] || DRAW_TOOLS[S.tool].kind !== 'poly') return;
   const pel = e.target.closest && e.target.closest('.page'); if (!pel || +pel.dataset.i !== POLY.i) return;
   let p = snapPoint(POLY.i, pagePoint(POLY.i, e));
   const last = POLY.pts[POLY.pts.length - 1]; if (e.shiftKey && last) p = constrain45(last, p);
@@ -10269,7 +10303,7 @@ function regenAP(doc, i, dict, st, map = p => p, nb = null, prev = null){   // p
     geom = shapeGeom(dict, st, nb || vRect(i, turned ? turned.baseRect : numArr(dict.lookup(N_('Rect'), PDFArray))), nb ? null : prev);
   } else if (sub === 'Polygon' || sub === 'PolyLine') {
     const pts = flatPts(i, numArr(dict.lookup(N_('Vertices'), PDFArray))).map(map), ms = measureOf(dict);
-    geom = ms ? geomMeasure(pts, st, ms) : geomPoly(pts, st, sub === 'Polygon');
+    geom = ms ? geomMeasure(pts, st, ms, S.pages[i]) : geomPoly(pts, st, sub === 'Polygon');
     if (ms) dict.set(N_('Contents'), PDFHexString.fromText(geom.label));
     dict.set(N_('Vertices'), ctx.obj(toPdfPts(i, pts)));
   } else if (sub === 'Ink') {
@@ -10788,9 +10822,9 @@ async function commitGeom(i, a, strokes, label){
         st.head = names[0] !== '/None' ? 'both' : names[1] === '/ClosedArrow' ? 'closed' : 'open';
         geom = geomLine(strokes[0][0], strokes[0][1], st, names[1] !== '/None');
       } else if (sub === 'Ink') geom = geomInk(strokes, st);
-      else geom = geomPoly(strokes[0], st, sub === 'Polygon');
+      else { const ms = measureOf(dict); geom = ms ? geomMeasure(strokes[0], st, ms, S.pages[i]) : geomPoly(strokes[0], st, sub === 'Polygon'); if (ms) dict.set(N('Contents'), PDFHexString.fromText(geom.label)); }
       dict.set(N('Rect'), ctx.obj(visToPdf(i, geom.b).rect));
-      dict.set(N('AP'), ctx.obj({N:formAP(doc, geom.ops, geom.b.w, geom.b.h, S.pages[i].rot, gsRes(st))}));
+      dict.set(N('AP'), ctx.obj({N:formAP(doc, geom.ops, geom.b.w, geom.b.h, S.pages[i].rot, geom.res ? {...(gsRes(st) || {}), ...geom.res} : gsRes(st))}));
     } else {   // someone else's drawing: new geometry and frame; the viewer redraws it
       const pad = (st.width || 1) * 4 + 2, q = strokes.flat(), xs = q.map(p => p.x), ys = q.map(p => p.y);
       const b = {x:Math.min(...xs) - pad, y:Math.min(...ys) - pad, w:Math.max(...xs) - Math.min(...xs) + 2 * pad, h:Math.max(...ys) - Math.min(...ys) + 2 * pad};

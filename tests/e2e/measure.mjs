@@ -55,5 +55,21 @@ const big = await Ev(async () => { const a = window.__pdfapp, l = (await a.getAn
 await Ev(async b => { await window.__pdfapp.boxAnnot(0, b.id, {x:b.x, y:b.y, w:b.w * 2, h:b.h}); }, big); await win.waitForTimeout(2500);
 { const d = (await objs()).find(x => x.it === '/PolyLineDimension'); check('made larger (about twice as long): its value worked out again (about 20 m)', !!d && /(19|20|21)\.\d\d m/.test(d.c), d && d.c); }
 
+// the corners clicked crossing (a zigzag): the value stays on the shape, not thousands of points away
+await Ev(() => window.__pdfapp.setTool('measureArea')); await win.waitForTimeout(300);
+for (const [x, y] of [[500, 400], [600, 500], [600, 400], [500, 500.5]]) await click(x, y);
+await click(500, 400); await win.waitForTimeout(2500);
+{ const r = await Ev(async () => { const l = (await window.__pdfapp.getAnns(0)).filter(x => x.subtype === 'Polygon'); const a = l[l.length - 1]; return a && {x:a.x, y:a.y, w:a.w, h:a.h}; });
+  check('corners clicked crossing: the measure stays on the page, about the size of its corners', !!r && r.x > 450 && r.x + r.w < 650 && r.w < 200 && r.h < 200, r); }
+// the fill tool on the measured area: its value stays
+await Ev(() => window.__pdfapp.setTool('fill')); await win.waitForTimeout(300);
+await click(x0 + 20, y0 + 20); await win.waitForTimeout(2500);
+{ const a = (await objs()).find(x => x.it === '/PolygonDimension' && /50\.00/.test(x.c)); check('filled with the fill tool: its value still drawn', !!a && /50\.00 m\\262/.test(a.ap), a && a.ap.slice(-160)); }
+// a small value in a large unit: not 0.00
+await Ev(() => window.__pdfapp.setTool('measureDist')); await win.waitForTimeout(300);
+await Ev(() => { const s = document.querySelector('#hint #msScale'); s.value = '1'; s.dispatchEvent(new Event('input', {bubbles:true})); s.dispatchEvent(new Event('change', {bubbles:true})); });
+await click(100, 450); await click(100 + mm(4), 450); await win.waitForTimeout(2500);
+{ const o = await objs(), d = o.filter(x => x.it === '/PolyLineDimension').pop(); check('4 mm at 1:1 in m: 0.004 m (not 0.00 m)', !!d && /^0\.004 m$/.test(d.c), d && d.c); }
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 await app.evaluate(({app}) => app.exit(0)).catch(() => {});
