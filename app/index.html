@@ -1447,12 +1447,12 @@ const hasText = (bytes, str) => {   // whether the bytes hold this ASCII text an
   }
   return false;
 };
-async function readablePdf(bytes, name = ''){
+async function readablePdf(bytes, name = '', {ask = true} = {}){
   if (NO_DECRYPT || !DESK || !DESK.decryptPdf || !hasText(bytes, '/Encrypt')) return {bytes, state:'plain'};
   try {
     let r = await DESK.decryptPdf(bytes), pw = '';
     // a password needed to open it: asked for (a wrong one said so); cancelled: left as 'password'
-    for (let msg = ''; r && r.state === 'password';) {
+    for (let msg = ''; ask && r && r.state === 'password';) {
       const typed = await askPassword(name, msg); if (typed == null) return {bytes, state:'password'};
       pw = typed; r = await DESK.decryptPdf(bytes, pw); msg = '密碼不正確，請再試一次。';
     }
@@ -1986,7 +1986,7 @@ async function showCompare(){
     if (!e.target.closest('[data-pick]')) return;
     const list = await DESK.openDialog(), p = Array.isArray(list) ? list[0] : list; if (!p) return;
     if (WORD_EXT.test(p)) { toast('Word 檔請先開啟成分頁，再比對', 'err'); return; }
-    try { const r = await readLocal(p); if (!isPdfBytes(r.data)) { toast(`「${r.name}」不是 PDF 檔`, 'err'); return; } const rd = await readablePdf(r.data);
+    try { const r = await readLocal(p); if (!isPdfBytes(r.data)) { toast(`「${r.name}」不是 PDF 檔`, 'err'); return; } const rd = await readablePdf(r.data, r.name);
       if (rd.state !== 'plain' && rd.state !== 'decrypted') { toast(`「${r.name}」有密碼保護，無法比對`, 'err'); return; } file = picked = {name:r.name, bytes:rd.bytes}; paint(); }
     catch (_) { toast(`讀不到「${baseName(p)}」`, 'err'); }
   });
@@ -2440,7 +2440,7 @@ async function showMerge(){
       const list = await DESK.openDialog();
       for (const p of (Array.isArray(list) ? list : list ? [list] : [])) {
         if (WORD_EXT.test(p)) { toast('Word 檔請先開啟成分頁，再合併', 'err'); continue; }
-        try { const r = await readLocal(p); if (!isPdfBytes(r.data)) { toast(`「${r.name}」不是 PDF 檔`, 'err'); continue; } const rd = await readablePdf(r.data); if (rd.state === 'unsupported') { toast(`「${r.name}」有密碼保護，無法合併`, 'err'); continue; } items.push({name:r.name, bytes:rd.bytes, on:true}); } catch (err) { toast(`讀不到「${baseName(p)}」`, 'err'); }
+        try { const r = await readLocal(p); if (!isPdfBytes(r.data)) { toast(`「${r.name}」不是 PDF 檔`, 'err'); continue; } const rd = await readablePdf(r.data, r.name); if (rd.state === 'unsupported') { toast(`「${r.name}」有密碼保護，無法合併`, 'err'); continue; } items.push({name:r.name, bytes:rd.bytes, on:true}); } catch (err) { toast(`讀不到「${baseName(p)}」`, 'err'); }
       }
       paint();
     }
@@ -5467,8 +5467,8 @@ $('#fInsert').addEventListener('change', async e => {
 });
 // one source of pages for the insert picker: the chosen file, or a PDF inside it. 「限制編輯」 files are decrypted (their
 // pages could not be copied otherwise); one encrypted in a way that cannot be decrypted is refused
-async function insertSource(raw, name, worker){
-  const rd = await readablePdf(raw), bytes = rd.bytes;
+async function insertSource(raw, name, worker, {ask = true} = {}){   // (ask: a password asked for; not for the files inside a portfolio)
+  const rd = await readablePdf(raw, name, {ask}), bytes = rd.bytes;
   const src = await pdfjsLib.getDocument({...PDF_OPTS, data:bytes.slice(), worker}).promise;
   try {
     if (rd.state === 'unsupported') {
@@ -5504,7 +5504,7 @@ async function insertFromPdf(file){
       .sort((a, b) => String(a.filename).localeCompare(String(b.filename), 'zh-Hant', {numeric:true}));
     for (const a of atts) {
       if (!isPdfBytes(a.content)) { skipped.push(`${a.filename}（不是 PDF）`); continue; }
-      try { srcs.push(await insertSource(new Uint8Array(a.content), a.filename, worker)); }
+      try { srcs.push(await insertSource(new Uint8Array(a.content), a.filename, worker, {ask:false})); }
       catch (e) { skipped.push(`${a.filename}（${e && e.name === 'PasswordException' ? '需要密碼' : e && e.name === 'UnsupportedEncryption' ? '加密方式無法處理' : '讀不到'}）`); }
     }
   } catch (e) {
