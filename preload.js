@@ -4,6 +4,11 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('desktop', {
   ready: () => ipcRenderer.invoke('renderer-ready'),
+  win: {   // 多視窗
+    open: opts => ipcRenderer.invoke('win:open', opts),
+    take: () => ipcRenderer.invoke('win:take'),
+    info: () => ipcRenderer.invoke('win:info'),
+  },
   info: () => ipcRenderer.invoke('app:info'),
   openDialog: () => ipcRenderer.invoke('file:open-dialog'),
   readFile: (p, opts) => ipcRenderer.invoke('file:read', p, opts),

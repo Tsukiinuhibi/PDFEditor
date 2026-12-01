@@ -656,6 +656,8 @@ html[data-theme="dark"] .fi-hint{color:#f2a65a}
 .imgbox span{position:absolute;left:-2px;top:-20px;background:var(--seal);color:#fff;font-size:11px;padding:1px 6px;border-radius:3px 3px 0 0;white-space:nowrap}
 .imgbox:hover{background:rgba(200,55,29,.22)}
 .tool-extract .imgbox{display:block}
+.tab-ghost{position:fixed;z-index:120;pointer-events:none;padding:5px 10px;border-radius:6px;background:var(--surface);color:var(--ink);border:1px solid var(--line);box-shadow:0 6px 18px rgba(0,0,0,.2);font-size:12.5px;white-space:nowrap;max-width:60vw;overflow:hidden;text-overflow:ellipsis}
+.tab-ghost.out{background:#1c64d9;color:#fff;border-color:#1c64d9}
 .annhit{position:absolute;display:none;cursor:pointer;border-radius:2px}
 .fldhit{position:absolute;display:none;cursor:pointer;border-radius:2px}
 .tool-select .fldhit{display:block}
@@ -1508,11 +1510,11 @@ async function openInNewTab(bytes, name, handle, {t0 = null, ask = true} = {}){
   const pdf = S.pdf;
   pdf.getMetadata().then(m => { if (m && m.info && m.info.IsCollectionPresent) toast('這是 PDF 包：裡面的檔案在左側「附件」分頁，可以按〔開啟〕', 'long'); }).catch(() => {});
 }
-async function closeTab(i){
+async function closeTab(i, {moved = false} = {}){   // (moved: into another window — nothing asked)
   const d = docs[i]; if (!d) return false;
   if (isBusy()) { toast('正在處理中，請稍後再關閉分頁', 'err'); return false; }
   if (i === active && NUDGE) await flushNudge();   // (a nudge not written yet: written first)
-  if (docField(d, 'dirty')) {
+  if (!moved && docField(d, 'dirty')) {
     const v = await openModal({title:'關閉分頁', body:`<div style="max-width:400px">「${esc(docField(d, 'name'))}」有尚未儲存的修改。原檔不會被修改，要先另存新檔嗎？</div>`,
       buttons:[{label:'取消', value:null}, {label:'不儲存並關閉', value:'drop'}, {label:'另存新檔', value:'save', primary:true}]});
     if (!v) return false;
@@ -1554,9 +1556,10 @@ function renderTabs(){
     const nm = docField(d, 'name'), dirty = docField(d, 'dirty'), h = docField(d, 'handle');
     t.title = (h && h.path) || nm;
     t.innerHTML = `<span class="nm">${esc(nm)}</span>${dirty ? '<span class="dd" title="有未儲存的修改"></span>' : ''}<button class="x" title="關閉 (Ctrl+W)">×</button>`;
-    t.addEventListener('pointerdown', e => { if (e.button === 1) e.preventDefault(); });
+    t.addEventListener('pointerdown', e => { if (e.button === 1) e.preventDefault(); if (e.button === 0 && !e.target.closest('.x')) tabDragStart(e, d, t); });
     t.addEventListener('auxclick', e => { if (e.button === 1) closeTab(i); });
-    t.addEventListener('click', e => { if (e.target.closest('.x')) closeTab(i); else switchTab(i); });
+    t.addEventListener('click', e => { if (t._dragged) return; if (e.target.closest('.x')) closeTab(i); else switchTab(i); });
+    t.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); showTabMenu(e, d); });
     bar.appendChild(t);
   });
   const add = document.createElement('button'); add.className = 'dtab-add'; add.textContent = '+'; add.title = '開啟其他 PDF (Ctrl+O)';
@@ -1566,6 +1569,79 @@ function renderTabs(){
     ls.onclick = e => { e.stopPropagation(); if (ctx.style.display === 'block' && ctx.dataset.for === 'tl') { hideCtx(); return; } showTabList(ls); }; bar.appendChild(ls);
   }
   const on = bar.querySelector('.dtab.on'); if (on) on.scrollIntoView({block:'nearest', inline:'nearest'});
+  document.title = S.name ? `${S.name} - PDF 工作台` : 'PDF 工作台';   // (several windows: told apart in the taskbar)
+}
+/* 多視窗: a tab dragged — along the bar, put in its new place; down out of the bar (or out of the window), let go: the
+   document moves into a new window there. Its menu: 移到新視窗, 在新視窗左右並排 (the two windows side by side), 關閉. The
+   document moves whole: its bytes, name, file, changes not saved, undo and redo steps (moveTabToWindow → main
+   win:open → the new window's page takes it: adoptDoc). */
+function tabDragStart(e, d, el){
+  const x0 = e.clientX, y0 = e.clientY, bar = $('#tabbar').getBoundingClientRect(), canOut = !!(DESK && DESK.win);
+  let ghost = null, out = false, moved = false;
+  try { el.setPointerCapture(e.pointerId); } catch (_) {}
+  const mv = ev => {
+    if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 8) return;
+    moved = true;
+    out = canOut && (ev.clientY > bar.bottom + 60 || ev.clientY < 0 || ev.clientX < 0 || ev.clientX > innerWidth || ev.clientY > innerHeight);
+    if (!ghost) { ghost = document.createElement('div'); ghost.className = 'tab-ghost'; document.body.appendChild(ghost); }
+    const nm = docField(d, 'name');
+    ghost.textContent = out ? `放開：在新視窗開啟「${nm}」` : nm; ghost.classList.toggle('out', out);
+    ghost.style.left = Math.min(ev.clientX + 12, innerWidth - 40) + 'px'; ghost.style.top = Math.min(ev.clientY + 12, innerHeight - 30) + 'px';
+  };
+  const up = ev => {
+    el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
+    try { el.releasePointerCapture(ev.pointerId); } catch (_) {}
+    if (ghost) ghost.remove();
+    if (!moved) return;
+    el._dragged = true; setTimeout(() => { el._dragged = false; }, 0);   // (not also a click)
+    if (out && ev.type === 'pointerup') { moveTabToWindow(d, {at:{x:ev.screenX, y:ev.screenY}}); return; }
+    const over = [...document.querySelectorAll('#tabbar .dtab')].findIndex(t => { const r = t.getBoundingClientRect(); return ev.clientX >= r.left && ev.clientX <= r.right; });
+    const from = docs.indexOf(d); if (over >= 0 && from >= 0 && over !== from) moveTabTo(from, over);
+  };
+  el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+}
+function moveTabTo(from, to){
+  const cur = docs[active], [d] = docs.splice(from, 1); docs.splice(to, 0, d);
+  active = docs.indexOf(cur); renderTabs();
+}
+function showTabMenu(e, d){
+  const can = !!(DESK && DESK.win);
+  ctx.innerHTML = `<div class="hd">${esc(docField(d, 'name'))}</div>${can ? `<button data-tw="move">${icon('open')}移到新視窗</button><button data-tw="tile">${icon('vTwo')}在新視窗左右並排</button><hr>` : ''}<button data-tw="close">${icon('trash')}關閉分頁</button>`;
+  ctx.dataset.for = 'tm'; ctx.style.display = 'block'; ctxShownAt = performance.now();
+  ctx.style.left = Math.max(8, Math.min(e.clientX, innerWidth - ctx.offsetWidth - 8)) + 'px'; ctx.style.top = Math.max(8, Math.min(e.clientY, innerHeight - ctx.offsetHeight - 8)) + 'px';
+  ctx.onclick = ev => {
+    const b = ev.target.closest('[data-tw]'); if (!b) return; hideCtx();
+    if (b.dataset.tw === 'close') { const k = docs.indexOf(d); if (k >= 0) closeTab(k); }
+    else moveTabToWindow(d, {tile:b.dataset.tw === 'tile'});
+  };
+}
+// a document moved into a new window: everything of it handed over, then its tab here closed (nothing asked: it lives on)
+async function moveTabToWindow(d, o = {}){
+  if (!DESK || !DESK.win) return;
+  if (isBusy()) { toast('正在處理中，請稍後再試', 'err'); return; }
+  if (d === activeDoc()) { await flushNudge(); await closeNote(true); await flushPen(); await commitTextEditor(); if (TBE) return; }
+  if (!docs.includes(d)) return;
+  const h = docField(d, 'handle'), step = u => u && {bytes:u.bytes, signed:!!u.signed, cur:u.cur || 0, label:u.label || '', by:u.by || ''};
+  const adopt = {bytes:docField(d, 'bytes'), name:docField(d, 'name'), dirty:!!docField(d, 'dirty'), signed:!!docField(d, 'signed'), current:docField(d, 'current') || 0,
+    handle:h && h.path ? {path:h.path, name:h.name || docField(d, 'name'), orig:h.orig || null, recovered:!!h.recovered} : null,
+    undo:(docField(d, 'undo') || []).map(step), redo:(docField(d, 'redo') || []).map(step)};
+  busy(true, '移到新視窗…');
+  let ok = false;
+  try { ok = await DESK.win.open({adopt, tile:!!o.tile, at:o.at || null}); } catch (e) { toast('無法開新視窗：' + (e.message || e), 'err'); }
+  finally { busy(false); }
+  const k = docs.indexOf(d);
+  if (ok && k >= 0) await closeTab(k, {moved:true});
+}
+// (a new window) the document another window handed over
+async function adoptDoc(a){
+  const bytes = a.bytes instanceof Uint8Array ? a.bytes : new Uint8Array(a.bytes);
+  const h = a.handle && a.handle.path ? {...desktopHandle(a.handle.path, a.handle.name || a.name), ...(a.handle.orig ? {orig:a.handle.orig} : {}), ...(a.handle.recovered ? {recovered:true} : {})} : null;
+  busy(true, '開啟中…');
+  try { await openInNewTab(bytes, a.name, h); } finally { busy(false); }
+  S.dirty = !!a.dirty; S.signed = !!a.signed; S.undo = a.undo || []; S.redo = a.redo || [];
+  updateUI(); renderTabs();
+  if (a.current > 0) scrollToPage(clamp(a.current, 0, S.pages.length - 1));
+  if (S.dirty) backupDoc(activeDoc(), true);
 }
 // the list of open files: tick the ones to close (whole names; a click on 切換 goes to that tab)
 function showTabList(btn){
@@ -6091,6 +6167,7 @@ const actions = {
   imageUrl(){ return imageUrlDialog(); },
   print(){ return openPrint(); },
   fillForm(){ return showFillForm(); },
+  newWindow(){ if (DESK && DESK.win) return DESK.win.open({}); toast('新視窗只在電腦版程式裡有'); },
   protectPdf(){ return showProtect(); },
   batch(){ return showBatch(); },
   imagesToPdf(){ $('#fImgPdf').click(); },
@@ -9638,7 +9715,7 @@ document.addEventListener('pointerdown', e => { const m = $('#toolMenu'); if (m.
 /* buttons that gather a few related actions (加頁、旋轉、簽署): the main part repeats the one used last, ▾ lists them all */
 const ACTION_MENUS = {
   insert:[{tool:'image', ic:'insImg', label:'插入圖片', long:'插入圖片…（也可以把圖片檔拖到頁面上）'}, {tool:'link', ic:'link', label:'連結', long:'連結（網址、本文件的頁面、電子郵件）'}, {act:'imageUrl', ic:'web', label:'網址圖片', long:'從網址插入圖片…'}],   // (new items at the end: the last action is kept by its place)
-  openm:[{act:'open', ic:'open', label:'開啟', long:'開啟檔案…（Ctrl+O）'}, {act:'recent', ic:'open', label:'最近開啟', long:'最近開啟的檔案…'}, {act:'imagesToPdf', ic:'insImg', label:'圖片轉PDF', long:'用圖片建立 PDF…'}, {act:'compare', ic:'open', label:'比對版本', long:'和另一個版本比對…'}, {act:'openUrl', ic:'web', label:'從網址', long:'從網址開啟…（Ctrl+Shift+O）'}, {act:'fileInfo', ic:'image', label:'檔案資訊', long:'檔案資訊（開啟花的時間、圖片格式）…'}],
+  openm:[{act:'open', ic:'open', label:'開啟', long:'開啟檔案…（Ctrl+O）'}, {act:'recent', ic:'open', label:'最近開啟', long:'最近開啟的檔案…'}, {act:'newWindow', ic:'open', label:'新視窗', long:'開新視窗（分頁也可以拉出來成為新視窗，左右並排對照）'}, {act:'imagesToPdf', ic:'insImg', label:'圖片轉PDF', long:'用圖片建立 PDF…'}, {act:'compare', ic:'open', label:'比對版本', long:'和另一個版本比對…'}, {act:'openUrl', ic:'web', label:'從網址', long:'從網址開啟…（Ctrl+Shift+O）'}, {act:'fileInfo', ic:'image', label:'檔案資訊', long:'檔案資訊（開啟花的時間、圖片格式）…'}],
   output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'batch', ic:'copy', label:'批次處理', long:'批次處理多個檔案（頁碼浮水印、壓縮、加密）…'}, {act:'protectPdf', ic:'shield', label:'加密另存', long:'加密另存（設定開啟密碼、限制列印或複製）…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成可編輯的 Word 檔（.docx）…'}, {act:'compressPdf', ic:'toImage', label:'壓縮另存', long:'另存一份比較小的檔案…'}],
   pageAdd:[{act:'addPage', ic:'pageAdd', label:'加頁', long:'加入空白頁…'}, {act:'insertPdf', ic:'pageIns', label:'插入PDF', long:'從 PDF 插入頁面…'}, {tool:'cropPage', ic:'crop', label:'裁切頁面', long:'裁切頁面（拖曳框出要保留的範圍）'}, {act:'pageMarks', ic:'text', label:'頁碼浮水印', long:'頁碼、頁首頁尾、浮水印…'}, {act:'splitPdf', ic:'pageDel', label:'分割', long:'分割成多個 PDF…'}, {act:'mergePdf', ic:'pageIns', label:'合併', long:'合併多個 PDF…'}],
   rotate:[{act:'rotL', ic:'rotL', label:'左轉', long:'向左轉 90°'}, {act:'rotR', ic:'rotR', label:'右轉', long:'向右轉 90°'}],
@@ -14719,7 +14796,8 @@ window.addEventListener('drop', e => {
 window.addEventListener('beforeunload', e => { if (anyDirty()) { e.preventDefault(); e.returnValue = ''; } });
 $$('[data-need]').forEach(b => b.disabled = true);
 paintRecentWelcome();   // (the welcome screen at start: the recent files)
-if (DESK && DESK.recovery) { DESK.recovery.begin(BK_RUN); setInterval(() => backupTick(), BK_TICK); setTimeout(offerRecovery, 1200); }
+if (DESK && DESK.recovery) { DESK.recovery.begin(BK_RUN); setInterval(() => backupTick(), BK_TICK);
+  setTimeout(async () => { const info = DESK.win ? await DESK.win.info().catch(() => ({primary:true})) : {primary:true}; if (info.primary) offerRecovery(); }, 1200); }   // (only the first window offers)
 updateUI();
 
 /* ====================================================================
@@ -15256,7 +15334,11 @@ if (DESK) {
   });
   DESK.update.state().then(st => { if (st) { UPD.state = st; renderUpdate(); } });
   DESK.onOpenPath(p => queueOpenPath(p));
-  DESK.ready().then(async list => { for (const p of (list || [])) await openPath(p); });
+  DESK.ready().then(async list => {
+    const a = DESK.win && await DESK.win.take().catch(() => null);   // (a new window: the tab moved into it)
+    if (a) { try { await adoptDoc(a); } catch (e) { console.error(e); toast('無法開啟移過來的文件：' + (e.message || e), 'err'); } }
+    for (const p of (list || [])) await openPath(p);
+  });
 }
 /* ---------------- 顯示模式: follow the OS / dark / light ---------------- */
 const THEME_KEY = 'pdfeditor.theme';

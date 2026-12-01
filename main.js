@@ -6,15 +6,20 @@
  *  - "open with" (.pdf file association) and single-instance handling
  *  - automatic updates from GitHub Releases (electron-updater)
  */
-const { app, BrowserWindow, ipcMain, dialog, protocol, net, shell, Menu, nativeTheme, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, protocol, net, shell, Menu, nativeTheme, clipboard, screen } = require('electron');
 const path = require('path');
 const fs = require('fs/promises');
 const { pathToFileURL } = require('url');
 
 const isDev = !app.isPackaged;
-let win = null;
+let win = null;   // the window last used (Claude's calls and files opened from outside go to it)
+// 多視窗: every window and its own state — its page ready, loading, stopped (gone), its backups' run, the document handed
+// to it (adopt: a tab moved out of another window), whether it was the first (primary: the one that offers to restore)
+const wins = new Set(), wstate = new Map();
+const stOf = w => (w && !w.isDestroyed() && wstate.get(w.webContents.id)) || null;
+const targetWin = () => (win && !win.isDestroyed() ? win : [...wins].reverse().find(w => !w.isDestroyed()) || null);
+const winOf = e => (e && e.sender && BrowserWindow.fromWebContents(e.sender)) || targetWin();
 let pendingOpen = [];          // PDF paths waiting for the renderer
-let rendererReady = false, pageLoading = false, pageGone = false;   // (pageLoading / pageGone: for Claude's calls)
 
 protocol.registerSchemesAsPrivileged([{
   scheme: 'app',
@@ -34,20 +39,22 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', (_e, argv) => {
     pdfArgs(argv).forEach(queueOpen);
-    if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
+    const w = targetWin(); if (w) { if (w.isMinimized()) w.restore(); w.focus(); }
   });
 }
 function queueOpen(p) {
   const abs = path.resolve(p);
-  if (rendererReady && win) win.webContents.send('open-path', abs);
+  const w = targetWin(), st = stOf(w);
+  if (st && st.ready) w.webContents.send('open-path', abs);
   else pendingOpen.push(abs);
 }
 pdfArgs(process.argv).forEach(queueOpen);
 
 /* ---------------- window ---------------- */
-function createWindow() {
-  win = new BrowserWindow({
-    width: 1400, height: 900, minWidth: 900, minHeight: 600,
+function createWindow({ bounds = null, adopt = null } = {}) {
+  const w = new BrowserWindow({
+    width: bounds ? bounds.width : 1400, height: bounds ? bounds.height : 900, ...(bounds ? { x: bounds.x, y: bounds.y } : {}),
+    minWidth: 600, minHeight: 480,   // (half a 1280-wide screen: two windows side by side)
     title: 'PDF 工作台',
     backgroundColor: '#cfcbc2',
     icon: path.join(__dirname, 'build', 'icon.png'),
@@ -60,49 +67,83 @@ function createWindow() {
       spellcheck: false,
     },
   });
+  const id = w.webContents.id;
+  wins.add(w); wstate.set(id, { ready: false, loading: false, gone: false, run: null, adopt, primary: wins.size === 1 });
+  if (!win || win.isDestroyed()) win = w;
+  w.on('focus', () => { win = w; });
   Menu.setApplicationMenu(null);
-  win.loadURL('app://bundle/app/index.html');
+  w.loadURL('app://bundle/app/index.html');
 
   // links open in the real browser, never inside the app
-  win.webContents.setWindowOpenHandler(({ url }) => {
+  w.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
-  win.webContents.on('will-navigate', (e, url) => {
+  w.webContents.on('will-navigate', (e, url) => {
     if (!url.startsWith('app://')) { e.preventDefault(); if (/^https?:/i.test(url)) shell.openExternal(url); }
   });
 
   // the renderer blocks unload while there are unsaved edits; ask the user
-  win.webContents.on('will-prevent-unload', e => {
-    const choice = dialog.showMessageBoxSync(win, {
+  w.webContents.on('will-prevent-unload', e => {
+    const choice = dialog.showMessageBoxSync(w, {
       type: 'warning', buttons: ['不儲存並關閉', '取消'], defaultId: 1, cancelId: 1,
       title: 'PDF 工作台', message: '文件有尚未儲存的修改', detail: '關閉後這些修改將會遺失。',
     });
     if (choice === 0) e.preventDefault();
   });
 
-  if (process.env.PDFEDITOR_DEVTOOLS) win.webContents.openDevTools({ mode: 'detach' });
+  if (process.env.PDFEDITOR_DEVTOOLS) w.webContents.openDevTools({ mode: 'detach' });
   // Windows sends mouse side buttons (and some keyboards' back/forward keys) as app commands too;
   // the page decides whether a binding uses them
-  win.on('app-command', (_e, cmd) => send('app-command', cmd));
-  win.on('closed', () => { win = null; rendererReady = false; });
+  w.on('app-command', (_e, cmd) => { if (!w.isDestroyed()) w.webContents.send('app-command', cmd); });
+  w.on('closed', () => {   // (closed normally: its backups go; stopped: they stay for the next start)
+    const st = wstate.get(id); wins.delete(w); wstate.delete(id);
+    if (st && st.run && !st.gone) rcDropRun(st.run);
+    if (win === w) win = [...wins].reverse().find(x => !x.isDestroyed()) || null;
+  });
   // a Claude call waiting for the page: answered at once if the page reloads or stops (it would never answer)
-  win.webContents.on('did-start-loading', () => { pageLoading = true; dropClaudeCalls('PDF 工作台的畫面重新載入了，這個呼叫沒有完成'); });
-  win.webContents.on('did-stop-loading', () => { pageLoading = false; });
-  win.webContents.on('render-process-gone', () => { pageGone = true; recoveryKeep = true; dropClaudeCalls('PDF 工作台的畫面停止回應了，這個呼叫沒有完成'); });
+  const st = () => wstate.get(id) || {};
+  w.webContents.on('did-start-loading', () => { st().loading = true; if (win === w) dropClaudeCalls('PDF 工作台的畫面重新載入了，這個呼叫沒有完成'); });
+  w.webContents.on('did-stop-loading', () => { st().loading = false; });
+  w.webContents.on('render-process-gone', () => { const s0 = st(); s0.gone = true; if (s0.run) rcKeep.add(s0.run); if (win === w) dropClaudeCalls('PDF 工作台的畫面停止回應了，這個呼叫沒有完成'); });
+  return w;
 }
+// 多視窗: a new window — empty, or with a tab moved out of another (adopt: its document, given to it once its page asks);
+// at: where the tab was let go (the window there, as large as the one it came from); tile: the two side by side, each
+// half the screen the first is on
+ipcMain.handle('win:open', (e, opts) => {
+  const o = opts && typeof opts === 'object' ? opts : {}, from = winOf(e), fb = from ? from.getBounds() : { x: 80, y: 80, width: 1400, height: 900 };
+  const num = v => typeof v === 'number' && isFinite(v);
+  let bounds = null;
+  if (o.at && num(o.at.x) && num(o.at.y)) {
+    const d = screen.getDisplayNearestPoint({ x: Math.round(o.at.x), y: Math.round(o.at.y) }).workArea, ww = Math.min(fb.width, d.width), hh = Math.min(fb.height, d.height);
+    bounds = { x: Math.round(Math.max(d.x, Math.min(o.at.x - 160, d.x + d.width - ww))), y: Math.round(Math.max(d.y, Math.min(o.at.y - 20, d.y + d.height - hh))), width: ww, height: hh };
+  }
+  if (o.tile && from) {
+    const d = screen.getDisplayMatching(fb).workArea, half = Math.floor(d.width / 2);
+    if (from.isMaximized()) from.unmaximize();
+    if (from.isFullScreen()) from.setFullScreen(false);
+    from.setBounds({ x: d.x, y: d.y, width: half, height: d.height });
+    bounds = { x: d.x + half, y: d.y, width: d.width - half, height: d.height };
+  }
+  const w = createWindow({ bounds, adopt: o.adopt || null });
+  if (o.tile && bounds) w.setBounds(bounds);   // (some window managers place a new window themselves)
+  return true;
+});
+ipcMain.handle('win:take', e => { const st = wstate.get(e.sender.id); const a = st && st.adopt; if (st) st.adopt = null; return a || null; });
+ipcMain.handle('win:info', e => { const st = wstate.get(e.sender.id); return { primary: !!(st && st.primary), windows: wins.size }; });
 
 /* ---------------- IPC: files ---------------- */
-const send = (ch, payload) => { if (win && !win.isDestroyed()) win.webContents.send(ch, payload); };
+const send = (ch, payload) => { for (const w of wins) if (!w.isDestroyed()) w.webContents.send(ch, payload); };   // (every window)
 const toBuf = data => Buffer.from(data.buffer ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : data);
 
-ipcMain.handle('renderer-ready', () => {
-  rendererReady = true; pageLoading = false; pageGone = false;
+ipcMain.handle('renderer-ready', e => {
+  const st = wstate.get(e.sender.id); if (st) { st.ready = true; st.loading = false; st.gone = false; }
   const list = pendingOpen; pendingOpen = [];
   return list;
 });
-ipcMain.handle('file:open-dialog', async () => {
-  const r = await dialog.showOpenDialog(win, {
+ipcMain.handle('file:open-dialog', async e => {
+  const r = await dialog.showOpenDialog(winOf(e), {
     title: '開啟 PDF 或 Word 檔（可一次選擇多個檔案）', properties: ['openFile', 'multiSelections'],
     filters: [{ name: 'PDF 與 Word 文件', extensions: ['pdf', ...WORD_KINDS] }, { name: 'PDF 文件', extensions: ['pdf'] },
       { name: 'Word 文件', extensions: WORD_KINDS }, { name: '所有檔案', extensions: ['*'] }],
@@ -182,9 +223,11 @@ ipcMain.handle('pagecache:clear', async () => {   // → how many pictures were 
 const rcDir = () => path.join(app.getPath('userData'), 'recovery');
 const rcTokens = new Map();   // token → {id, gen, meta}
 const rcGen = new Map();      // id → how many times its backup was dropped (a write asked for before a drop is not kept)
-let recoveryRun = null, recoveryKeep = false;
+const rcKeep = new Set();   // runs whose window stopped: their backups stay for the next start
+const liveRuns = () => [...wstate.values()].filter(s => s.run && !s.gone).map(s => s.run);
 const rcId = id => typeof id === 'string' && /^[0-9a-z-]{1,64}$/i.test(id);
-ipcMain.handle('recovery:begin', (_e, run) => { if (rcId(run)) { recoveryRun = run; recoveryKeep = false; } });   // (a window loaded again after a crash: a new run)
+ipcMain.handle('recovery:begin', (e, run) => { const st = wstate.get(e.sender.id); if (st && rcId(run)) st.run = run; });   // (a window loaded again after a stop: a new run)
+function rcDropRun(run) { try { for (const n of require('fs').readdirSync(rcDir())) if (n.startsWith(run + '-')) require('fs').rmSync(path.join(rcDir(), n), { force: true }); } catch (_) {} }   // (a window loaded again after a crash: a new run)
 ipcMain.handle('recovery:url', (_e, id, meta) => {
   if (!rcId(id) || !meta || typeof meta !== 'object') return null;
   const t = require('crypto').randomBytes(16).toString('hex');
@@ -201,7 +244,7 @@ ipcMain.handle('recovery:drop', async (_e, id) => {
 ipcMain.handle('recovery:list', async () => {   // [{id, name, path, time, size, file}] of earlier runs
   const out = [];
   try {
-    const names = await fs.readdir(rcDir()), has = new Set(names), mine = n => recoveryRun && n.startsWith(recoveryRun + '-');
+    const runs = liveRuns(), names = await fs.readdir(rcDir()), has = new Set(names), mine = n => runs.some(r => n.startsWith(r + '-'));   // (a window open now: its own)
     // what an earlier run left half-written, or a backup without its notes (or notes without it): swept away
     for (const n of names) if (!mine(n) && (n.endsWith('.tmp') || (n.endsWith('.pdf') && !has.has(n.slice(0, -4) + '.json')) || (n.endsWith('.json') && !has.has(n.slice(0, -5) + '.pdf')))) await fs.unlink(path.join(rcDir(), n)).catch(() => {});
     for (const n of names) {
@@ -227,10 +270,7 @@ async function rcSave(tok, req){
   return new Response('ok');
 }
 // a normal quit: this run's backups go (a crash of the window keeps them)
-app.on('will-quit', () => {
-  if (!recoveryRun || recoveryKeep) return;
-  try { for (const n of require('fs').readdirSync(rcDir())) if (n.startsWith(recoveryRun + '-')) require('fs').rmSync(path.join(rcDir(), n), { force: true }); } catch (_) {}
-});
+app.on('will-quit', () => { liveRuns().forEach(r => { if (!rcKeep.has(r)) rcDropRun(r); }); });
 // a file read straight into the window: a one-time address (app://bundle/__file/<token>/…) the window fetches as a
 // stream — a large file copied through ipc messages is slow (600 MB: 10 s). Good for one read within a minute.
 const fileTokens = new Map();
@@ -261,14 +301,14 @@ ipcMain.handle('file:save-as', async (_e, suggested, data, opts) => {
   const avoid = ((opts && opts.avoid) || []).map(p => path.resolve(p).toLowerCase());
   let r;
   for (;;) {
-    r = await dialog.showSaveDialog(win, {
+    r = await dialog.showSaveDialog(winOf(_e), {
       title: '另存新檔', defaultPath: suggested,
       filters: [{ name: ext.toUpperCase() + ' 檔案', extensions: [ext] }, { name: '所有檔案', extensions: ['*'] }],
     });
     if (r.canceled || !r.filePath) return null;
     if (!avoid.includes(path.resolve(r.filePath).toLowerCase())) break;
     // never write over the file that was opened for editing
-    await dialog.showMessageBox(win, { type: 'warning', title: '不能覆蓋原檔', message: '不能存回原本的檔案', detail: '修改後的內容一律另存新檔，請換一個檔名或位置。', buttons: ['重新選擇'] });
+    await dialog.showMessageBox(winOf(_e), { type: 'warning', title: '不能覆蓋原檔', message: '不能存回原本的檔案', detail: '修改後的內容一律另存新檔，請換一個檔名或位置。', buttons: ['重新選擇'] });
     suggested = r.filePath.replace(/(\.[^.\\/]+)?$/, '_已編輯$1');
   }
   await fs.writeFile(r.filePath, toBuf(data));
@@ -323,12 +363,13 @@ const bridge = CL.createBridge({
   getKey: () => claudeSet && claudeSet.enabled ? claudeSet.key : '',
   onCall: () => { claudeLast = Date.now(); },
   handle: (tool, args) => new Promise(resolve => {
-    if (!win || win.isDestroyed()) return resolve({ error: 'PDF 工作台的視窗沒有開著' });
-    if (pageGone) return resolve({ error: 'PDF 工作台的畫面停止回應了。請關閉並重新開啟 PDF 工作台，再試一次。' });
-    if (pageLoading || !rendererReady) return resolve({ error: 'PDF 工作台的畫面正在載入，請稍後再試一次。' });
+    const w = targetWin(), st = stOf(w);
+    if (!w || !st) return resolve({ error: 'PDF 工作台的視窗沒有開著' });
+    if (st.gone) return resolve({ error: 'PDF 工作台的畫面停止回應了。請關閉並重新開啟 PDF 工作台，再試一次。' });
+    if (st.loading || !st.ready) return resolve({ error: 'PDF 工作台的畫面正在載入，請稍後再試一次。' });
     const id = ++claudeSeq, t = setTimeout(() => { claudeWait.delete(id); resolve({ error: 'PDF 工作台太久沒有完成（它可能正在等使用者處理某個視窗）' }); }, 170000);
     claudeWait.set(id, r => { clearTimeout(t); resolve(r); });
-    win.webContents.send('claude:call', id, tool, args);
+    w.webContents.send('claude:call', id, tool, args);
   }),
 });
 function dropClaudeCalls(why){ for (const [id, f] of claudeWait) { claudeWait.delete(id); f({ error: why }); } }
@@ -353,11 +394,11 @@ ipcMain.handle('file:choose-save', async (_e, suggested, opts) => {
   const ext = (path.extname(String(suggested)).slice(1) || 'bin').toLowerCase();
   const avoid = ((opts && opts.avoid) || []).map(p => path.resolve(p).toLowerCase());
   for (;;) {
-    const r = await dialog.showSaveDialog(win, { title: '另存新檔', defaultPath: suggested,
+    const r = await dialog.showSaveDialog(winOf(_e), { title: '另存新檔', defaultPath: suggested,
       filters: [{ name: ext.toUpperCase() + ' 檔案', extensions: [ext] }, { name: '所有檔案', extensions: ['*'] }] });
     if (r.canceled || !r.filePath) return null;
     if (!avoid.includes(path.resolve(r.filePath).toLowerCase())) { allowDir(path.dirname(r.filePath)); savedHere.add(path.resolve(r.filePath)); return r.filePath; }
-    await dialog.showMessageBox(win, { type: 'warning', title: '不能覆蓋原檔', message: '不能存到原本的檔案', detail: '請換一個檔名或位置。' });
+    await dialog.showMessageBox(winOf(_e), { type: 'warning', title: '不能覆蓋原檔', message: '不能存到原本的檔案', detail: '請換一個檔名或位置。' });
   }
 });
 // open a .docx this program saved (chosen with file:choose-save in this run) with the computer's default program
@@ -368,7 +409,7 @@ ipcMain.handle('export:default-dir', (_e, pdfPath, last) => {
   const pics = app.getPath('pictures'); allowDir(pics); return pics;
 });
 ipcMain.handle('export:choose-dir', async (_e, current, title) => {
-  const r = await dialog.showOpenDialog(win, {
+  const r = await dialog.showOpenDialog(winOf(_e), {
     title: typeof title === 'string' && title ? title.slice(0, 80) : '選擇圖片輸出位置', defaultPath: current || app.getPath('pictures'),
     properties: ['openDirectory', 'createDirectory', 'promptToCreate'],
   });
@@ -419,7 +460,7 @@ ipcMain.handle('app:capture', async e => {
 });
 ipcMain.handle('app:set-theme', (_e, t) => {
   nativeTheme.themeSource = ['system', 'light', 'dark'].includes(t) ? t : 'system';
-  if (win && !win.isDestroyed()) win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#141416' : '#cfcbc2');
+  for (const w of wins) if (!w.isDestroyed()) w.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#141416' : '#cfcbc2');
   return nativeTheme.shouldUseDarkColors;
 });
 ipcMain.handle('app:open-external', (_e, url) => { if (/^(https?:\/\/|mailto:)/i.test(String(url))) shell.openExternal(url); });
