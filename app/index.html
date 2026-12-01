@@ -1238,6 +1238,7 @@ const ICONS = {
   arrow:'M5 19 19 5M10 5h9v9',
   lineI:'M5 19 19 5',
   rectI:'M4 6h16v12H4z',
+  crop:'M6 2v16h16M2 6h16v16',
   ellipseI:'M12 12m-9 0a9 6 0 1 0 18 0a9 6 0 1 0-18 0',
   polylineI:'M3 18l5-9 5 5 4-9 4 4',
   polygonI:'M12 3l8 6-3 10H7L4 9z',
@@ -2567,6 +2568,43 @@ async function showCompress(){
     toast(`已另存壓縮版：${baseName(where)}（${fmtBytes(before)} → ${fmtBytes(bytes.length)}）`, 'long');
   } else await saveFile(fn, new Blob([bytes], {type:'application/pdf'}));
 }
+/* 裁切頁面 (加頁 ▾ → 裁切頁面, a tool): a box dragged on page i (as seen) is what stays of it — its /CropBox. The box
+   is kept as margins from the page's edges as seen, so each page it is put on (this one, all, odd, even, pages typed
+   in) loses the same margins, a turned page too; a page too small for them is left as it is. A page cropped again is
+   cropped within what shows. 還原整頁 (box null) takes /CropBox off: the whole /MediaBox shows. One undo step. */
+async function showCropPage(i, box){
+  if (!S.pdf) return;
+  const pg = S.pages[i], mm = v => Math.round(v * 25.4 / 72);
+  const body = document.createElement('div'); body.style.cssText = 'width:min(440px,84vw);display:grid;gap:8px';
+  body.innerHTML = (box ? `<div>保留框住的範圍：${mm(box.w)} × ${mm(box.h)} mm（每邊裁掉的寬度在每一頁都一樣）。套用到：</div>` : '<div>拿掉裁切，讓頁面恢復成完整的大小。套用到：</div>')
+    + `<label class="set-opt"><input type="radio" name="cpr" id="cpThis" checked> 這一頁（第 ${i + 1} 頁）</label>
+    <label class="set-opt"><input type="radio" name="cpr" id="cpAll"> 全部頁面</label>
+    <label class="set-opt"><input type="radio" name="cpr" id="cpOdd"> 單數頁</label>
+    <label class="set-opt"><input type="radio" name="cpr" id="cpEven"> 雙數頁</label>
+    <label class="set-opt"><input type="radio" name="cpr" id="cpSome"> 指定頁面：<input class="ex-in" id="cpSomeTxt" placeholder="例如 1-3, 5" style="width:140px"></label>`;
+  body.querySelector('#cpSomeTxt').onfocus = () => { body.querySelector('#cpSome').checked = true; };
+  const pick = () => { const q = id => body.querySelector(id).checked, n = S.pages.length;
+    if (q('#cpThis')) return [i];
+    const list = hfPages({range:q('#cpAll') ? 'all' : q('#cpOdd') ? 'odd' : q('#cpEven') ? 'even' : 'some', some:body.querySelector('#cpSomeTxt').value}, n);
+    if (!list.length) { toast('沒有選到任何頁面', 'err'); return undefined; }
+    return list; };
+  const targets = await openModal({title:box ? '裁切頁面' : '還原整頁', body, buttons:[{label:'取消', value:null}, {label:box ? '裁切' : '還原', primary:true, handler:pick}]});
+  if (!targets) return;
+  const m = box && {l:box.x, t:box.y, r:pg.w - box.x - box.w, b:pg.h - box.y - box.h};
+  let skipped = 0;
+  await mutate(box ? `已裁切 ${targets.length} 頁` : `已還原 ${targets.length} 頁`, doc => {
+    for (const j of targets) {
+      const page = doc.getPage(j), q = S.pages[j];
+      if (!box) { page.node.delete(PDFName.of('CropBox')); continue; }
+      const w = q.w - m.l - m.r, h = q.h - m.t - m.b;
+      if (w < 10 || h < 10) { skipped++; continue; }
+      const a = q.vp1.convertToPdfPoint(m.l, m.t), c = q.vp1.convertToPdfPoint(m.l + w, m.t + h);
+      const mb = page.getMediaBox(), x0 = Math.max(mb.x, Math.min(a[0], c[0])), y0 = Math.max(mb.y, Math.min(a[1], c[1])), x1 = Math.min(mb.x + mb.width, Math.max(a[0], c[0])), y1 = Math.min(mb.y + mb.height, Math.max(a[1], c[1]));
+      page.node.set(PDFName.of('CropBox'), doc.context.obj([x0, y0, x1, y1].map(v => +v.toFixed(3))));
+    }
+  });
+  if (skipped) toast(`有 ${skipped} 頁比框的範圍小，沒有裁切`, 'long');
+}
 /* 塗黑 (the 塗黑 tool, in 標示 ▾): boxes marked first (a red dashed square marked PDFE_Redact: moved, resized, deleted
    like any object), then 套用塗黑: each page with marks is drawn as one picture (300 dpi at most) with the boxes black
    and becomes that picture alone — its text, pictures, drawn lines and notes are no longer in the file at all (what was
@@ -3398,6 +3436,7 @@ function updateUI(){
 
 /* ---------------- tools ---------------- */
 const HINTS = {
+  cropPage:'在頁面上拖曳，框出要保留的範圍；放開後選擇要套用到哪些頁面（框外的部分會被裁掉，可以復原或「還原整頁」）',
   link:'在頁面上拖曳一個框（通常框住要點的那幾個字）建立連結：連到網址、本文件的某一頁或電子郵件。點一下已有的連結（藍色框）可以修改或刪除；任何工具下 Ctrl＋點連結都可以開啟它。',
   ocr:'在頁面上拖曳框選要辨識的區塊：PDF 本身的文字會直接取出，掃描檔或圖片會用影像辨識（OCR）；辨識結果可以修改後再複製。結果視窗的「字型」頁會比對出可能的字型。',
   extract:'點選紅框的圖片，或在頁面上拖曳框選（按住不放畫面會慢慢拉近）；放開後可拖曳把手慢慢拉大／縮小範圍，按 Enter 或「確定擷取」。',
@@ -3462,6 +3501,7 @@ function setTool(t){
     `<button class="cpick" data-hlpick="1" title="更多顏色（色環、滴管、我的最愛）" style="--c:${S.hlColor}"><i></i>▾</button>`;
   if (t === 'signature') extra = `<button data-h="resign">重新簽名</button>`;
   if (t === 'redact') { extra = `<button data-h="redact" disabled>套用塗黑</button>`; setTimeout(paintRedactCount, 0); }
+  if (t === 'cropPage') extra = `<button data-h="uncrop">還原整頁…</button>`;
   const swh = t === 'highlight' ? toolSwitcher(t) : '';
   h.classList.toggle('styl', !!swh);
   h.innerHTML = `${swh}<span${swh ? ' class="sb-tip"' : ''}>${HINTS[t]}</span><span class="sp"></span>${extra}<button data-h="done" title="回到選取工具（Esc，或在頁面空白處按右鍵）">完成 (Esc)</button>`;
@@ -3476,6 +3516,7 @@ $('#hint').addEventListener('click', e => {
   if (b.dataset.h === 'done') setTool('select');
   if (b.dataset.h === 'resign') openSigPad();
   if (b.dataset.h === 'redact') applyRedact();
+  if (b.dataset.h === 'uncrop') showCropPage(S.current, null);
   if (b.dataset.h === 'pickimg') chooseImage();
 });
 
@@ -4213,11 +4254,12 @@ pagesEl.addEventListener('pointerdown', e => {
   if (t === 'ocr') { e.preventDefault(); startOcrDraw(i, e); return; }
   if (t === 'link') { e.preventDefault(); startLinkDraw(i, e); return; }
   if (t === 'textbox') { e.preventDefault(); textboxDown(i, e); return; }
-  if (t === 'image' || t === 'highlight' || t === 'digisign' || t === 'redact') {
+  if (t === 'image' || t === 'highlight' || t === 'digisign' || t === 'redact' || t === 'cropPage') {
     e.preventDefault();
     const p0 = snapPoint(i, pagePoint(i, e));
     const d = document.createElement('div'); d.className = 'draft' + (t === 'highlight' ? ' hl' : '');
     if (t === 'redact') { d.style.background = 'rgba(220,30,30,.15)'; d.style.outline = '1.5px dashed #d61f1f'; }
+    if (t === 'cropPage') { d.style.outline = '2px dashed #1c64d9'; d.style.boxShadow = '0 0 0 9999px rgba(0,0,0,.28)'; }
     if (t === 'highlight') d.style.background = S.hlColor + '88';
     pel.querySelector('.ovl').appendChild(d);
     let box = {x:p0.x, y:p0.y, w:0, h:0};
@@ -4234,6 +4276,7 @@ pagesEl.addEventListener('pointerdown', e => {
       const pg = S.pages[i], tiny = box.w < 5 || box.h < 5;
       if (t === 'highlight') { if (!tiny) addHighlight(i, box); return; }
       if (t === 'redact') { if (!tiny) addRedactMark(i, box); return; }
+      if (t === 'cropPage') { if (box.w >= 10 && box.h >= 10) showCropPage(i, box); return; }
       if (t === 'image') { if (PENDING_IMG) insertImage(i, box.w < 8 ? {cx:p0.x, cy:p0.y} : box, PENDING_IMG); return; }
       if (tiny) { const dw = t === 'digisign' ? 190 : 200, dh = t === 'digisign' ? 64 : 60; box = {x:clamp(p0.x, 0, pg.w - dw), y:clamp(p0.y, 0, pg.h - dh), w:dw, h:dh}; }
       if (t === 'digisign') openDigiSign(i, box);
@@ -9211,8 +9254,8 @@ function toolSwitcher(t){
   return `<span class="tsw">${TOOL_GROUPS[g].map(x => `<button class="tsb${x === t ? ' on' : ''}" data-sw="${x}" title="${toolLabel(x)}">${icon(toolIcon(x))}<span>${SHORT[x] || toolLabel(x)}</span></button>`).join('')}</span>`;
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-sw]'); if (b) { e.stopPropagation(); setTool(b.dataset.sw); } }, true);
-const toolLabel = t => DRAW_TOOLS[t] ? DRAW_TOOLS[t].label : t === 'highlight' ? '區域螢光筆' : t === 'redact' ? '塗黑' : t;
-const toolIcon = t => DRAW_TOOLS[t] ? DRAW_TOOLS[t].ic : t === 'highlight' ? 'hl' : t === 'redact' ? 'rectI' : 'select';
+const toolLabel = t => DRAW_TOOLS[t] ? DRAW_TOOLS[t].label : t === 'highlight' ? '區域螢光筆' : t === 'redact' ? '塗黑' : t === 'cropPage' ? '裁切頁面' : t;
+const toolIcon = t => DRAW_TOOLS[t] ? DRAW_TOOLS[t].ic : t === 'highlight' ? 'hl' : t === 'redact' ? 'rectI' : t === 'cropPage' ? 'crop' : 'select';
 function showToolMenu(btn, which){
   const m = $('#toolMenu');
   if (m.style.display === 'block' && m.dataset.w === which) { m.style.display = 'none'; return; }
@@ -9228,7 +9271,7 @@ const ACTION_MENUS = {
   insert:[{tool:'image', ic:'insImg', label:'插入圖片', long:'插入圖片…（也可以把圖片檔拖到頁面上）'}, {tool:'link', ic:'link', label:'連結', long:'連結（網址、本文件的頁面、電子郵件）'}, {act:'imageUrl', ic:'web', label:'網址圖片', long:'從網址插入圖片…'}],   // (new items at the end: the last action is kept by its place)
   openm:[{act:'open', ic:'open', label:'開啟', long:'開啟檔案…（Ctrl+O）'}, {act:'recent', ic:'open', label:'最近開啟', long:'最近開啟的檔案…'}, {act:'compare', ic:'open', label:'比對版本', long:'和另一個版本比對…'}, {act:'openUrl', ic:'web', label:'從網址', long:'從網址開啟…（Ctrl+Shift+O）'}, {act:'fileInfo', ic:'image', label:'檔案資訊', long:'檔案資訊（開啟花的時間、圖片格式）…'}],
   output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成可編輯的 Word 檔（.docx）…'}, {act:'compressPdf', ic:'toImage', label:'壓縮另存', long:'另存一份比較小的檔案…'}],
-  pageAdd:[{act:'addPage', ic:'pageAdd', label:'加頁', long:'加入空白頁…'}, {act:'insertPdf', ic:'pageIns', label:'插入PDF', long:'從 PDF 插入頁面…'}, {act:'pageMarks', ic:'text', label:'頁碼浮水印', long:'頁碼、頁首頁尾、浮水印…'}, {act:'splitPdf', ic:'pageDel', label:'分割', long:'分割成多個 PDF…'}, {act:'mergePdf', ic:'pageIns', label:'合併', long:'合併多個 PDF…'}],
+  pageAdd:[{act:'addPage', ic:'pageAdd', label:'加頁', long:'加入空白頁…'}, {act:'insertPdf', ic:'pageIns', label:'插入PDF', long:'從 PDF 插入頁面…'}, {tool:'cropPage', ic:'crop', label:'裁切頁面', long:'裁切頁面（拖曳框出要保留的範圍）'}, {act:'pageMarks', ic:'text', label:'頁碼浮水印', long:'頁碼、頁首頁尾、浮水印…'}, {act:'splitPdf', ic:'pageDel', label:'分割', long:'分割成多個 PDF…'}, {act:'mergePdf', ic:'pageIns', label:'合併', long:'合併多個 PDF…'}],
   rotate:[{act:'rotL', ic:'rotL', label:'左轉', long:'向左轉 90°'}, {act:'rotR', ic:'rotR', label:'右轉', long:'向右轉 90°'}],
   sign:[{tool:'signature', ic:'pen', label:'手寫簽名', long:'手寫簽名'}, {act:'fillForm', ic:'text', label:'填表單', long:'填寫表單欄位…'}, {tool:'digisign', ic:'shield', label:'數位簽章', long:'數位簽章（憑證）'}, {act:'attach', ic:'clip', label:'附加檔案', long:'附加檔案到 PDF 內'}],
 };
