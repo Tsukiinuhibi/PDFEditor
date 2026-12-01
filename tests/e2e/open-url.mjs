@@ -169,8 +169,11 @@ await Ev(() => { window.__busySeen = false; new MutationObserver(() => { if (doc
 await openUrl(`${BASE}/files/a.pdf`); await go();
 const busySeen = await Ev(() => window.__busySeen);
 await openUrl(`${BASE}/locked.pdf`); await go();
+await win.waitForSelector('#pwAsk', {timeout:10000}).catch(() => {});
+const asked = await Ev(() => !!document.querySelector('#pwAsk'));
+await Ev(() => { const b = document.querySelector('#pwAsk [data-pw="cancel"]'); b && b.click(); }); await win.waitForTimeout(800);
 const tLocked = await toasts();
-check('opening a downloaded PDF shows the busy sign; one that needs a password says so', busySeen && tLocked.some(x => /密碼/.test(x)) && (await tabs()).length === nT4 + 1, {busySeen, tLocked, tabs:(await tabs()).length});
+check('opening a downloaded PDF shows the busy sign; one that needs a password asks for it (cancelled: said so, no tab)', busySeen && asked && tLocked.some(x => /密碼/.test(x)) && (await tabs()).length === nT4 + 1, {busySeen, asked, tLocked, tabs:(await tabs()).length});
 // Ctrl+Shift+O pressed twice quickly: one window; Esc closes it and nothing is left behind
 await win.keyboard.press('Control+Shift+O'); await win.keyboard.press('Control+Shift+O'); await win.waitForTimeout(800);
 const twice = await dlg(); await win.keyboard.press('Escape'); await win.waitForTimeout(500);
