@@ -120,7 +120,7 @@ await win.setInputFiles('#fInsert', ENC('r6-userpw.pdf')); await win.waitForTime
 check('a file that needs a password: the password asked for', await Ev(() => !!document.querySelector('#pwAsk') && /需要密碼/.test(document.querySelector('#pwAsk').textContent)));
 await Ev(() => document.querySelector('#pwAsk [data-pw="cancel"]').click()); await win.waitForTimeout(3000);
 let t = await Ev(() => [...document.querySelectorAll('#toasts .toast')].map(x => x.textContent));
-check('…cancelled: 「此 PDF 受密碼保護，無法匯入」, no picker', t.some(x => x.includes('受密碼保護')) && !(await Ev(() => !!document.querySelector('#ppGrid'))), t);
+check('…cancelled: 「此 PDF 受密碼保護，無法匯入」, no picker', t.some(x => x.includes('受密碼保護')) && !(await Ev(() => document.querySelector('#mask').classList.contains('show') && !!document.querySelector('#ppGrid'))), t);
 await win.setInputFiles('#fInsert', ENC('r6-userpw.pdf')); await win.waitForTimeout(2500);
 await Ev((pw => { const i = document.querySelector('#pwAsk input'); i.value = pw; document.querySelector('#pwAsk [data-pw="ok"]').click(); }), 'secret');
 await win.waitForSelector('#ppGrid .pp-card', {timeout:20000}).catch(() => {}); await win.waitForTimeout(2500);

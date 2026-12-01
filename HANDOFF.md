@@ -595,6 +595,14 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 - **比對兩個版本**（〔開啟 ▾〕→〔比對版本〕；`showCompare`、`showCompareResult`、`cmpDiff`、`pixelDiff`）：目前的文件和另一個開著的分頁或磁碟上的 PDF 逐頁比（第 k 頁對第 k 頁）。文字：pdf.js 的文字切成字（中文一字一個），去掉頭尾相同的部分後做 LCS（超過 400 萬格就整段當不同）；畫面：兩頁用同一比例畫小（寬 600 px 以內），6 px 方格比色差，相鄰的方格合成一個框。結果視窗左邊頁面清單，右邊兩張圖加紅框、文字差異（只在另一版：紅色刪除線；只在目前的文件：綠色底線）。另一份用自己的 PDFWorker 開，視窗關掉就 destroy。
 - 測試：`forms.mjs`、`forms-tricky.mjs`、`compare.mjs`。
 
+### 3.9.42 書籤、裁切頁面、圖片轉 PDF、加密另存與有密碼的 PDF（v4.18.0）
+- **書籤**（側邊〔書籤〕分頁，`#p-marks`；`bmRead`、`bmWrite`、`bmTarget`、`bmNamed`、`bmEdit`、`bmAction`、`bmStartAdd`、`bmRename`、`buildMarksPanel`）：/Outlines 讀成樹（迴圈或共用節點在回來處切斷，超過 2 萬個標成 truncated、不能改）。點了跳到它的頁（頁參照或頁碼、/Dests 或 /Names 的具名目的地、GoTo 動作），連續檢視時捲到 /XYZ、/FitH 指的高度。每個修改一步復原：整棵重寫（每個書籤新的字典，保留舊的 /Dest、/A、/C、/F、/SE 等，重新連結並算 /Count；舊的留給 pruneUnused）。選取（`bmSel`）每個分頁各自記；收合狀態（`bmFold`，以路徑記）在 `bmEdit` 裡跟著節點搬。做不到的（最上面再往上、最外層再往外）先用 geoDoc 判斷，不進 mutate。〔＋ 新增〕先出輸入框，Enter 才寫入，沒打字就點別處不新增。
+- **裁切頁面**（工具 `cropPage`，〔加頁 ▾〕；`showCropPage`）：拖曳的框換成「看到的頁面四邊各裁多少」，套用到這頁／全部／單數／雙數／指定頁（`hfPages`），每頁用自己的 `vp1` 換回 PDF 座標，夾在 MediaBox 內寫成 /CropBox（已裁過的頁在看得到的範圍內再裁）。放不下的頁跳過（全部放不下就不算修改）。〔還原整頁〕刪掉頁面自己的 /CropBox；頁面樹上有繼承的 /CropBox 時改成在頁面上寫 MediaBox。
+- **用圖片建立 PDF**（〔開啟 ▾〕→〔圖片轉PDF〕，`#fImgPdf`、`showImagesToPdf`）：A4／Letter 依圖片直放橫放、圖片等比縮放置中，或原圖大小（96 dpi）；邊界 0／10 mm；開成未存的新分頁「圖片.pdf」。`loadImageFile` 改了：JPEG 有 EXIF 轉向（`jpegOrientation`）時用 img 元素畫正再存 JPEG（插入圖片也一起修好）。
+- **加密另存**（〔輸出 ▾〕，`showProtect`；`pdfcrypt.js` `encryptPdf`、IPC `pdf:encrypt`）：AES-256（V5 R6），檔案金鑰隨機，U/UE/O/OE/Perms 照 ISO 32000-2；每個字串和串流用檔案金鑰 AES-CBC（隨機 IV），簽章字典的 /Contents 不加密，存成沒有物件串流的檔案。密碼照輸入的 UTF-8（pdf.js、qpdf 也是這樣用）。沒給權限密碼時用隨機的。仍加密的檔、有讀不懂物件的檔拒絕；有數位簽章先問；之前先寫入未完成的編輯、問尚未套用的塗黑。
+- **有密碼的 PDF**：`decryptPdf(bytes, password)`／`fileKey(enc, id0, password)` 接受開啟密碼或權限密碼（R2–R6；AES-256 時照原樣和 NFKC 兩種都試，回傳成功的那個給 pdf.js 比對用）。`readablePdf(bytes, name, {ask})` 需要密碼時用 `askPassword`（自己的 `#pwAsk` 視窗，蓋在其他視窗上，不會把合併／比對視窗換掉）；取消時 `openInNewTab` 丟 `PasswordCancelled`。Claude 的 `pdf_open` 用 `ask:false`，回報需要密碼；PDF 包裡的檔案也不問。用密碼開啟的檔案顯示解密後的內容（另存不會有密碼）。
+- 測試：`bookmarks.mjs`、`crop-pages.mjs`、`images-to-pdf.mjs`、`pdf-protect.mjs`（含 pikepdf 交叉驗證），`encrypted-open.mjs`、`insert-pdf.mjs` 改成問密碼的新行為。
+
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
 - 檢視列（v1.0.25）：`#viewbar` 的項目不會被壓縮（`flex-shrink:0`）。`fitViewbar()`（ResizeObserver）在放不下時依序加上 `c1`～`c5`：拿掉「縮放」「檢視」小標籤、縮放按鈕只留圖示、檢視模式只留圖示（「封面單獨」→「封面」）、輔助工具與圖層只留圖示、縮小間距；還是放不下就用滾輪左右捲動（`wheelSideways`，和上方工具列共用）。按鈕文字包在 `<span class="vt">` 裡，新增按鈕時也要這樣包。
