@@ -933,6 +933,14 @@ html[data-page="sepia"] .tbveil{filter:sepia(.55) saturate(1.2) brightness(.95)}
 .ly-tools button{height:26px;padding:0 7px;white-space:nowrap;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);font-size:12px;cursor:pointer}
 .ly-tools button:hover,.ly-adopt:hover{background:#fff3bf;color:#1f2328}
 .ly-list{display:flex;flex-direction:column;gap:2px}
+.bm-bar{display:flex;flex-wrap:wrap;gap:4px;padding:6px 6px 4px}
+.bm-list{padding:2px 4px 8px}
+.bm-row{display:flex;align-items:center;min-height:28px;border-radius:6px;border:1px solid transparent;cursor:pointer;user-select:none;font-size:12.5px;color:var(--ink)}
+.bm-row:hover{background:var(--hover)}
+.bm-row.on{background:rgba(28,100,217,.12);border-color:rgba(28,100,217,.45)}
+.bm-c{width:16px;flex:none;text-align:center;color:var(--ink2)}
+.bm-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 4px 4px 0}
+input.bm-ren{flex:1;min-width:0;font:inherit;margin-right:4px}
 .ly-row{display:flex;align-items:center;gap:2px;height:30px;padding:0 4px 0 0;border-radius:6px;border:1px solid transparent;cursor:pointer;user-select:none;font-size:12.5px;color:var(--ink)}
 .ly-row:hover{background:var(--hover)}
 .ly-row.act{background:rgba(28,100,217,.12);border-color:rgba(28,100,217,.45)}
@@ -1084,6 +1092,7 @@ html[data-page="sepia"] .tbveil{filter:sepia(.55) saturate(1.2) brightness(.95)}
   <aside class="side" id="side">
     <div class="tabs">
       <button class="tab on" data-tab="thumbs">縮圖</button>
+      <button class="tab" data-tab="marks">書籤</button>
       <button class="tab" data-tab="images">圖片</button>
       <button class="tab" data-tab="anns">註解</button>
       <button class="tab" data-tab="atts">附件</button>
@@ -1091,6 +1100,7 @@ html[data-page="sepia"] .tbveil{filter:sepia(.55) saturate(1.2) brightness(.95)}
       <button class="tab" data-tab="find">搜尋</button>
     </div>
     <div class="panel on" id="p-thumbs"></div>
+    <div class="panel" id="p-marks"></div>
     <div class="panel" id="p-images"></div>
     <div class="panel" id="p-anns"></div>
     <div class="panel" id="p-atts"></div>
@@ -1516,7 +1526,7 @@ function showWelcome(){
   pagesEl.innerHTML = ''; S.els = []; S.st = []; S.pos = []; S.rows = [];
   $('#welcome').style.display = ''; paintRecentWelcome();
   $$('[data-need]').forEach(b => b.disabled = true);
-  $('#p-thumbs').innerHTML = ''; ['images', 'anns', 'atts'].forEach(t => { const pn = $('#p-' + t); pn.innerHTML = ''; delete pn.dataset.ver; });
+  $('#p-thumbs').innerHTML = ''; ['images', 'anns', 'atts', 'marks'].forEach(t => { const pn = $('#p-' + t); pn.innerHTML = ''; delete pn.dataset.ver; });
   setTool('select'); $('#hint').classList.remove('show');
   updateUI();
 }
@@ -11313,15 +11323,17 @@ function showTab(t){
   if (t === 'images') buildImagesPanel();
   if (t === 'anns') buildAnnsPanel();
   if (t === 'atts') buildAttsPanel();
+  if (t === 'marks') buildMarksPanel();
   if (t === 'layers') buildLayersPanel();
   if (t === 'find') buildFindPanel();
   if (t === 'thumbs') updatePager();
 }
 $$('.tab').forEach(b => b.onclick = () => showTab(b.dataset.tab));
 setTimeout(wireLayersPanel, 0);
+setTimeout(wireMarksPanel, 0);
 function refreshPanels(){
   const on = $('.panel.on').id.slice(2);
-  if (on === 'images') buildImagesPanel(); if (on === 'anns') buildAnnsPanel(); if (on === 'atts') buildAttsPanel(); if (on === 'layers') buildLayersPanel(); if (on === 'find') buildFindPanel();
+  if (on === 'images') buildImagesPanel(); if (on === 'anns') buildAnnsPanel(); if (on === 'atts') buildAttsPanel(); if (on === 'marks') buildMarksPanel(); if (on === 'layers') buildLayersPanel(); if (on === 'find') buildFindPanel();
 }
 
 let thumbObs = null;
@@ -11487,6 +11499,191 @@ async function buildAttsPanel(){
     d.querySelector('[data-x=rm]').onclick = async () => { if (await confirmDlg('移除附件', `確定要從 PDF 中移除「${a.filename}」？`, '移除')) removeAttachment(a.filename); };
     panel.appendChild(d);
   });
+}
+
+/* ====================================================================
+   書籤 (the side panel's 書籤 tab): the document's /Outlines as a tree. A bookmark clicked goes to its page (a page
+   reference or page number, a named destination in /Dests or the /Names tree, a GoTo action); ＋ adds one at the page
+   shown, after the one chosen (its name typed first: Enter keeps it, Esc drops it); double-click renames; 刪除, ↑ ↓,
+   ← (out of its parent, right after it) and → (into the one above, last) change it; 指到這頁 points it at the page
+   shown. Each change is one undo step: the outline is written again (each bookmark a new dictionary keeping its old
+   entries — destination, action, colour, style — and new links and /Count; the old ones are left for pruneUnused).
+   Which bookmarks are open in the panel starts from the file (/Count > 0) and is the panel's own after that.
+   ==================================================================== */
+let BM_SEL = null;   // the chosen bookmark (its path: "0", "0.1"…)
+const BM_FOLD = new WeakMap(), bmFold = () => { const d = activeDoc(); let f = BM_FOLD.get(d); if (!f) BM_FOLD.set(d, f = new Map()); return f; };   // path → open
+const BM_LINKS = ['Parent', 'Prev', 'Next', 'First', 'Last', 'Count'];
+// the outline: [{ref, dict, open, kids}] (a loop in the links is cut where it comes back)
+function bmRead(doc){
+  const ctx = doc.context, o = doc.catalog.lookupMaybe(N_('Outlines'), PDFDict); if (!o) return [];
+  const seen = new Set();
+  const walk = first => {
+    const out = []; let it = first;
+    while (it instanceof PDFRef && !seen.has(it.toString()) && seen.size < 20000) {
+      seen.add(it.toString()); const d = ctx.lookup(it); if (!(d instanceof PDFDict)) break;
+      const c = d.lookup(N_('Count'));
+      out.push({ref:it, dict:d, open:!!(c && c.asNumber && c.asNumber() > 0), kids:walk(d.get(N_('First')))});
+      it = d.get(N_('Next'));
+    }
+    return out;
+  };
+  return walk(o.get(N_('First')));
+}
+const bmTitle = d => { const t = d && d.lookup(N_('Title')); return t && t.decodeText ? t.decodeText() : ''; };
+// a named destination: /Dests (a name) or the /Names /Dests tree (a string)
+function bmNamed(doc, name){
+  const key = name.decodeText();
+  if (name instanceof PDFName) { const dd = doc.catalog.lookupMaybe(N_('Dests'), PDFDict); return dd ? dd.lookup(PDFName.of(key)) : null; }
+  const names = doc.catalog.lookupMaybe(N_('Names'), PDFDict), root = names && names.lookupMaybe(N_('Dests'), PDFDict); if (!root) return null;
+  const stack = [root], seen = new Set();
+  while (stack.length && seen.size < 5000) {
+    const n = stack.pop(); if (seen.has(n)) continue; seen.add(n);
+    const arr = n.lookupMaybe(N_('Names'), PDFArray);
+    if (arr) for (let k = 0; k + 1 < arr.size(); k += 2) { const kk = arr.lookup(k); if (kk && kk.decodeText && kk.decodeText() === key) return arr.lookup(k + 1); }
+    const kids = n.lookupMaybe(N_('Kids'), PDFArray); if (kids) kids.asArray().forEach(r => { const c = doc.context.lookup(r); if (c instanceof PDFDict) stack.push(c); });
+  }
+  return null;
+}
+// where a bookmark goes: its page's index, or null (another file, a web address, nowhere)
+function bmTarget(doc, d){
+  let dest = d.lookup(N_('Dest'));
+  if (!dest) { const a = d.lookup(N_('A')); if (a instanceof PDFDict && String(a.get(N_('S'))) === '/GoTo') dest = a.lookup(N_('D')); }
+  if (dest instanceof PDFName || dest instanceof PDFString || dest instanceof PDFHexString) dest = bmNamed(doc, dest);
+  if (dest instanceof PDFDict) dest = dest.lookup(N_('D'));
+  if (!(dest instanceof PDFArray) || !dest.size()) return null;
+  const p = dest.get(0);
+  if (p instanceof PDFRef) { const k = doc.getPages().findIndex(pg => pg.ref.toString() === p.toString()); return k >= 0 ? k : null; }
+  if (p instanceof PDFNumber) { const k = p.asNumber(); return k >= 0 && k < doc.getPageCount() ? k : null; }
+  return null;
+}
+// the outline written again from the tree ([{dict, title?, dest?, open, kids}])
+function bmWrite(doc, tree){
+  const ctx = doc.context;
+  if (!tree.length) { doc.catalog.delete(N_('Outlines')); return; }
+  const shown = nodes => nodes.reduce((t, n) => t + 1 + (n.open && n.kids.length ? shown(n.kids) : 0), 0);
+  const build = (nodes, parent) => {
+    const refs = nodes.map(() => ctx.nextRef());
+    nodes.forEach((n, k) => {
+      const d = ctx.obj({});
+      if (n.dict) for (const [key, v] of n.dict.entries()) if (!BM_LINKS.includes(key.decodeText())) d.set(key, v);
+      if (n.title != null) d.set(N_('Title'), PDFHexString.fromText(n.title));
+      if (n.dest) { d.set(N_('Dest'), n.dest); d.delete(N_('A')); }
+      d.set(N_('Parent'), parent);
+      if (k) d.set(N_('Prev'), refs[k - 1]);
+      if (k < nodes.length - 1) d.set(N_('Next'), refs[k + 1]);
+      if (n.kids.length) { const c = build(n.kids, refs[k]); d.set(N_('First'), c[0]); d.set(N_('Last'), c[c.length - 1]); d.set(N_('Count'), ctx.obj(n.open ? shown(n.kids) : -shown(n.kids))); }
+      ctx.assign(refs[k], d);
+    });
+    return refs;
+  };
+  const rootRef = ctx.nextRef(), top = build(tree, rootRef);
+  ctx.assign(rootRef, ctx.obj({Type:'Outlines', First:top[0], Last:top[top.length - 1], Count:shown(tree)}));
+  doc.catalog.set(N_('Outlines'), rootRef);
+}
+// a path's place: {list, k, node, parent (path)}
+function bmAt(tree, path){
+  const ks = String(path).split('.').map(Number); let list = tree, node = null, parent = null;
+  for (let j = 0; j < ks.length; j++) { node = list[ks[j]]; if (!node) return null; if (j < ks.length - 1) { parent = ks.slice(0, j + 1).join('.'); list = node.kids; } }
+  return {list, k:ks[ks.length - 1], node, parent};
+}
+// a change to the outline in one undo step; fn(tree, doc) changes the tree and gives the path to choose after it
+async function bmEdit(label, fn){
+  let sel = BM_SEL;
+  const ok = await mutate(label, doc => { const tree = bmRead(doc), r = fn(tree, doc); if (r === false) return false; sel = r; bmWrite(doc, tree); });
+  if (ok) { BM_SEL = sel ?? null; buildMarksPanel(); }
+  return ok;
+}
+// the page shown as a destination: its top left, at the zoom the reader has
+function bmDestHere(doc){
+  const i = S.current, pg = S.pages[i], [x, y] = pg.vp1.convertToPdfPoint(0, 0);
+  return doc.context.obj([doc.getPage(i).ref, N_('XYZ'), +x.toFixed(2), +y.toFixed(2), null]);
+}
+async function bmAction(a){
+  if (a === 'add') return bmStartAdd();
+  if (BM_SEL == null) { toast('請先點選一個書籤'); return; }
+  const at = BM_SEL;
+  if (a === 'del') return bmEdit('已刪除書籤', tree => { const p = bmAt(tree, at); if (!p) return false; p.list.splice(p.k, 1); return p.list.length ? (p.parent ? `${p.parent}.${Math.min(p.k, p.list.length - 1)}` : String(Math.min(p.k, p.list.length - 1))) : p.parent; });
+  if (a === 'up' || a === 'down') return bmEdit('已移動書籤', tree => {
+    const p = bmAt(tree, at), j = p && p.k + (a === 'up' ? -1 : 1); if (!p || j < 0 || j >= p.list.length) return false;
+    [p.list[p.k], p.list[j]] = [p.list[j], p.list[p.k]]; return (p.parent ? p.parent + '.' : '') + j; });
+  if (a === 'in') return bmEdit('已移動書籤', tree => {
+    const p = bmAt(tree, at); if (!p || p.k === 0) { toast('上面沒有可以放進去的書籤'); return false; }
+    const host = p.list[p.k - 1]; p.list.splice(p.k, 1); host.kids.push(p.node); host.open = true;
+    const hp = (p.parent ? p.parent + '.' : '') + (p.k - 1); bmFold().set(hp, true); return `${hp}.${host.kids.length - 1}`; });
+  if (a === 'out') return bmEdit('已移動書籤', tree => {
+    const p = bmAt(tree, at); if (!p || !p.parent) { toast('這個書籤已經在最外層'); return false; }
+    const q = bmAt(tree, p.parent); p.list.splice(p.k, 1); q.list.splice(q.k + 1, 0, p.node);
+    if (!p.list.length) q.node.open = false;
+    return (q.parent ? q.parent + '.' : '') + (q.k + 1); });
+  if (a === 'here') return bmEdit(`已把書籤指到第 ${S.current + 1} 頁`, (tree, doc) => { const p = bmAt(tree, at); if (!p) return false; p.node.dest = bmDestHere(doc); return at; });
+}
+// ＋: a row to type the new bookmark's name in, after the one chosen (or last); Enter writes it, Esc drops it
+function bmStartAdd(){
+  if (!S.pdf) return;
+  const panel = $('#p-marks'), page = S.current, sel = BM_SEL, after = sel != null && panel.querySelector(`.bm-row[data-id="${sel}"]`);
+  panel.querySelector('.empty-note')?.remove();
+  const row = document.createElement('div'); row.className = 'bm-row on'; row.style.paddingLeft = after ? after.style.paddingLeft : '4px';
+  const inp = document.createElement('input'); inp.className = 'bm-ren'; inp.value = `第 ${page + 1} 頁`;
+  row.innerHTML = '<span class="bm-c"></span>'; row.appendChild(inp);
+  if (after) { let last = after; const d = +after.dataset.depth; for (let n = after.nextElementSibling; n && n.classList.contains('bm-row') && +n.dataset.depth > d; n = n.nextElementSibling) last = n; last.after(row); }
+  else panel.querySelector('.bm-list').appendChild(row);
+  inp.focus(); inp.select();
+  let done = false;
+  const fin = ok => {
+    if (done) return; done = true;
+    const title = inp.value.trim();
+    if (!ok || !title) { buildMarksPanel(); return; }
+    bmEdit('已新增書籤', (tree, doc) => {
+      const node = {dict:null, title, dest:doc.context.obj([doc.getPage(page).ref, N_('XYZ'), null, +S.pages[page].vp1.convertToPdfPoint(0, 0)[1].toFixed(2), null]), open:false, kids:[]};
+      const p = sel != null ? bmAt(tree, sel) : null;
+      if (p) { p.list.splice(p.k + 1, 0, node); return (p.parent ? p.parent + '.' : '') + (p.k + 1); }
+      tree.push(node); return String(tree.length - 1);
+    });
+  };
+  inp.onkeydown = ev => { ev.stopPropagation(); if (ev.key === 'Enter') fin(true); if (ev.key === 'Escape') fin(false); };
+  inp.onblur = () => fin(true);
+}
+function bmRename(row){
+  const t = row.querySelector('.bm-t'), id = row.dataset.id, inp = document.createElement('input');
+  inp.className = 'bm-ren'; inp.value = t.textContent; t.replaceWith(inp); inp.focus(); inp.select();
+  let done = false;
+  const fin = ok => { if (done) return; done = true; const v = inp.value.trim();
+    if (ok && v && v !== t.textContent) bmEdit('已修改書籤名稱', tree => { const p = bmAt(tree, id); if (!p) return false; p.node.title = v; return id; }); else buildMarksPanel(); };
+  inp.onkeydown = ev => { ev.stopPropagation(); if (ev.key === 'Enter') fin(true); if (ev.key === 'Escape') fin(false); };
+  inp.onblur = () => fin(true);
+}
+async function buildMarksPanel(){
+  const panel = $('#p-marks'), ver = S.version;
+  if (!S.pdf) { panel.innerHTML = '<div class="empty-note">尚未開啟檔案</div>'; return; }
+  let doc; try { doc = await geoDoc(); } catch (_) { return; }
+  if (ver !== S.version) return;
+  const tree = bmRead(doc), fold = bmFold(), rows = [];
+  const walk = (nodes, depth, pre) => nodes.forEach((n, k) => {
+    const id = pre + k, open = fold.has(id) ? fold.get(id) : n.open;
+    rows.push(`<div class="bm-row${id === BM_SEL ? ' on' : ''}" data-id="${id}" data-depth="${depth}" style="padding-left:${4 + depth * 14}px"><span class="bm-c">${n.kids.length ? (open ? '▾' : '▸') : ''}</span><span class="bm-t" title="${esc(bmTitle(n.dict))}">${esc(bmTitle(n.dict) || '（無標題）')}</span></div>`);
+    if (n.kids.length && open) walk(n.kids, depth + 1, id + '.');
+  });
+  walk(tree, 0, '');
+  if (BM_SEL != null && !bmAt(tree, BM_SEL)) BM_SEL = null;
+  panel.innerHTML = `<div class="bm-bar"><button class="mini" data-bm="add" title="在目前這頁加書籤">＋ 新增</button><button class="mini" data-bm="del" title="刪除（連同裡面的書籤）">刪除</button>
+    <button class="mini" data-bm="up" title="往上">↑</button><button class="mini" data-bm="down" title="往下">↓</button><button class="mini" data-bm="out" title="移到外面一層">←</button><button class="mini" data-bm="in" title="放進上面那個書籤裡">→</button>
+    <button class="mini" data-bm="here" title="改成指到目前這頁">指到這頁</button></div>
+    <div class="bm-list">${rows.join('') || '<div class="empty-note">這份文件沒有書籤。按「＋ 新增」在目前這頁加一個。</div>'}</div>`;
+}
+function wireMarksPanel(){
+  const p = $('#p-marks');
+  p.addEventListener('click', async e => {
+    const b = e.target.closest('[data-bm]'); if (b) { bmAction(b.dataset.bm); return; }
+    const row = e.target.closest('.bm-row[data-id]'); if (!row || e.target.closest('input')) return;
+    const id = row.dataset.id;
+    if (e.target.closest('.bm-c') && row.querySelector('.bm-c').textContent) { const f = bmFold(); f.set(id, row.querySelector('.bm-c').textContent !== '▾'); buildMarksPanel(); return; }
+    BM_SEL = id; p.querySelectorAll('.bm-row').forEach(r => r.classList.toggle('on', r === row));
+    const doc = await geoDoc(), at = bmAt(bmRead(doc), id); if (!at) return;
+    const i = bmTarget(doc, at.node.dict);
+    if (i == null) { toast('這個書籤沒有指到這份文件的頁面'); return; }
+    scrollToPage(i);
+  });
+  p.addEventListener('dblclick', e => { const t = e.target.closest('.bm-t'); if (t) bmRename(t.closest('.bm-row')); });
 }
 
 /* ====================================================================
