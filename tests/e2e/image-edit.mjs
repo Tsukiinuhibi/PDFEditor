@@ -120,7 +120,7 @@ const see = async (i, x, y) => {
 };
 const tool = async t => { await Ev(t => window.__pdfapp.setTool(t), t); await win.waitForTimeout(300); };
 const settle = () => win.waitForTimeout(2200);
-const pick = async (i, b) => { await tool('extract'); const xy = await see(i, b.x + b.w / 2, b.y + b.h / 2); await win.waitForTimeout(400); await win.mouse.click(...xy); await win.waitForTimeout(600); };
+const pick = async (i, b) => { await tool('extract'); const xy = await see(i, b.x + b.w / 2, b.y + b.h / 2); await win.waitForTimeout(400); if (b.w * b.h >= .8 * 595 * 842) await win.mouse.dblclick(...xy); else await win.mouse.click(...xy); await win.waitForTimeout(600); };   // (a scan: no red box; a double-click selects it)
 const bar = () => Ev(() => [...document.querySelectorAll('.xbar:not(.abar) button')].map(b => b.dataset.x));
 const modal = () => Ev(() => document.querySelector('#mask').classList.contains('show') ? {title:document.querySelector('#modal .mh').textContent, body:document.querySelector('#modal .mb').textContent, buttons:[...document.querySelectorAll('#modal .mf button')].map(b => b.textContent.trim())} : null);
 const press = async label => { await win.click(`#modal .mf button:has-text("${label}")`); await settle(); };

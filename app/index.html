@@ -3628,6 +3628,7 @@ async function ensureOverlay(i){
     ovl.appendChild(d);
   });
   imgsP.then(imgs => { if (ver !== S.version || !ovl.isConnected) return; ovl.querySelectorAll('.imgbox').forEach(n => n.remove()); imgs.forEach((b, k) => {
+    if (pageSized(i, b)) return;   // (a scan: no red box over the whole page; a double-click selects it)
     const d = document.createElement('div'); d.className = 'imgbox';
     d.style.left = pct(b.x, pg.w); d.style.top = pct(b.y, pg.h); d.style.width = pct(b.w, pg.w); d.style.height = pct(b.h, pg.h);
     d.innerHTML = `<span>圖片 ${k + 1}${b.nw ? ' · ' + b.nw + '×' + b.nh : ''}</span>`;
@@ -3789,7 +3790,7 @@ const HINTS = {
   cropPage:'在頁面上拖曳，框出要保留的範圍；放開後選擇要套用到哪些頁面。框外的部分只是不顯示、不列印，內容仍在檔案裡（要刪除敏感內容請用「塗黑」）；可以復原或「還原整頁」',
   link:'在頁面上拖曳一個框（通常框住要點的那幾個字）建立連結：連到網址、本文件的某一頁或電子郵件。點一下已有的連結（藍色框）可以修改或刪除；任何工具下 Ctrl＋點連結都可以開啟它。',
   ocr:'在頁面上拖曳框選要辨識的區塊：PDF 本身的文字會直接取出，掃描檔或圖片會用影像辨識（OCR）；辨識結果可以修改後再複製。結果視窗的「字型」頁會比對出可能的字型。',
-  extract:'點選紅框的圖片，或在頁面上拖曳框選（按住不放畫面會慢慢拉近）；放開後可拖曳把手慢慢拉大／縮小範圍，按 Enter 或「確定擷取」。',
+  extract:'像截圖一樣，在頁面上拖曳框出要擷取的範圍（按住不放畫面會慢慢拉近）；放開後可拖曳把手調整，按 Enter 或「確定擷取」。也可以點紅框裡的圖片。整頁請用〔另存新檔〕；掃描頁的整張圖要刪除或更換請按兩下。',
   note:'在頁面上點一下新增便利貼並直接輸入文字；點頁面上的便利貼圖示可開啟、編輯。',
   hlText:'從文字上拖曳選取要高亮的文字。', strike:'從文字上拖曳選取要加刪除線的文字。', underline:'從文字上拖曳選取要加底線的文字。',
   arrow:'拖曳畫出箭頭（按住 Shift 以 15° 為單位）。', line:'拖曳畫出線條（按住 Shift 以 15° 為單位）。',
@@ -4273,8 +4274,12 @@ function markSnap(i, xs, ys){
   xs.filter(v => v != null).forEach(x => { const d = document.createElement('div'); d.className = 'snapline v'; d.style.left = x / pg.w * 100 + '%'; gdl.appendChild(d); snapMarks.push(d); });
   ys.filter(v => v != null).forEach(y => { const d = document.createElement('div'); d.className = 'snapline h'; d.style.top = y / pg.h * 100 + '%'; gdl.appendChild(d); snapMarks.push(d); });
 }
+// a picture over (nearly) the whole page — a scanned page: 擷取圖片 is a screenshot of what is dragged out, so it gets no
+// red box, a click does not select it and dragged boxes are not pulled to its edges (the whole page is 另存新檔's job);
+// a double-click still selects it (to delete or replace it)
+const pageSized = (i, b) => { const pg = S.pages[i]; return !!pg && b.w * b.h >= .8 * pg.w * pg.h; };
 function imageEdges(i){
-  const r = imgResolved.get(S.version + ':' + i) || [];
+  const r = (imgResolved.get(S.version + ':' + i) || []).filter(b => !pageSized(i, b));
   return {x:r.flatMap(b => [b.x, b.x + b.w]), y:r.flatMap(b => [b.y, b.y + b.h])};
 }
 function snapPoint(i, p, {images = false, mark = true} = {}){
@@ -4387,6 +4392,7 @@ function confirmXSel(){
   cancelXSel(true);
   openCrop(i, b, meta.k ?? -1);
 }
+let XCLICK = null;   // the last plain click with 擷取圖片 (another one soon after, in the same place: a double-click)
 function startExtractDraw(i, e){
   const view0 = XS ? XS.meta.view0 : saveViewState();
   const hitImg = e.target.closest && e.target.closest('.imgbox');
@@ -4411,6 +4417,14 @@ function startExtractDraw(i, e){
     if (box.w < 5 || box.h < 5) {
       if (hitImg) {   // a click on a detected image: select it, keeping its native resolution
         const k = +hitImg.dataset.k, b = (imgResolved.get(S.version + ':' + i) || [])[k];
+        if (b) { showXSel(i, {x:b.x, y:b.y, w:b.w, h:b.h}, {view0, ppt:nativeScale(b), k, full:b.full}); return; }
+      }
+      // a double-click on a scan: the scan itself (the top one under the pointer), to delete or replace it
+      const now = performance.now(), last = XCLICK; XCLICK = {i, t:now, x:e.clientX, y:e.clientY};
+      if (last && last.i === i && now - last.t < 500 && Math.hypot(last.x - e.clientX, last.y - e.clientY) < 8) {
+        XCLICK = null;
+        const all = imgResolved.get(S.version + ':' + i) || [], q = pagePointXY(i, e.clientX, e.clientY);
+        const k = all.findLastIndex(b => pageSized(i, b) && q.x >= b.x && q.x <= b.x + b.w && q.y >= b.y && q.y <= b.y + b.h), b = all[k];
         if (b) { showXSel(i, {x:b.x, y:b.y, w:b.w, h:b.h}, {view0, ppt:nativeScale(b), k, full:b.full}); return; }
       }
       restoreViewState(view0); return;
