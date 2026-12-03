@@ -1,6 +1,6 @@
 # PDF 工作台（PDFEditor）交接文件
 
-這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新：2026-11-16，最新發布版本是 **v4.20.1**。
+這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新：2026-11-16，最新發布版本是 **v4.21.0**。
 
 ---
 
@@ -628,6 +628,34 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 - 小圖片照舊：紅框、點一下選整張、從它上面拖曳是自由框選。
 - 測試：`extract-screenshot.mjs`；`image-edit.mjs` 的 `pick` 對整頁圖改按兩下。
 
+### 3.9.46 直接儲存（v4.21.0）
+- 使用者要求：「預設是另存新檔但還是可以選擇直接儲存檔案」。預設不變（`saveAsNew`），直接儲存只能是使用者自己選的。
+- **設定**：`SAVE` = `{mode:'saveAs'|'over', ask}`，存在 `pdfeditor.save.v1`（〔設定〕→〔存檔〕；`storage` 事件同步其他視窗；設定檔匯入時 `SETTING_SHAPE` 檢查）。
+- **按鈕**：`savem` 分割按鈕（另存新檔／儲存），主按鈕跟著 `SAVE.mode`（`lastActOf` 特別處理，`FIXED_MENUS` 不記最近用的）。
+- **動作**：
+  - `actions.save`（Ctrl+S、主按鈕）：依設定走 `saveOver` 或 `saveAsNew`；`readyToSave` 先收尾正在打的字／筆畫／塗黑。
+  - `saveOverBlock()`：沒有 `S.handle.path`、`handle.word`（路徑是 Word 檔）、不是 .pdf、瀏覽器版 → 改另存新檔。
+- **`saveOver()`**：`SAVE.ask` 或 `handle.locked`（用密碼開的）時先問（〔取消〕〔改用另存新檔〕〔儲存〕＋「以後不要再問」）。
+- **`writeOver()`**：
+  - 先 `pruneUnused`，簽章文件除外。
+  - 呼叫 `DESK.saveOver(path, bytes, {expect:handle.stamp, force})`。
+  - 回 `changed` 時問〔仍要覆蓋〕。
+  - 成功後更新 `stamp`；存檔期間又改了就保持未存。
+- **`stamp`**：`stampHandle`，在開檔（`openInNewTab`）和另存後讀 `file:stat` 的時間與大小。`stamp`、`locked`、`word` 跟著移到新視窗帶過去。
+- **main.js**：
+  - `file:save-over`：只收 .pdf、要已存在的檔案；先複製到 `userData/originals/<毫秒>-<檔名>`（`pruneOriginals`：30 天、最多 200 個，依檔名的時間）；暫存檔加 rename；被鎖住時回「正被其他程式開著」。
+  - `file:stat`、`originals:open`。
+- **關閉分頁**：可以存回原檔時多一個〔儲存〕。
+- **審查後補強**：
+  - `saveOverRun` 一開始就固定文件、handle 和 bytes；每個詢問視窗關掉後 `stillHere` 確認還是同一個分頁，不是就不存（避免問的時候從檔案總管開了別的檔案，把別的內容寫進去）。
+  - `SAVING_OVER`：一次只存一個。
+  - `stamp` 在 `openPath` 讀檔前先取；`openInNewTab` 只補沒有 stamp、也不是恢復的。沒有 stamp 時 main 回 `{changed:true, unknown:true}`，問「無法確認」。
+  - 自動備份的 meta 多記 `cur`（現在存的檔案，另存過就是新檔）和 `stamp`；恢復的文件直接儲存寫回 `cur`，而且一定先問（`h.recovered`）。
+  - `handle.locked`：`true` 是用密碼開的，`'perm'` 是限制編輯，兩種都會先問並說明。
+  - main.js：`realpath`（捷徑指向的檔案）、唯讀檔不寫、原檔備份最多 2 GB、錯誤訊息說明備份在哪裡。
+- **不變的**：Claude 增益集的 `pdf_save_as` 仍只另存；`file:save-as` 仍擋另存到原檔。
+- 測試：`save-over.mjs`。
+
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
 - 檢視列（v1.0.25）：`#viewbar` 的項目不會被壓縮（`flex-shrink:0`）。`fitViewbar()`（ResizeObserver）在放不下時依序加上 `c1`～`c5`：拿掉「縮放」「檢視」小標籤、縮放按鈕只留圖示、檢視模式只留圖示（「封面單獨」→「封面」）、輔助工具與圖層只留圖示、縮小間距；還是放不下就用滾輪左右捲動（`wheelSideways`，和上方工具列共用）。按鈕文字包在 `<span class="vt">` 裡，新增按鈕時也要這樣包。
@@ -812,6 +840,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | 4.19.0 | 量測距離與面積、批次處理（見 3.9.43）|
 | 4.20.0 | 多視窗與左右並排、直接輸入頁碼（見 3.9.44）|
 | 4.20.1 | 擷取圖片改成像截圖一樣（見 3.9.45）|
+| 4.21.0 | 直接儲存（見 3.9.46）|
 
 ---
 
