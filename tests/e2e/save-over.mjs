@@ -99,5 +99,65 @@ await Ev(() => { window.__pdfapp.S.handle.word = false; window.__pdfapp.S.handle
 await win.keyboard.press('Control+s'); await win.waitForTimeout(800);
 { const m = await modal(); check('a file opened with a password: asked, told the saved file will have no password', !!m && /密碼/.test(m.body), m); if (m) await press('取消'); }
 
+// ---- (review) ------------------------------------------------------------------------------------------------------
+const openPath = async p => { await app.evaluate(({BrowserWindow}, p) => BrowserWindow.getAllWindows()[0].webContents.send('open-path', p), p); await win.waitForTimeout(2500); };
+const setAsk = async on => { await Ev(() => { window.__pdfapp.actions.settings(); }); await win.waitForTimeout(400); await Ev(() => document.querySelector('[data-st="save"]').click()); await win.waitForTimeout(200);
+  await Ev(on => { const c = document.querySelector('.set-pane input[name="saveAsk"]'); if (c.checked !== on) c.click(); }, on); await Ev(() => [...document.querySelectorAll('#modal .mf button')].pop().click()); await win.waitForTimeout(300); };
+fs.writeFileSync(P('甲.pdf'), await make('Alpha', 2)); fs.writeFileSync(P('乙.pdf'), await make('Beta', 3)); fs.writeFileSync(P('丙.pdf'), await make('Gamma', 2));
+// another file opened (double-clicked in Explorer) while 直接儲存 asks: never its content into this file
+await setAsk(true);
+await openPath(P('甲.pdf')); await rotate();
+await Ev(() => { window.__pdfapp.actions.saveOver(); }); await win.waitForTimeout(800);
+await openPath(P('乙.pdf'));
+if (await modal()) await press('儲存');
+await win.waitForTimeout(1000);
+check('(review) another file opened while 直接儲存 asks: 甲.pdf never gets 乙.pdf\'s pages', await pages(P('甲.pdf')) === 2 && await pages(P('乙.pdf')) === 3, {a:await pages(P('甲.pdf')), b:await pages(P('乙.pdf'))});
+await setAsk(false);
+// no record of the file's time (not known when it was opened): asked as if it changed
+await openPath(P('丙.pdf')); await rotate();
+await Ev(() => { window.__pdfapp.S.handle.stamp = null; window.__pdfapp.actions.saveOver(); }); await win.waitForTimeout(800);
+{ const m = await modal(); check('(review) not known whether the file changed since: asked before writing over it', !!m && /無法確認|其他程式/.test(m.body), m); if (m) await press('取消'); }
+check('…取消: 丙.pdf untouched', JSON.stringify(await rot(P('丙.pdf'))) === '[0,0]');
+// saved twice at once (Ctrl+S pressed twice quickly): no error, written once
+await Ev(() => { window.__pdfapp.S.handle.stamp = undefined; }); await Ev(async () => { const st = await window.desktop.statFile(window.__pdfapp.S.handle.path); window.__pdfapp.S.handle.stamp = st; });
+await toasts();
+await Ev(() => { window.__pdfapp.actions.saveOver(); window.__pdfapp.actions.saveOver(); }); await win.waitForTimeout(2500);
+{ const t = await toasts(); check('(review) 儲存 twice at once: no error, the file written', !t.some(x => /失敗|不能寫入/.test(x)) && JSON.stringify(await rot(P('丙.pdf'))) === '[90,0]', {t, r:await rot(P('丙.pdf'))}); }
+// moved to a new window: a change made by another program before the move is still noticed
+await rotate(); fs.writeFileSync(P('丙.pdf'), await make('Gamma changed', 5));
+const nw = app.waitForEvent('window');
+await Ev(() => { const t = [...document.querySelectorAll('.dtab')].find(x => /丙/.test(x.textContent)); t.dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, clientX:200, clientY:100})); });
+await win.waitForTimeout(300); await Ev(() => [...document.querySelectorAll('#ctx button')].find(b => /移到新視窗/.test(b.textContent)).click());
+const w2 = await nw; await w2.waitForFunction(() => !!(window.__pdfapp && window.__pdfapp.S.pages.length), null, {timeout:30000}); await w2.waitForTimeout(2000);
+await w2.evaluate(() => { window.__pdfapp.actions.saveOver(); }); await w2.waitForTimeout(1000);
+{ const m = await w2.evaluate(() => document.querySelector('#mask').classList.contains('show') ? document.querySelector('#modal .mb').textContent : null);
+  check('(review) moved to a new window: the change by another program (before the move) is still noticed', !!m && /其他程式/.test(m), m);
+  if (m) await w2.click('#modal .mf button:has-text("取消")'); }
+check('…the other program\'s version stays', await pages(P('丙.pdf')) === 5);
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 await app.evaluate(({app}) => app.exit(0)).catch(() => {});
+
+// ---- (review) a document recovered after a crash, saved as another file before: 儲存 goes to that file ----------------
+{ fs.writeFileSync(P('原始.pdf'), await make('Source', 2)); const src = fs.readFileSync(P('原始.pdf'));
+  const r1 = await launchPath(P('原始.pdf')); const w = await r1.app.firstWindow();
+  await w.waitForFunction(() => !!(window.__pdfapp && window.__pdfapp.S.pages.length), null, {timeout:30000}); await w.waitForTimeout(1500);
+  await r1.app.evaluate(({dialog}, TMP) => { dialog.showSaveDialog = async () => ({canceled:false, filePath:TMP + '/另存.pdf'}); }, TMP);
+  await w.evaluate(() => window.__pdfapp.actions.rotR()); await w.waitForTimeout(1500);
+  await w.evaluate(() => window.__pdfapp.actions.saveAsNew()); await w.waitForTimeout(2000);
+  const saved = fs.readFileSync(P('另存.pdf'));
+  await w.evaluate(() => window.__pdfapp.actions.rotR()); await w.waitForTimeout(1500);
+  await w.evaluate(() => window.__pdfapp.backupNow()); await w.waitForTimeout(1500);
+  r1.app.process().kill('SIGKILL'); await new Promise(r => setTimeout(r, 1500));   // (a crash: the backup stays)
+  const r2 = await launchPath(P('丙.pdf'), {keepRecovery:true}); const w3 = await r2.app.firstWindow();
+  await w3.waitForFunction(() => !!(window.__pdfapp && window.__pdfapp.S.pages.length), null, {timeout:30000}); await w3.waitForTimeout(2500);
+  if (await w3.evaluate(() => document.querySelector('#mask').classList.contains('show'))) { await w3.click('#modal .mf button:has-text("恢復")'); await w3.waitForTimeout(3000); }
+  await w3.evaluate(() => { const t = [...document.querySelectorAll('.dtab')].find(x => /另存/.test(x.textContent)); t && t.querySelector('.nm').click(); }); await w3.waitForTimeout(1500);   // (the recovered tab; the file the app was started with may have opened after it)
+  const h = await w3.evaluate(() => ({tabs:[...document.querySelectorAll('.dtab .nm')].map(x => x.textContent), name:window.__pdfapp.S.name, path:window.__pdfapp.S.handle && window.__pdfapp.S.handle.path}));
+  await w3.evaluate(() => { window.__pdfapp.actions.saveOver(); }); await w3.waitForTimeout(1000);
+  const m = await w3.evaluate(() => document.querySelector('#mask').classList.contains('show') ? document.querySelector('#modal .mb').textContent : null);
+  check('(review) recovered after saving as 另存.pdf: 儲存 asks about 另存.pdf, not the file it came from', !!m && /另存\.pdf/.test(m) && !/原始\.pdf/.test(m), {h, m});
+  if (m) { await w3.click('#modal .mf button:has-text("取消")'); await w3.waitForTimeout(500); }
+  check('…原始.pdf and 另存.pdf untouched', Buffer.compare(fs.readFileSync(P('原始.pdf')), src) === 0 && Buffer.compare(fs.readFileSync(P('另存.pdf')), saved) === 0);
+  console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
+  await r2.app.evaluate(({app}) => app.exit(0)).catch(() => {}); }

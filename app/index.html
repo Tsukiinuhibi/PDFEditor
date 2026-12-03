@@ -1403,35 +1403,47 @@ async function readyToSave(){
 }
 // the file's time and size when it was opened or last saved here (a change by another program since is noticed)
 function stampHandle(h){ if (h && h.path && DESK && DESK.statFile) DESK.statFile(h.path).then(st => { if (st) h.stamp = st; }).catch(() => {}); }
+// what is saved is the document (and its file) as it was when 儲存 was chosen; another tab coming forward meanwhile (a file
+// opened from Explorer or dropped in while a question is up) stops it, so no other document goes into this file
+let SAVING_OVER = false;
 async function saveOver(){
-  const h = S.handle, name = h.path.split(/[\\/]/).pop();
-  if (SAVE.ask || h.locked) {
+  if (SAVING_OVER) return false;   // (Ctrl+S pressed again while saving)
+  SAVING_OVER = true;
+  try { return await saveOverRun(); } finally { SAVING_OVER = false; }
+}
+const stillHere = (doc, h) => { const ok = activeDoc() === doc && S.handle === h; if (!ok) toast('目前的分頁換了，沒有儲存；請回到那個分頁再按〔儲存〕', 'err'); return ok; };
+async function saveOverRun(){
+  const doc = activeDoc(), h = S.handle, name = h.path.split(/[\\/]/).pop();
+  if (SAVE.ask || h.locked || h.recovered) {
+    const lock = h.locked === 'perm' ? '這個檔案原本有「限制編輯」的保護；直接儲存後就不會再有這個保護。'
+      : h.locked ? '這個檔案原本有密碼保護；直接儲存後就不會再有密碼。要保留密碼，請改用〔輸出 ▾〕→〔加密另存〕。' : '';
     const v = await openModal({title:'直接儲存', body:`<div style="max-width:440px">要把修改直接存回「${esc(name)}」嗎？原本的內容會被取代。<br><small style="color:var(--mut)">${esc(h.path)}</small>
+      ${h.recovered ? '<div class="note" style="margin-top:8px">這是從上次未儲存的修改恢復的文件，請確認要存回的是這個檔案。</div>' : ''}
       <div class="note" style="margin-top:8px">儲存前會先把原本的檔案備份到程式的資料夾，保留 30 天（〔設定〕→〔存檔〕可以打開）。</div>
-      ${h.locked ? '<div class="note" style="margin-top:8px;color:#c92a2a">這個檔案原本有密碼保護；直接儲存後就不會再有密碼。要保留密碼，請改用〔輸出 ▾〕→〔加密另存〕。</div>' : ''}
+      ${lock ? `<div class="note" style="margin-top:8px;color:#c92a2a">${lock}</div>` : ''}
       ${SAVE.ask ? '<label class="set-opt" style="margin-top:10px"><input type="checkbox" id="soNoAsk">以後不要再問（直接儲存）</label>' : ''}</div>`,
       buttons:[{label:'取消', value:null}, {label:'改用另存新檔', value:'as'}, {label:'儲存', value:'over', primary:true, handler:async () => { const c = $('#soNoAsk'); if (c && c.checked) { SAVE.ask = false; storeSave(); } return 'over'; }}]});
-    if (!v) return false;
+    if (!v || !stillHere(doc, h)) return false;
     if (v === 'as') return saveAsNew(S.bytes, '_已編輯');
   }
-  return writeOver(h, name);
+  return writeOver(doc, h, name, S.bytes);
 }
-async function writeOver(h, name, force = false){
-  const doc = activeDoc(), bytes0 = S.bytes;
+async function writeOver(doc, h, name, bytes0, force = false){
   let bytes = bytes0;
   if (!S.signed) { busy(true, '正在整理檔案…'); try { bytes = await pruneUnused(bytes); } finally { busy(false); } }
   busy(true, '儲存中…');
   let r;
   try { r = await DESK.saveOver(h.path, bytes, {expect:h.stamp || null, force}); } catch (e) { r = {error:'儲存失敗：' + (e.message || e)}; } finally { busy(false); }
-  if (r && r.changed) {
-    const v = await openModal({title:'檔案已被改過', body:`<div style="max-width:420px">「${esc(name)}」在開啟之後被其他程式改過了。直接儲存會蓋掉那些改動（原本的檔案仍會先備份）。</div>`,
+  if (r && r.changed) {   // (changed since it was opened, or not known: the file's time was never read)
+    const v = await openModal({title:'檔案可能已被改過', body:`<div style="max-width:420px">${r.unknown ? `無法確認「${esc(name)}」在開啟之後有沒有被其他程式改過。` : `「${esc(name)}」在開啟之後被其他程式改過了。`}直接儲存會蓋掉那些改動（原本的檔案仍會先備份）。</div>`,
       buttons:[{label:'取消', value:null}, {label:'改用另存新檔', value:'as'}, {label:'仍要覆蓋', value:'force', primary:true}]});
+    if (!v || !stillHere(doc, h)) return false;
     if (v === 'as') return saveAsNew(S.bytes, '_已編輯');
-    return v === 'force' ? writeOver(h, name, true) : false;
+    return writeOver(doc, h, name, bytes0, true);
   }
   if (!r || r.error) { toast((r && r.error) || '儲存失敗', 'err'); return false; }
-  h.stamp = {mtimeMs:r.mtimeMs, size:r.size}; h.locked = false;
-  if (doc === activeDoc() && S.bytes === bytes0) { S.dirty = false; dropBackup(doc); }   // (changed again while saving: still to be saved)
+  h.stamp = {mtimeMs:r.mtimeMs, size:r.size}; h.locked = false; h.recovered = false;
+  if (doc === activeDoc() ? S.bytes === bytes0 : docField(doc, 'bytes') === bytes0) { if (doc === activeDoc()) S.dirty = false; else doc.dirty = false; dropBackup(doc); }   // (changed again while saving: still to be saved)
   updateUI(); toast('已儲存：' + name + '（原本的檔案已備份）');
   return true;
 }
@@ -1559,8 +1571,8 @@ async function openInNewTab(bytes, name, handle, {t0 = null, ask = true} = {}){
     else { active = -1; showWelcome(); }
     throw e;
   }
-  if (freed && rd.withPassword && handle) handle.locked = true;   // (直接儲存 says the file will have no password)
-  stampHandle(handle);
+  if (freed && handle) handle.locked = rd.withPassword ? true : 'perm';   // (直接儲存 says the file will have no password / protection)
+  if (handle && !handle.stamp && !handle.recovered) stampHandle(handle);   // (opened from a path: read before the file was; a recovered one: as it was then)
   if (freed && rd.withPassword) toast('已用密碼開啟。修改後另存的新檔不會有密碼；要加上密碼，請用〔輸出 ▾〕→〔加密另存〕', 'long');
   else if (freed) toast('這份 PDF 有「限制編輯」的保護：PDF 工作台已解除，修改後另存的新檔不會再有這個保護', 'long');
   const pdf = S.pdf;
@@ -1575,7 +1587,7 @@ async function closeTab(i, {moved = false} = {}){   // (moved: into another wind
     const v = await openModal({title:'關閉分頁', body:`<div style="max-width:400px">「${esc(docField(d, 'name'))}」有尚未儲存的修改，要先儲存嗎？</div>`,
       buttons:[{label:'取消', value:null}, {label:'不儲存並關閉', value:'drop'}, ...(over ? [{label:'儲存', value:'over', primary:SAVE.mode === 'over'}] : []), {label:'另存新檔', value:'save', primary:!over || SAVE.mode !== 'over'}]});
     if (!v) return false;
-    if (v === 'save' || v === 'over') { if (i !== active) switchTab(i); await new Promise(r => setTimeout(r, 50)); if (!(await (v === 'over' ? saveOver() : saveAsNew(S.bytes, '_已編輯')))) return false; i = active; }
+    if (v === 'save' || v === 'over') { if (i !== active) switchTab(i); await new Promise(r => setTimeout(r, 50)); if (v === 'over' && !(await readyToSave())) return false; if (!(await (v === 'over' ? saveOver() : saveAsNew(S.bytes, '_已編輯')))) return false; i = active; }
   }
   dropBackup(d);   // (closed: what was not saved is let go)
   const pdf = docField(d, 'pdf'), dver = docField(d, 'version');
@@ -2039,7 +2051,7 @@ async function backupDoc(d, force = false){
   BK.set(d.id, {ver, at:Date.now()});
   const h = docField(d, 'handle');
   try {
-    const u = await DESK.recovery.url(bkId(d), {name:docField(d, 'name'), path:h ? h.orig || h.path || null : null});
+    const u = await DESK.recovery.url(bkId(d), {name:docField(d, 'name'), path:h ? h.orig || h.path || null : null, cur:h && h.path || null, stamp:h && h.stamp || null});   // (cur: the file it is saved as now)
     if (u) { const r = await fetch(u, {method:'POST', body:bytes}); if (!r.ok && r.status !== 409) throw new Error(`${r.status} ${await r.text()}`); }   // (409: dropped meanwhile)
   } catch (e) { console.warn('備份失敗', e); BK.delete(d.id); }
 }
@@ -2060,7 +2072,8 @@ async function offerRecovery(){
   for (const r of list) {
     try {
       const got = await readLocal(r.file, {quiet:true});
-      await openInNewTab(got.data, r.name || '恢復的檔案.pdf', r.path ? {kind:'file', name:r.name, path:r.path, recovered:true} : null);
+      const cur = r.cur || r.path;   // (saved as another file before: 直接儲存 goes there, 另存新檔 still avoids the first one)
+      await openInNewTab(got.data, r.name || '恢復的檔案.pdf', cur ? {kind:'file', name:r.name, path:cur, recovered:true, ...(r.path && r.path !== cur ? {orig:r.path} : {}), ...(r.stamp ? {stamp:r.stamp} : {})} : null);
       S.dirty = true; updateUI(); renderTabs();
       await backupDoc(activeDoc(), true);   // (backed up again as this run's before the old backup goes)
       await DESK.recovery.drop(r.id);
@@ -3124,7 +3137,7 @@ async function openFile(file, handle = null, {rethrow = false, said = '', t0 = n
     const start = (t0 ?? w0) + (performance.now() - w0);   // (the waits above left out)
     const bytes = file.bytes instanceof Uint8Array ? file.bytes : new Uint8Array(await file.arrayBuffer());
     await openInNewTab(bytes, file.name, handle, {t0:start, ask});
-    toast(said || '已開啟 ' + file.name + '（修改不會動到原檔，完成後請另存新檔）', said ? 'long' : undefined);
+    toast(said || '已開啟 ' + file.name + (SAVE.mode === 'over' && handle && handle.path ? '（按〔儲存〕會存回原檔，原檔會先備份）' : '（修改不會動到原檔，完成後請另存新檔）'), said ? 'long' : undefined);
     if (handle && handle.path && DESK) addRecent(handle.path);
   } catch (e) {
     if (!(e && e.name === 'PasswordCancelled')) console.error(e);
@@ -5573,8 +5586,9 @@ async function openPath(p){
   if (WORD_EXT.test(p)) return openWordPath(p);
   const t0 = performance.now();   // (檔案資訊: reading the file from disk counts)
   try {
-    const r = await readLocal(p);
-    await openFile({name:r.name, bytes:r.data}, desktopHandle(p, r.name), {t0});   // (the bytes as they are: not copied into a File and back)
+    const st = DESK && DESK.statFile ? await DESK.statFile(p).catch(() => null) : null;   // (the file's time before it is read: a change after that is noticed by 直接儲存)
+    const r = await readLocal(p), h = desktopHandle(p, r.name); if (st) h.stamp = st;
+    await openFile({name:r.name, bytes:r.data}, h, {t0});   // (the bytes as they are: not copied into a File and back)
   } catch (e) { toast('無法開啟檔案：' + (e.message || e), 'err'); }
 }
 // 開啟 Word 檔: Word on this computer turns the file into a PDF (main.js word:open → word.js wordToPdf), which opens in a

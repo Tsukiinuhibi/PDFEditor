@@ -252,7 +252,8 @@ function rcDropRun(run) { deadRuns.add(run); try { for (const n of require('fs')
 ipcMain.handle('recovery:url', (_e, id, meta) => {
   if (!rcId(id) || !meta || typeof meta !== 'object') return null;
   const t = require('crypto').randomBytes(16).toString('hex');
-  rcTokens.set(t, { id, gen: rcGen.get(id) || 0, meta: { name: String(meta.name || '').slice(0, 300), path: typeof meta.path === 'string' ? meta.path : null, time: Date.now() } });
+  const stamp = meta.stamp && typeof meta.stamp === 'object' && Number.isFinite(+meta.stamp.mtimeMs) && Number.isFinite(+meta.stamp.size) ? { mtimeMs: +meta.stamp.mtimeMs, size: +meta.stamp.size } : null;
+  rcTokens.set(t, { id, gen: rcGen.get(id) || 0, meta: { name: String(meta.name || '').slice(0, 300), path: typeof meta.path === 'string' ? meta.path : null, cur: typeof meta.cur === 'string' ? meta.cur : null, stamp, time: Date.now() } });
   setTimeout(() => rcTokens.delete(t), 600000);
   return `app://bundle/__backup/${t}`;
 });
@@ -271,7 +272,7 @@ ipcMain.handle('recovery:list', async () => {   // [{id, name, path, time, size,
     for (const n of names) {
       if (!n.endsWith('.json') || !has.has(n.slice(0, -5) + '.pdf')) continue;
       const id = n.slice(0, -5); if (mine(id)) continue;
-      try { const meta = JSON.parse(await fs.readFile(path.join(rcDir(), n), 'utf8')), file = path.join(rcDir(), id + '.pdf'), st = await fs.stat(file); out.push({ id, name: meta.name, path: meta.path, time: meta.time, size: st.size, file }); } catch (_) {}
+      try { const meta = JSON.parse(await fs.readFile(path.join(rcDir(), n), 'utf8')), file = path.join(rcDir(), id + '.pdf'), st = await fs.stat(file); out.push({ id, name: meta.name, path: meta.path, cur: meta.cur || null, stamp: meta.stamp || null, time: meta.time, size: st.size, file }); } catch (_) {}
     }
   } catch (_) {}
   return out.sort((a, b) => b.time - a.time);
@@ -322,19 +323,26 @@ ipcMain.handle('file:write', async (_e, p, data) => {
 // not written unless force. Written to a temp file beside it and then put in place, so a crash never leaves half a PDF.
 ipcMain.handle('file:stat', async (_e, p) => typeof p === 'string' && p ? fs.stat(p).then(st => st.isFile() ? {mtimeMs:st.mtimeMs, size:st.size} : null, () => null) : null);
 const origDir = () => path.join(app.getPath('userData'), 'originals');
-async function pruneOriginals(){   // older than 30 days (by the time in the name: a copy may keep the file's own time), and at most 200
-  const names = (await fs.readdir(origDir()).catch(() => [])).filter(n => /^\d{13}-/.test(n)).sort();
+async function pruneOriginals(){   // older than 30 days (by the time in the name: a copy may keep the file's own time), at most 200, 2 GB
+  const names = (await fs.readdir(origDir()).catch(() => [])).filter(n => /^\d{13}-/.test(n)).sort().reverse();   // (newest first)
   const old = Date.now() - 30 * 864e5;
-  for (const [k, n] of names.entries()) if (+n.slice(0, 13) < old || k < names.length - 200) await fs.unlink(path.join(origDir(), n)).catch(() => {});
+  let total = 0;
+  for (const [k, n] of names.entries()) {
+    const f = path.join(origDir(), n), size = (await fs.stat(f).catch(() => ({size:0}))).size;
+    total += size;
+    if (k > 0 && (+n.slice(0, 13) < old || k >= 200 || total > 2e9)) await fs.unlink(f).catch(() => {});   // (the newest one stays)
+  }
 }
 ipcMain.handle('file:save-over', async (_e, p, data, opts) => {
   const o = opts && typeof opts === 'object' ? opts : {};
   if (typeof p !== 'string' || !/\.pdf$/i.test(p)) return {error:'只能直接儲存 PDF 檔'};
   const name = path.basename(p);
+  try { p = await fs.realpath(p); } catch (_) { return {error:`找不到原本的檔案「${name}」（可能已被移動或刪除），請改用另存新檔`}; }   // (a shortcut link: the file it points to)
   let st; try { st = await fs.stat(p); } catch (_) { return {error:`找不到原本的檔案「${name}」（可能已被移動或刪除），請改用另存新檔`}; }
   if (!st.isFile()) return {error:`「${name}」不是檔案，請改用另存新檔`};
-  const ex = o.expect;
-  if (ex && !o.force && (Math.abs(st.mtimeMs - ex.mtimeMs) > 1 || st.size !== ex.size)) return {changed:true};
+  if (!(st.mode & 0o200)) return {error:`「${name}」是唯讀檔案，不能直接儲存，請改用另存新檔`};
+  const ex = o.expect && typeof o.expect === 'object' ? o.expect : null;   // (not known: asked, as if changed)
+  if (!o.force && (!ex || Math.abs(st.mtimeMs - ex.mtimeMs) > 1 || st.size !== ex.size)) return {changed:true, unknown:!ex};
   let backup;
   try { await fs.mkdir(origDir(), {recursive:true}); backup = path.join(origDir(), `${Date.now()}-${name}`); await fs.copyFile(p, backup); }
   catch (e) { return {error:'無法先備份原本的檔案，沒有儲存：' + (e.message || e)}; }
@@ -344,7 +352,8 @@ ipcMain.handle('file:save-over', async (_e, p, data, opts) => {
     await fs.writeFile(tmp, toBuf(data));
     try { await fs.rename(tmp, p); } catch (err) { await fs.copyFile(tmp, p); }
   } catch (e) {
-    return {error:/^(EBUSY|EPERM|EACCES|EROFS)$/.test(e && e.code) ? `這個檔案正被其他程式開著，或不能寫入：${name}` : '儲存失敗：' + (e.message || e)};
+    const why = /^(EBUSY|EPERM|EACCES|EROFS)$/.test(e && e.code) ? `這個檔案正被其他程式開著，或不能寫入：${name}` : '儲存失敗：' + (e.message || e);
+    return {error:why + '。原本的檔案已備份（〔設定〕→〔存檔〕→〔開啟原檔備份資料夾〕）'};
   } finally { await fs.unlink(tmp).catch(() => {}); }
   const now = await fs.stat(p).catch(() => null);
   return {ok:true, mtimeMs:now ? now.mtimeMs : 0, size:now ? now.size : 0, backup};
