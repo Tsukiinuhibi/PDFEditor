@@ -1017,7 +1017,7 @@ input.bm-ren{flex:1;min-width:0;font:inherit;margin-right:4px}
   <div class="brand"><img class="logo" src="img/logo.png" alt=""><b>PDF 工作台</b></div>
   <div class="grp"><div class="btns">
     <button class="rb split" data-amenu="openm" title="開啟：點按開啟檔案，點 ▾ 選擇（開啟檔案、從網址開啟）"><span class="sp-main"></span><span class="sp-arr">▾</span></button>
-    <button class="rb primary" data-act="save" data-need title="另存新檔 (Ctrl+S)：修改後的內容一律存成新檔案，不會覆蓋原檔"><i data-i="save"></i>另存新檔</button>
+    <button class="rb split primary" data-amenu="savem" data-need title="另存新檔 (Ctrl+S)：存成新的檔案，原檔不變；點 ▾ 可選〔儲存〕直接覆蓋原檔"><span class="sp-main"></span><span class="sp-arr">▾</span></button>
     <button class="rb split" data-amenu="output" data-need title="輸出：點按執行，點 ▾ 選擇（列印、轉存圖片）"><span class="sp-main"></span><span class="sp-arr">▾</span></button>
   </div><div class="cap">檔案</div></div>
   <div class="grp"><div class="btns"><div class="rstack">
@@ -1374,12 +1374,66 @@ async function saveAsNew(bytes, suffix, {clean = true} = {}){
     if (!where) { toast('已取消儲存'); return false; }
     if (where.error) { toast(where.error, 'err'); return false; }
     const name = where.split(/[\\/]/).pop();
-    S.dirty = false; S.name = name; S.handle = {...desktopHandle(where, name), orig}; dropBackup(activeDoc());   // (saved: its backup goes)
+    S.dirty = false; S.name = name; S.handle = {...desktopHandle(where, name), orig}; stampHandle(S.handle); dropBackup(activeDoc());   // (saved: its backup goes)
     updateUI(); toast('已另存新檔：' + name);
     return true;
   }
   if (await saveFile(fn, new Blob([bytes], {type:'application/pdf'}))) { S.dirty = false; updateUI(); return true; }
   return false;
+}
+// 直接儲存 (the person's choice, 設定 → 存檔 or 〔另存新檔 ▾〕→〔儲存〕): {mode:'saveAs'|'over', ask:true}
+const SAVE_KEY = 'pdfeditor.save.v1';
+const SAVE = (() => { try { const j = JSON.parse(localStorage.getItem(SAVE_KEY)); if (j && typeof j === 'object') return {mode:j.mode === 'over' ? 'over' : 'saveAs', ask:j.ask !== false}; } catch (_) {} return {mode:'saveAs', ask:true}; })();
+const storeSave = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(SAVE)); } catch (_) {} };
+// why this document cannot be saved over its file ('' when it can)
+function saveOverBlock(){
+  const h = S.handle;
+  if (!DESK || !DESK.saveOver) return '瀏覽器版不能直接儲存';
+  if (!h || !h.path) return '這份文件沒有原本的檔案可以存回';
+  if (h.word) return '這份文件是從 Word 檔轉成的，不能存回 Word 檔';
+  if (!/\.pdf$/i.test(h.path)) return '原本的檔案不是 PDF';
+  return '';
+}
+// what is being typed or drawn is finished first; nothing saved while the text editor stays open (回去修改) or 塗黑 waits
+async function readyToSave(){
+  if (!S.pdf) return false;
+  await flushNudge(); await closeNote(true); await flushPen(); await commitTextEditor();
+  if (TBE) return false;
+  return !!(await redactPending('save'));
+}
+// the file's time and size when it was opened or last saved here (a change by another program since is noticed)
+function stampHandle(h){ if (h && h.path && DESK && DESK.statFile) DESK.statFile(h.path).then(st => { if (st) h.stamp = st; }).catch(() => {}); }
+async function saveOver(){
+  const h = S.handle, name = h.path.split(/[\\/]/).pop();
+  if (SAVE.ask || h.locked) {
+    const v = await openModal({title:'直接儲存', body:`<div style="max-width:440px">要把修改直接存回「${esc(name)}」嗎？原本的內容會被取代。<br><small style="color:var(--mut)">${esc(h.path)}</small>
+      <div class="note" style="margin-top:8px">儲存前會先把原本的檔案備份到程式的資料夾，保留 30 天（〔設定〕→〔存檔〕可以打開）。</div>
+      ${h.locked ? '<div class="note" style="margin-top:8px;color:#c92a2a">這個檔案原本有密碼保護；直接儲存後就不會再有密碼。要保留密碼，請改用〔輸出 ▾〕→〔加密另存〕。</div>' : ''}
+      ${SAVE.ask ? '<label class="set-opt" style="margin-top:10px"><input type="checkbox" id="soNoAsk">以後不要再問（直接儲存）</label>' : ''}</div>`,
+      buttons:[{label:'取消', value:null}, {label:'改用另存新檔', value:'as'}, {label:'儲存', value:'over', primary:true, handler:async () => { const c = $('#soNoAsk'); if (c && c.checked) { SAVE.ask = false; storeSave(); } return 'over'; }}]});
+    if (!v) return false;
+    if (v === 'as') return saveAsNew(S.bytes, '_已編輯');
+  }
+  return writeOver(h, name);
+}
+async function writeOver(h, name, force = false){
+  const doc = activeDoc(), bytes0 = S.bytes;
+  let bytes = bytes0;
+  if (!S.signed) { busy(true, '正在整理檔案…'); try { bytes = await pruneUnused(bytes); } finally { busy(false); } }
+  busy(true, '儲存中…');
+  let r;
+  try { r = await DESK.saveOver(h.path, bytes, {expect:h.stamp || null, force}); } catch (e) { r = {error:'儲存失敗：' + (e.message || e)}; } finally { busy(false); }
+  if (r && r.changed) {
+    const v = await openModal({title:'檔案已被改過', body:`<div style="max-width:420px">「${esc(name)}」在開啟之後被其他程式改過了。直接儲存會蓋掉那些改動（原本的檔案仍會先備份）。</div>`,
+      buttons:[{label:'取消', value:null}, {label:'改用另存新檔', value:'as'}, {label:'仍要覆蓋', value:'force', primary:true}]});
+    if (v === 'as') return saveAsNew(S.bytes, '_已編輯');
+    return v === 'force' ? writeOver(h, name, true) : false;
+  }
+  if (!r || r.error) { toast((r && r.error) || '儲存失敗', 'err'); return false; }
+  h.stamp = {mtimeMs:r.mtimeMs, size:r.size}; h.locked = false;
+  if (doc === activeDoc() && S.bytes === bytes0) { S.dirty = false; dropBackup(doc); }   // (changed again while saving: still to be saved)
+  updateUI(); toast('已儲存：' + name + '（原本的檔案已備份）');
+  return true;
 }
 async function saveFile(filename, data){
   const blob = data instanceof Blob ? data : new Blob([data]);
@@ -1505,6 +1559,8 @@ async function openInNewTab(bytes, name, handle, {t0 = null, ask = true} = {}){
     else { active = -1; showWelcome(); }
     throw e;
   }
+  if (freed && rd.withPassword && handle) handle.locked = true;   // (直接儲存 says the file will have no password)
+  stampHandle(handle);
   if (freed && rd.withPassword) toast('已用密碼開啟。修改後另存的新檔不會有密碼；要加上密碼，請用〔輸出 ▾〕→〔加密另存〕', 'long');
   else if (freed) toast('這份 PDF 有「限制編輯」的保護：PDF 工作台已解除，修改後另存的新檔不會再有這個保護', 'long');
   const pdf = S.pdf;
@@ -1515,10 +1571,11 @@ async function closeTab(i, {moved = false} = {}){   // (moved: into another wind
   if (isBusy()) { toast('正在處理中，請稍後再關閉分頁', 'err'); return false; }
   if (i === active && NUDGE) await flushNudge();   // (a nudge not written yet: written first)
   if (!moved && docField(d, 'dirty')) {
-    const v = await openModal({title:'關閉分頁', body:`<div style="max-width:400px">「${esc(docField(d, 'name'))}」有尚未儲存的修改。原檔不會被修改，要先另存新檔嗎？</div>`,
-      buttons:[{label:'取消', value:null}, {label:'不儲存並關閉', value:'drop'}, {label:'另存新檔', value:'save', primary:true}]});
+    const h = docField(d, 'handle'), over = DESK && DESK.saveOver && h && h.path && !h.word && /\.pdf$/i.test(h.path);   // (it can be saved over its file)
+    const v = await openModal({title:'關閉分頁', body:`<div style="max-width:400px">「${esc(docField(d, 'name'))}」有尚未儲存的修改，要先儲存嗎？</div>`,
+      buttons:[{label:'取消', value:null}, {label:'不儲存並關閉', value:'drop'}, ...(over ? [{label:'儲存', value:'over', primary:SAVE.mode === 'over'}] : []), {label:'另存新檔', value:'save', primary:!over || SAVE.mode !== 'over'}]});
     if (!v) return false;
-    if (v === 'save') { if (i !== active) switchTab(i); await new Promise(r => setTimeout(r, 50)); if (!(await saveAsNew(S.bytes, '_已編輯'))) return false; i = active; }
+    if (v === 'save' || v === 'over') { if (i !== active) switchTab(i); await new Promise(r => setTimeout(r, 50)); if (!(await (v === 'over' ? saveOver() : saveAsNew(S.bytes, '_已編輯')))) return false; i = active; }
   }
   dropBackup(d);   // (closed: what was not saved is let go)
   const pdf = docField(d, 'pdf'), dver = docField(d, 'version');
@@ -1640,7 +1697,7 @@ async function moveTabToWindow(d, o = {}){
     return newestLast ? out.reverse() : out; };
   const undo = keep(docField(d, 'undo'), true), redo = keep(docField(d, 'redo'), true);
   const adopt = {bytes, name:docField(d, 'name'), dirty:!!docField(d, 'dirty'), signed:!!docField(d, 'signed'), sigChecked:!!docField(d, 'sigChecked'), current:docField(d, 'current') || 0,
-    handle:h && h.path ? {path:h.path, name:h.name || docField(d, 'name'), orig:h.orig || null, recovered:!!h.recovered} : null, undo, redo, dropped};
+    handle:h && h.path ? {path:h.path, name:h.name || docField(d, 'name'), orig:h.orig || null, recovered:!!h.recovered, word:!!h.word, locked:!!h.locked, stamp:h.stamp || null} : null, undo, redo, dropped};
   busy(true, '移到新視窗…');
   let r = null;
   try { r = await DESK.win.open({adopt, tile:!!o.tile, at:o.at || null}); } catch (e) { toast('無法開新視窗：' + (e.message || e), 'err'); }
@@ -1653,7 +1710,8 @@ async function moveTabToWindow(d, o = {}){
 // (a new window) the document another window handed over
 async function adoptDoc(a){
   const bytes = a.bytes instanceof Uint8Array ? a.bytes : new Uint8Array(a.bytes);
-  const h = a.handle && a.handle.path ? {...desktopHandle(a.handle.path, a.handle.name || a.name), ...(a.handle.orig ? {orig:a.handle.orig} : {}), ...(a.handle.recovered ? {recovered:true} : {})} : null;
+  const h = a.handle && a.handle.path ? {...desktopHandle(a.handle.path, a.handle.name || a.name), ...(a.handle.orig ? {orig:a.handle.orig} : {}), ...(a.handle.recovered ? {recovered:true} : {}), ...(a.handle.word ? {word:true} : {}), ...(a.handle.locked ? {locked:true} : {}),
+    ...(a.handle.stamp && typeof a.handle.stamp === 'object' ? {stamp:{mtimeMs:+a.handle.stamp.mtimeMs, size:+a.handle.stamp.size}} : {})} : null;
   busy(true, '開啟中…');
   try { await openInNewTab(bytes, a.name, h); } finally { busy(false); }
   S.dirty = !!a.dirty; S.signed = !!a.signed; S.sigChecked = !!a.sigChecked; S.undo = a.undo || []; S.redo = a.redo || [];
@@ -3779,7 +3837,8 @@ function updateUI(){
   $('#stSig').innerHTML = S.signed ? '<span class="sig">✓ 已數位簽署</span>' : '';
   const sw = $('#stWrite');
   if (!S.pdf) sw.innerHTML = '';
-  else sw.innerHTML = `<span class="wmode ro"><b>● 編輯副本</b><span>原檔不會被修改，完成後按「另存新檔」(Ctrl+S)</span></span>`;
+  else if (SAVE.mode === 'over' && !saveOverBlock()) sw.innerHTML = `<span class="wmode"><b>● 直接儲存</b><span>按「儲存」(Ctrl+S) 會存回原本的檔案（原檔會先備份）</span></span>`;
+  else sw.innerHTML = `<span class="wmode ro"><b>● 編輯副本</b><span>原檔不會被修改，完成後按「另存新檔」(Ctrl+S)；〔另存新檔 ▾〕→〔儲存〕可以直接存回原檔</span></span>`;
   document.title = (S.dirty ? '● ' : '') + (S.pdf ? S.name + ' — ' : '') + 'PDF 工作台';
   renderTabs(); updateClipUI();
   viewer.className = 'viewer tool-' + S.tool + (S.spaceDown ? ' pan-ready' : '') + (S.panning ? ' panning' : '') + (VIEW.grid ? ' show-grid' : '') + (VIEW.guides ? ' show-guides' : '');
@@ -6158,12 +6217,17 @@ const actions = {
     $('#fOpen').click();
   },
   sample: () => makeSample(),
-  async save(){
-    if (!S.pdf) return;
-    await flushNudge(); await closeNote(true); await flushPen(); await commitTextEditor();
-    if (TBE) return;   // the text editor stays open (回去修改): nothing is saved
-    if (!(await redactPending('save'))) return;
+  // Ctrl+S and the save button: what 設定 → 存檔 says (另存新檔 by default; 直接儲存 when chosen and the document has a file of its own)
+  async save(){ if (SAVE.mode === 'over' && !saveOverBlock()) return actions.saveOver(); return actions.saveAsNew(); },
+  async saveAsNew(){
+    if (!(await readyToSave())) return;
     await saveAsNew(S.bytes, '_已編輯');
+  },
+  async saveOver(){   // 儲存: over the file that was opened (asked first); no such file: 另存新檔
+    if (!(await readyToSave())) return;
+    const why = saveOverBlock();
+    if (why) { toast(why + '，改用另存新檔', 'long'); await saveAsNew(S.bytes, '_已編輯'); return; }
+    await saveOver();
   },
   async undo(msg){   // (msg: the notice instead of 已復原)
     if (NUDGE) await flushNudge();   // (a nudge not written yet is what is undone)
@@ -9749,6 +9813,7 @@ function showToolMenu(btn, which){
 document.addEventListener('pointerdown', e => { const m = $('#toolMenu'); if (m.style.display === 'block' && !m.contains(e.target) && !e.target.closest('[data-menu],[data-amenu]')) m.style.display = 'none'; }, true);
 /* buttons that gather a few related actions (加頁、旋轉、簽署): the main part repeats the one used last, ▾ lists them all */
 const ACTION_MENUS = {
+  savem:[{act:'saveAsNew', ic:'save', label:'另存新檔', long:'另存新檔…（存成新的檔案，原檔不變）'}, {act:'saveOver', ic:'save', label:'儲存', long:'儲存（直接覆蓋原本的檔案，原檔會先備份）'}],
   insert:[{tool:'image', ic:'insImg', label:'插入圖片', long:'插入圖片…（也可以把圖片檔拖到頁面上）'}, {tool:'link', ic:'link', label:'連結', long:'連結（網址、本文件的頁面、電子郵件）'}, {act:'imageUrl', ic:'web', label:'網址圖片', long:'從網址插入圖片…'}],   // (new items at the end: the last action is kept by its place)
   openm:[{act:'open', ic:'open', label:'開啟', long:'開啟檔案…（Ctrl+O）'}, {act:'recent', ic:'open', label:'最近開啟', long:'最近開啟的檔案…'}, {act:'newWindow', ic:'open', label:'新視窗', long:'開新視窗（分頁也可以拉出來成為新視窗，左右並排對照）'}, {act:'imagesToPdf', ic:'insImg', label:'圖片轉PDF', long:'用圖片建立 PDF…'}, {act:'compare', ic:'open', label:'比對版本', long:'和另一個版本比對…'}, {act:'openUrl', ic:'web', label:'從網址', long:'從網址開啟…（Ctrl+Shift+O）'}, {act:'fileInfo', ic:'image', label:'檔案資訊', long:'檔案資訊（開啟花的時間、圖片格式）…'}],
   output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'batch', ic:'copy', label:'批次處理', long:'批次處理多個檔案（頁碼浮水印、壓縮、加密）…'}, {act:'protectPdf', ic:'shield', label:'加密另存', long:'加密另存（設定開啟密碼、限制列印或複製）…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成可編輯的 Word 檔（.docx）…'}, {act:'compressPdf', ic:'toImage', label:'壓縮另存', long:'另存一份比較小的檔案…'}],
@@ -9757,15 +9822,17 @@ const ACTION_MENUS = {
   sign:[{tool:'signature', ic:'pen', label:'手寫簽名', long:'手寫簽名'}, {act:'fillForm', ic:'text', label:'填表單', long:'填寫表單欄位…'}, {tool:'digisign', ic:'shield', label:'數位簽章', long:'數位簽章（憑證）'}, {act:'attach', ic:'clip', label:'附加檔案', long:'附加檔案到 PDF 內'}],
 };
 const LAST_ACT = (() => { try { return JSON.parse(localStorage.getItem('pdfeditor.lastact.v1')) || {}; } catch (_) { return {}; } })();
-const lastActOf = m => (!FIXED_MENUS.has(m) && ACTION_MENUS[m][LAST_ACT[m]]) || ACTION_MENUS[m][0];
+const lastActOf = m => m === 'savem' ? ACTION_MENUS.savem[SAVE.mode === 'over' ? 1 : 0]   // (the button does what 設定 → 存檔 says)
+  : (!FIXED_MENUS.has(m) && ACTION_MENUS[m][LAST_ACT[m]]) || ACTION_MENUS[m][0];
 function paintActionButtons(){
   $$('[data-amenu]').forEach(b => {
     const it = lastActOf(b.dataset.amenu), m = b.querySelector('.sp-main');
     if (m) m.innerHTML = `${icon(it.ic)}<span class="sp-lab">${it.label}</span>`;
+    if (b.dataset.amenu === 'savem') b.title = SAVE.mode === 'over' ? '儲存 (Ctrl+S)：直接存回原本的檔案（原檔會先備份）；點 ▾ 可改用〔另存新檔〕' : '另存新檔 (Ctrl+S)：存成新的檔案，原檔不變；點 ▾ 可選〔儲存〕直接覆蓋原檔';
     b.classList.toggle('on', ACTION_MENUS[b.dataset.amenu].some(x => x.tool && x.tool === S.tool));
   });
 }
-const FIXED_MENUS = new Set(['openm']);   // the button always does its first item (開啟 stays 開啟檔案)
+const FIXED_MENUS = new Set(['openm', 'savem']);   // the button always does its first item (開啟 stays 開啟檔案)
 function runActionItem(m, it){
   if (!FIXED_MENUS.has(m)) LAST_ACT[m] = ACTION_MENUS[m].indexOf(it); try { localStorage.setItem('pdfeditor.lastact.v1', JSON.stringify(LAST_ACT)); } catch (_) {}
   paintActionButtons();
@@ -15056,6 +15123,7 @@ const SETTING_SHAPE = {
   'pdfeditor.colors.v1':j => isPlainObj(j) && (!('fav' in j) || (Array.isArray(j.fav) && j.fav.every(c => typeof c === 'string'))) && (!('use' in j) || isPlainObj(j.use)),
   'pdfeditor.people.v1':j => isPlainObj(j) && Array.isArray(j.names) && j.names.every(n => typeof n === 'string') && (j.def == null || typeof j.def === 'string'),
   'pdfeditor.fonts.recent.v1':j => Array.isArray(j) && j.every(n => typeof n === 'string'),
+  'pdfeditor.save.v1':j => isPlainObj(j) && (j.mode == null || j.mode === 'saveAs' || j.mode === 'over') && (j.ask == null || typeof j.ask === 'boolean'),
   ...Object.fromEntries(['ribbon.v1', 'print.v1', 'find.v1', 'fontid.v1'].map(k => ['pdfeditor.' + k, isPlainObj])),   // (their readers check each value)
   // the image export window takes these as they are: a DPI that is not a number would make every size NaN
   'pdfeditor.export.v1':j => likeDefaults(j, {fmt:'png', dpi:150, quality:92, transparent:false, tpl:'', subTpl:'', useSub:false, seqStart:1, pad:'auto', macOn:{}, lastDir:''},
@@ -15108,7 +15176,7 @@ async function importSettings(file){
 }
 async function openSettings(tab = 'look'){
   if (SET) { SET.show(tab); return; }
-  const tabs = [['look', '外觀'], ['bar', '工具列'], ['keys', '按鍵'], ['people', '人員'], ['file', '設定檔'], ...(DESK && DESK.claude ? [['claude', 'Claude']] : []), ...(DESK ? [['update', '軟體更新']] : [])];
+  const tabs = [['look', '外觀'], ['bar', '工具列'], ...(DESK && DESK.saveOver ? [['save', '存檔']] : []), ['keys', '按鍵'], ['people', '人員'], ['file', '設定檔'], ...(DESK && DESK.claude ? [['claude', 'Claude']] : []), ...(DESK ? [['update', '軟體更新']] : [])];
   const body = document.createElement('div'); body.className = 'set';
   body.innerHTML = `<div class="set-tabs">${tabs.map(([k, n]) => `<button data-st="${k}">${n}</button>`).join('')}</div><div class="set-pane"></div>`;
   const pane = body.querySelector('.set-pane');
@@ -15125,6 +15193,12 @@ async function openSettings(tab = 'look'){
     bar:() => `<div class="set-h">工具列</div>
       ${opt('checkbox', 'iconsOnly', '1', !!RIBBON.iconsOnly, '只顯示圖示，不顯示文字', '<small>滑鼠移到按鈕上會顯示名稱</small>')}
       <div class="note" style="margin-top:12px">「加頁」「旋轉」「簽署」按鈕的 ▾ 會列出同一類的其他功能，按鈕上會留著你最近用的那一個。工具列放不下時，把滑鼠移到工具列上滾動滾輪即可左右捲動。</div>`,
+    save:() => `<div class="set-h">按〔存檔〕按鈕或 Ctrl+S 時</div>
+      ${opt('radio', 'saveMode', 'saveAs', SAVE.mode !== 'over', '另存新檔（預設）', '<small>存成新的檔案，原本的檔案不會被改動</small>')}
+      ${opt('radio', 'saveMode', 'over', SAVE.mode === 'over', '直接儲存', '<small>存回原本的檔案；沒有原檔的文件（例如合併、從網址或 Word 開的）仍會另存新檔</small>')}
+      ${opt('checkbox', 'saveAsk', '1', SAVE.ask, '直接儲存前先詢問')}
+      <div class="note" style="margin-top:12px">不論選哪一個，都可以從按鈕的 ▾ 選〔另存新檔〕或〔儲存〕。直接儲存前，原本的檔案會先備份到程式的資料夾，保留 30 天。</div>
+      <div class="set-btns"><button class="btn" data-orig>開啟原檔備份資料夾</button></div>`,
     people:() => {
       const names = PEOPLE ? PEOPLE.names : [], one = names.length <= 1;
       return `<div class="set-h">人員名單</div>
@@ -15171,6 +15245,7 @@ async function openSettings(tab = 'look'){
     const t = e.target.closest('[data-st]'); if (t) { show(t.dataset.st); return; }
     const pd = e.target.closest('[data-pdel]'); if (pd) { if (!pd.disabled && removePerson(pd.dataset.pdel)) show('people'); return; }
     if (e.target.closest('[data-padd]')) { addFromInput(); return; }
+    if (e.target.closest('[data-orig]')) { DESK.openOriginals(); return; }
     if (e.target.closest('[data-pcc]')) { DESK.pageCache.clear().then(n => toast(n ? `已清除記住的畫面（${n} 張）` : '沒有記住的畫面')); return; }
     const sf = e.target.closest('[data-sf]'); if (sf) { if (sf.dataset.sf === 'export') exportSettings(); if (sf.dataset.sf === 'import') chooseSettingsFile(); return; }
     const cl = e.target.closest('[data-cl]'); if (cl) { if (cl.disabled) return;
@@ -15196,6 +15271,8 @@ async function openSettings(tab = 'look'){
     if (el.name === 'pdef') { setDefaultPerson(el.value); show('people'); }
     if (el.id === 'clOn') { el.disabled = true; DESK.claude.setEnabled(el.checked).then(st => { CLAUDE_ST = st; if (SET && SET.tab === 'claude') show('claude'); }); }
     if (el.name === 'pcOn') { try { localStorage.setItem(PAGE_CACHE_KEY, el.checked ? 'on' : 'off'); } catch (_) {} if (!el.checked) DESK.pageCache.clear(); toast(el.checked ? '會記住畫好的畫面' : '不再記住畫面（已清除記住的畫面）'); }
+    if (el.name === 'saveMode') { SAVE.mode = el.value === 'over' ? 'over' : 'saveAs'; storeSave(); paintActionButtons(); updateUI(); toast(SAVE.mode === 'over' ? '存檔方式：直接儲存（原檔會先備份）' : '存檔方式：另存新檔'); }
+    if (el.name === 'saveAsk') { SAVE.ask = el.checked; storeSave(); }
     if (el.name === 'iconsOnly') { RIBBON.iconsOnly = el.checked; try { localStorage.setItem(RIBBON_KEY, JSON.stringify(RIBBON)); } catch (_) {} applyRibbon(); }
   });
   await openModal({title:'設定', body, width:620, buttons:[{spacer:true}, {label:'關閉', value:true, primary:true}], onOpen:() => show(tab)});
@@ -15413,6 +15490,7 @@ window.addEventListener('storage', e => {
     case 'pdfeditor.lastact.v1': into(LAST_ACT, obj); paintActionButtons(); break;
     case 'pdfeditor.textbox.v1': into(TB_STYLE, {...TB_DEF, ...obj}); break;
     case RIBBON_KEY: RIBBON = obj; applyRibbon(); break;
+    case SAVE_KEY: SAVE.mode = obj.mode === 'over' ? 'over' : 'saveAs'; SAVE.ask = obj.ask !== false; paintActionButtons(); updateUI(); break;
     case VIEW_KEY: Object.assign(VIEW, obj); break;
     case THEME_KEY: THEME = e.newValue || 'system'; applyTheme(); break;
     case PAGE_KEY: PAGECOLOR = e.newValue || 'original'; applyTheme(); break;

@@ -4,7 +4,7 @@ Read **HANDOFF.md** first: architecture, conventions, release process, tests and
 
 Ground rules (from the user — keep them):
 - Talk to the user, write UI text and release notes in **Traditional Chinese (Taiwan)**. Commit messages in English.
-- **Never overwrite the user's original PDF.** Edits stay in memory; saving is always "另存新檔" (`saveAsNew`). Do not bring back write-back/auto-save.
+- **另存新檔 is the default; never overwrite the user's PDF on your own.** Edits stay in memory; saving defaults to "另存新檔" (`saveAsNew`). Since v4.21.0 the user can *choose* 直接儲存 (〔另存新檔 ▾〕→〔儲存〕, or 設定 → 存檔 for Ctrl+S): only through `saveOver()` / `file:save-over`, which copies the file into userData/originals first, asks unless turned off, and warns when the file changed on disk. Do not bring back auto-save/write-back on edit.
 - Every change to the document goes through `mutate()`. New annotations go through `addAnnot()` (it applies the current layer). Anything clickable uses `getAnns()` (skips hidden/locked layers), not `getAllAnns()`.
 - Toolbar buttons are full colour with a yellow hover, in light and dark mode.
 - The code lives on **Forgejo** (forgejo.taiyopen.com/tsukiinuhibi/PDFEditor): push there. GitHub (Tsukiinuhibi/PDFEditor) is a push-mirror copy that GitHub Actions builds from — don't push to it directly.

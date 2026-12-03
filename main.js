@@ -317,6 +317,39 @@ ipcMain.handle('file:write', async (_e, p, data) => {
   } finally { await fs.unlink(tmp).catch(() => {}); }   // (renamed: nothing there; failed anywhere, a full disk too: the temp file goes)
   return true;
 });
+// 直接儲存 (the person's choice; 另存新檔 stays the default): the opened PDF written over. The file as it was is copied
+// into userData/originals first (kept 30 days); a file changed since it was opened (expect: its time and size then) is
+// not written unless force. Written to a temp file beside it and then put in place, so a crash never leaves half a PDF.
+ipcMain.handle('file:stat', async (_e, p) => typeof p === 'string' && p ? fs.stat(p).then(st => st.isFile() ? {mtimeMs:st.mtimeMs, size:st.size} : null, () => null) : null);
+const origDir = () => path.join(app.getPath('userData'), 'originals');
+async function pruneOriginals(){   // older than 30 days (by the time in the name: a copy may keep the file's own time), and at most 200
+  const names = (await fs.readdir(origDir()).catch(() => [])).filter(n => /^\d{13}-/.test(n)).sort();
+  const old = Date.now() - 30 * 864e5;
+  for (const [k, n] of names.entries()) if (+n.slice(0, 13) < old || k < names.length - 200) await fs.unlink(path.join(origDir(), n)).catch(() => {});
+}
+ipcMain.handle('file:save-over', async (_e, p, data, opts) => {
+  const o = opts && typeof opts === 'object' ? opts : {};
+  if (typeof p !== 'string' || !/\.pdf$/i.test(p)) return {error:'只能直接儲存 PDF 檔'};
+  const name = path.basename(p);
+  let st; try { st = await fs.stat(p); } catch (_) { return {error:`找不到原本的檔案「${name}」（可能已被移動或刪除），請改用另存新檔`}; }
+  if (!st.isFile()) return {error:`「${name}」不是檔案，請改用另存新檔`};
+  const ex = o.expect;
+  if (ex && !o.force && (Math.abs(st.mtimeMs - ex.mtimeMs) > 1 || st.size !== ex.size)) return {changed:true};
+  let backup;
+  try { await fs.mkdir(origDir(), {recursive:true}); backup = path.join(origDir(), `${Date.now()}-${name}`); await fs.copyFile(p, backup); }
+  catch (e) { return {error:'無法先備份原本的檔案，沒有儲存：' + (e.message || e)}; }
+  pruneOriginals().catch(() => {});
+  const tmp = p + '.pdfeditor-tmp';
+  try {
+    await fs.writeFile(tmp, toBuf(data));
+    try { await fs.rename(tmp, p); } catch (err) { await fs.copyFile(tmp, p); }
+  } catch (e) {
+    return {error:/^(EBUSY|EPERM|EACCES|EROFS)$/.test(e && e.code) ? `這個檔案正被其他程式開著，或不能寫入：${name}` : '儲存失敗：' + (e.message || e)};
+  } finally { await fs.unlink(tmp).catch(() => {}); }
+  const now = await fs.stat(p).catch(() => null);
+  return {ok:true, mtimeMs:now ? now.mtimeMs : 0, size:now ? now.size : 0, backup};
+});
+ipcMain.handle('originals:open', async () => { await fs.mkdir(origDir(), {recursive:true}).catch(() => {}); return shell.openPath(origDir()); });
 ipcMain.handle('file:save-as', async (_e, suggested, data, opts) => {
   const ext = (path.extname(suggested).slice(1) || 'bin').toLowerCase();
   const avoid = ((opts && opts.avoid) || []).map(p => path.resolve(p).toLowerCase());

@@ -32,6 +32,9 @@ contextBridge.exposeInMainWorld('desktop', {
   encryptPdf: (bytes, opts) => ipcRenderer.invoke('pdf:encrypt', bytes, opts),
   writeFile: (p, data) => ipcRenderer.invoke('file:write', p, data),
   saveAs: (name, data, opts) => ipcRenderer.invoke('file:save-as', name, data, opts),
+  saveOver: (p, data, opts) => ipcRenderer.invoke('file:save-over', p, data, opts),   // 直接儲存 (the person chose it)
+  statFile: p => ipcRenderer.invoke('file:stat', p),
+  openOriginals: () => ipcRenderer.invoke('originals:open'),
   chooseSave: (name, opts) => ipcRenderer.invoke('file:choose-save', name, opts),
   openPath: p => ipcRenderer.invoke('app:open-path', p),
   pathForFile: f => { try { return webUtils.getPathForFile(f) || ''; } catch (_) { return ''; } },
