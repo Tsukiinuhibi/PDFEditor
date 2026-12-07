@@ -566,6 +566,10 @@ svg.dsvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;ov
 .ar-pg.dragging{opacity:.3}
 .ar-ghost{position:fixed;z-index:95;pointer-events:none;opacity:.9;transform:translate(18px,-55%) rotate(-3deg);filter:drop-shadow(0 8px 16px rgba(0,0,0,.25));background:#fff}
 .ar-ghost img{display:block;width:100%;height:100%}
+.ar-peek{position:fixed;z-index:95;pointer-events:none;display:none;flex-direction:column;align-items:center;gap:6px;padding:8px 8px 6px;background:var(--surface);border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.ar-peek .b{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.ar-peek .b img{display:block;width:100%;height:100%}
+.ar-peek .lb{font-size:12px;color:var(--ink2);font-variant-numeric:tabular-nums;white-space:nowrap}
 .ar-mark{position:absolute;width:4px;margin-left:-2px;background:var(--seal);border-radius:2px;display:none;pointer-events:none}
 .ar-sum{margin-top:10px;font-size:13px}
 .ar-sum b{color:var(--seal-ink)}
@@ -5434,6 +5438,7 @@ async function openArrange(){
       c.classList.toggle('moved', i !== p);
       c.querySelector('.lb').textContent = `第 ${p + 1} 頁${i !== p ? `（原 ${i + 1}）` : ''}`;
     });
+    hidePeek();   // the cards just moved under the mouse
     const m = moved();
     body.querySelector('#arSum').innerHTML = m ? `已調整 <b>${m}</b> 頁的順序，按「套用新順序」完成。` : `文件共 <b>${n}</b> 頁，目前是原本的順序。`;
     body.querySelector('#arReset').disabled = !m;
@@ -5461,14 +5466,55 @@ async function openArrange(){
     mark.style.left = (x - gr.left + grid.scrollLeft) + 'px'; mark.style.top = (r.top - gr.top + grid.scrollTop) + 'px';
     mark.style.height = r.height + 'px'; mark.style.display = 'block';
   };
+  // the big preview: rest the mouse on a page for a moment and that page shows large beside it (not while dragging)
+  const peek = document.createElement('div'); peek.className = 'ar-peek'; peek.id = 'arPeek';
+  peek.innerHTML = '<div class="b"></div><div class="lb"></div>'; document.body.appendChild(peek);
+  const bigs = new Map();   // this dialog's own cache: the large images go away with it
+  const bigImg = (i, h) => {
+    const key = i + ':' + h;
+    if (!bigs.has(key)) bigs.set(key, (async () => {
+      const pg = S.pages[i], vp = pg.page.getViewport({scale:h * (window.devicePixelRatio || 1) / pg.h});
+      const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+      await pg.page.render({canvasContext:c.getContext('2d'), viewport:vp, annotationMode:pdfjsLib.AnnotationMode.ENABLE}).promise;
+      return c.toDataURL('image/png');
+    })().catch(() => ''));
+    return bigs.get(key);
+  };
+  let peekT = 0, peekCard = null;
+  const hidePeek = () => { clearTimeout(peekT); peekT = 0; peekCard = null; peek.style.display = 'none'; peek.dataset.i = ''; };
+  const showPeek = c => {
+    const i = +c.dataset.i, pg = S.pages[i], r = c.getBoundingClientRect(), PAD = 8, GAP = 16, LB = 26;
+    // beside the page, on the side with more room; as large as the window allows
+    const right = innerWidth - r.right - GAP - PAD, left = r.left - GAP - PAD, room = Math.max(right, left) - 16;
+    let h = Math.min(720, innerHeight - 2 * PAD - LB - 24), w = h * pg.w / pg.h;
+    if (w > room) { w = Math.max(80, room); h = w * pg.h / pg.w; }
+    w = Math.round(w); h = Math.round(h);
+    const bw = w + 16, bh = h + 14 + LB, x = right >= bw || right >= left ? r.right + GAP : r.left - GAP - bw;
+    const y = Math.max(PAD, Math.min(innerHeight - bh - PAD, r.top + r.height / 2 - bh / 2));
+    const b = peek.querySelector('.b'); b.style.width = w + 'px'; b.style.height = h + 'px'; b.innerHTML = '';
+    const p = ord.indexOf(i);
+    peek.querySelector('.lb').textContent = `第 ${p + 1} 頁${i !== p ? `（原 ${i + 1}）` : ''}`;
+    peek.style.left = Math.round(x) + 'px'; peek.style.top = Math.round(y) + 'px'; peek.dataset.i = i; peek.style.display = 'flex';
+    bigImg(i, h).then(u => { if (!u || peekCard !== c || drag) return; const im = new Image(); im.src = u; im.draggable = false; b.appendChild(im); });
+  };
+  const hoverAt = e => {
+    if (e.pointerType === 'touch') return;
+    const c = e.target.closest && e.target.closest('.ar-pg');
+    if (c === peekCard) return;
+    hidePeek(); if (!c) return;
+    peekCard = c; peekT = setTimeout(() => { peekT = 0; if (peekCard === c && !drag) showPeek(c); }, 350);
+  };
+  grid.addEventListener('pointerleave', () => { if (!drag) hidePeek(); });
+  grid.addEventListener('scroll', hidePeek);
   let drag = null;
   grid.addEventListener('pointerdown', e => {
+    hidePeek();
     const c = e.target.closest('.ar-pg'); if (!c || e.button !== 0) return;
     e.preventDefault(); grid.setPointerCapture(e.pointerId);
     drag = {i:+c.dataset.i, card:c, x0:e.clientX, y0:e.clientY, x:e.clientX, y:e.clientY, on:false, at:null, ghost:null, raf:0};
   });
   grid.addEventListener('pointermove', e => {
-    if (!drag) return;
+    if (!drag) { hoverAt(e); return; }
     drag.x = e.clientX; drag.y = e.clientY;
     if (!drag.on) {
       if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 5) return;
@@ -5501,7 +5547,7 @@ async function openArrange(){
     {label:'取消', value:null},
     {label:'套用新順序', primary:true, id:'arOk', handler:() => [...ord]}],
     onOpen:(mb, mf) => { okBtn = mf.querySelector('#arOk'); update(); }});
-  obs.disconnect();
+  obs.disconnect(); hidePeek(); peek.remove(); bigs.clear();
   if (!res || !res.some((i, p) => i !== p)) return;
   const m = res.filter((i, p) => i !== p).length;
   await mutate(`已調整頁面順序（${m} 頁換了位置）`, doc => {
