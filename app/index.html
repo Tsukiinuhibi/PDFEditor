@@ -5064,6 +5064,7 @@ async function openExportImages(){
   const $b = q => body.querySelector(q);
   // ---- page grid (the pages of file F; rebuilt when another file's name is clicked)
   const grid = $b('#exGrid'); let cards = [], obs = null;
+  const picked = () => { if (F.sel.size) F.on = true; refresh(); };   // (pages chosen for a file that is not checked: it is checked, not left out)
   const thumbs = new Map();   // other files' small pictures: this dialog's own cache, gone with it
   const thumbOf = (f, i) => {
     if (f.doc === cur) return pageThumb(i, 150);
@@ -5101,16 +5102,16 @@ async function openExportImages(){
     const c = e.target.closest('.pp-card'); if (!c) return; const i = +c.dataset.i;
     if (e.shiftKey && last >= 0) { const on = !F.sel.has(i); for (let k = Math.min(last, i); k <= Math.max(last, i); k++) on ? F.sel.add(k) : F.sel.delete(k); }
     else F.sel.has(i) ? F.sel.delete(i) : F.sel.add(i);
-    last = i; refresh();
+    last = i; picked();
   });
-  const applyRange = () => { const r = parseRange($b('#exRange').value, F.n); if (!r) { toast('頁碼範圍格式不正確，例如：1-3, 5, 8-', 'err'); return; } F.sel = r; refresh(); };
+  const applyRange = () => { const r = parseRange($b('#exRange').value, F.n); if (!r) { toast('頁碼範圍格式不正確，例如：1-3, 5, 8-', 'err'); return; } F.sel = r; picked(); };
   body.querySelector('.pp-bar').addEventListener('click', e => {
     const q = e.target.dataset.q; if (!q) return;
     if (q === 'all') F.sel = new Set(F.pages.map((_, i) => i));
     if (q === 'cur') F.sel = new Set([F.current]);
     if (q === 'none') F.sel = new Set();
     if (q === 'range') return applyRange();
-    refresh();
+    picked();
   });
   $b('#exRange').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); applyRange(); } });
   // ---- the files
@@ -5243,7 +5244,7 @@ async function openExportImages(){
     // duplicates / empty names (in the same folder: with a folder per file, only within that file)
     const ext = f.ext, seen = new Map(); let dup = 0, empty = 0;
     on.forEach(fl => {
-      const where = DESK && st.useSub ? subName(fl).toLowerCase() + '/' : '';
+      const where = DESK && st.useSub ? subName(fl).toLowerCase() + '/' : !DESK && multi ? files.indexOf(fl) + '/' : '';   // (preview: a ZIP folder per file)
       pagesOf(fl).forEach((i, k) => { const nm = cleanFileName(nameFor(fl, i, k + 1)); if (!nm) empty++; const key = where + (nm + '.' + ext).toLowerCase(); seen.set(key, (seen.get(key) || 0) + 1); });
     });
     seen.forEach(v => { if (v > 1) dup += v; });
@@ -5273,6 +5274,16 @@ async function openExportImages(){
   await runImageExport(st, res);
 }
 
+// the preview's ZIP: with several files, a folder per file (the same file name twice: 「名稱 (2)」); a name that comes
+// twice in one folder is numbered the way the desktop app does (「名稱 (2).png」), so nothing is lost when it is unpacked
+function zipPaths(jobs){
+  const multi = jobs.length > 1, dirsTaken = new Set();
+  const uniq = (taken, base, ext) => { let nm = base + ext, k = 1; while (taken.has(nm.toLowerCase())) nm = `${base} (${++k})${ext}`; taken.add(nm.toLowerCase()); return nm; };
+  return jobs.map(j => {
+    const dir = multi ? uniq(dirsTaken, cleanFileName(j.name.replace(/\.pdf$/i, '')) || '檔案', '') + '/' : '', taken = new Set();
+    return j.names.map(n => { const m = /^(.*?)(\.[^.]*)?$/.exec(n); return dir + uniq(taken, m[1], m[2] || ''); });
+  });
+}
 // jobs: [{doc, name, pages, ps, names, sub}], one per file. Each file's names are planned just before it is written, so a
 // later file sees the pictures an earlier one put in the same folder (自動加上編號 / 略過 work across files too).
 async function runImageExport(st, jobs){
@@ -5283,7 +5294,7 @@ async function runImageExport(st, jobs){
     catch (e) { toast('無法寫入輸出資料夾：' + (e.message || e), 'err'); return; }
   }
   let cancel = false, done = 0, skipped = 0, failed = 0, at = 0;
-  const zip = [], dirs = new Set();
+  const zip = [], dirs = new Set(), zipNames = DESK ? null : zipPaths(jobs);
   S.exporting = true;
   openModal({title:'轉存圖片中', width:440,
     body:`<div id="xpTxt">準備中…</div><div class="updbar show" style="background:transparent;padding:10px 0 0"><span class="bar" style="background:#e6e2d9;width:100%;height:8px"><i id="xpBar" style="background:var(--seal)"></i></span></div>`,
@@ -5307,7 +5318,7 @@ async function runImageExport(st, jobs){
         c = await renderForExport(i, st.dpi, {transparent:alpha, annots:st.annots, pages:job.pages});
         const bytes = await encodePage(c, st.fmt, {dpi:st.dpi, quality:st.quality, alpha});
         if (DESK) await DESK.exportImages.write(st.dir, job.sub, target.name, bytes);
-        else zip.push({name:(multi ? cleanFileName(job.name.replace(/\.pdf$/i, '')) + '/' : '') + target.name, data:bytes});
+        else zip.push({name:zipNames[jobs.indexOf(job)][k], data:bytes});
         done++;
       } catch (e) { console.error(e); failed++; toast(`${multi ? `「${job.name}」` : ''}第 ${i + 1} 頁轉存失敗：${e.message || e}`, 'err'); }
       finally { if (c) { c.width = c.height = 0; } }
@@ -15643,6 +15654,7 @@ window.addEventListener('storage', e => {
   }
 });
 window.__pdfapp = {
+  zipPaths,   // (tests) the preview's ZIP paths for several files
   setNoDecrypt:v => { NO_DECRYPT = !!v; },
   mutate:(label, fn) => mutate(label, fn),   // (tests) a change made by the test itself
   openModal:o => openModal(o),   // (tests) another window over the one that is up

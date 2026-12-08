@@ -78,7 +78,14 @@ check('the current tab is still the one it was', await A_(() => window.__pdfapp.
 await openExport();
 fs1 = await files();
 check('the list starts again from the current file', fs1.filter(f => f.on).length === 1, fs1);
-await win.locator('#exFiles .ex-file', {hasText:'甲'}).locator('input').check(); await win.waitForTimeout(200);
+// (review) choosing pages of a file that is not checked checks it: it is not left out silently
+await win.locator('#exFiles .ex-file', {hasText:'甲'}).locator('.nm').click(); await win.waitForTimeout(600);
+await win.click('.pp-bar [data-q="none"]'); await win.waitForTimeout(150);
+fs1 = await files();
+check('(review) clearing an unchecked file\'s pages leaves it unchecked', !fs1.find(f => f.name.includes('甲')).on, fs1);
+await win.click('.pp-bar [data-q="all"]'); await win.waitForTimeout(200);
+fs1 = await files();
+check('(review) choosing pages of an unchecked file checks it', fs1.find(f => f.name.includes('甲')).on && /轉存 4 張/.test(await okText()), [fs1, await okText()]);
 await win.check('#exSub'); await win.waitForTimeout(200);
 await win.click('#exOk'); await win.waitForSelector('.modal button:has-text("完成")', {timeout:30000});
 const subA = path.join(dir, '甲_圖片'), subB = path.join(dir, '乙_圖片');
@@ -86,5 +93,10 @@ const la = fs.existsSync(subA) ? fs.readdirSync(subA).sort() : null, lb = fs.exi
 check('另建子資料夾: each file in its own folder', JSON.stringify(la) === JSON.stringify(['甲_第1頁.png', '甲_第2頁.png', '甲_第3頁.png']) && lb && lb.length >= 1, [la, lb]);
 await win.click('.modal button:has-text("完成")'); await win.waitForTimeout(500);
 
+// (review) the preview's ZIP: files with the same name get their own folders, and the same name twice is numbered
+const zp = await A_(() => window.__pdfapp.zipPaths ? window.__pdfapp.zipPaths([{name:'報告.pdf', names:['報告_第1頁.png', '報告_第1頁.png']}, {name:'報告.pdf', names:['報告_第1頁.png']}]) : null);
+check('(review) ZIP paths never repeat', JSON.stringify(zp) === JSON.stringify([['報告/報告_第1頁.png', '報告/報告_第1頁 (2).png'], ['報告 (2)/報告_第1頁.png']]), zp);
+const zp1 = await A_(() => window.__pdfapp.zipPaths ? window.__pdfapp.zipPaths([{name:'a.pdf', names:['x.png', 'X.png']}]) : null);
+check('(review) one file: no folder, repeats numbered', JSON.stringify(zp1) === JSON.stringify([['x.png', 'X (2).png']]), zp1);
 console.log(failed ? `${failed} check(s) failed` : 'all checks passed');
 await app.evaluate(({app}) => app.exit(0)).catch(() => {});
