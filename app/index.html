@@ -380,6 +380,18 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .ex-row input:focus{border-color:var(--seal);background:var(--surface);outline:none}
 .ex-row.custom input{background:var(--tint)}
 .ex-row .ext{font-size:12px;color:var(--ink3)}
+/* 轉存圖片: several open files exported together */
+.ex-files{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.ex-file{display:flex;align-items:center;gap:6px;border:1.5px solid var(--line2);border-radius:8px;padding:4px 8px;background:var(--surface);max-width:100%}
+.ex-file input{margin:0;cursor:pointer}
+.ex-file .nm{cursor:pointer;font-size:12.5px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ex-file .fc{font-size:11.5px;color:var(--ink3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ex-file.on{border-color:var(--seal)}
+.ex-file.on .fc{color:var(--seal-ink)}
+.ex-file.focus{background:var(--tint);box-shadow:inset 0 -3px 0 var(--seal)}
+.ex-file:hover{border-color:var(--ink3)}
+.ex-fnote{font-size:12px;color:var(--ink3);margin-bottom:10px}
+.ex-fh{font-size:12px;font-weight:600;color:var(--ink2);padding:6px 4px 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ex-mode{display:flex;gap:14px;align-items:center;margin-bottom:8px}
 .mac-list{display:flex;gap:6px;flex-wrap:wrap}
 .mac{display:flex;align-items:center;gap:4px;border:1.5px solid var(--line2);border-radius:8px;padding:5px 6px 5px 9px;background:var(--surface);font-size:13px}
@@ -4836,8 +4848,8 @@ const EXP_KEY = 'pdfeditor.export.v1';
 const loadExpPrefs = () => { try { return JSON.parse(localStorage.getItem(EXP_KEY)) || {}; } catch (_) { return {}; } };
 const saveExpPrefs = p => { try { localStorage.setItem(EXP_KEY, JSON.stringify(p)); } catch (_) {} };
 const MAX_SIDE = 16384, MAX_AREA = 180e6;
-function exportSize(i, dpi){
-  const pg = S.pages[i], s = dpi / 72, w = pg.w * s, h = pg.h * s;
+function exportSize(i, dpi, pages = S.pages){
+  const pg = pages[i], s = dpi / 72, w = pg.w * s, h = pg.h * s;
   let k = 1;
   if (w > MAX_SIDE || h > MAX_SIDE) k = Math.min(MAX_SIDE / w, MAX_SIDE / h);
   if (w * h * k * k > MAX_AREA) k = Math.min(k, Math.sqrt(MAX_AREA / (w * h)));
@@ -4851,8 +4863,8 @@ async function settleEdits(){
   try { await commitTextEditor(); await tbSaving; } catch (_) {}
   return !TBE;   // false: the text editor stays open (回去修改)
 }
-async function renderForExport(i, dpi, {transparent, annots = true}){
-  const pg = S.pages[i], {scale} = exportSize(i, dpi);
+async function renderForExport(i, dpi, {transparent, annots = true, pages = S.pages}){
+  const pg = pages[i], {scale} = exportSize(i, dpi, pages);
   const vp = pg.page.getViewport({scale});
   const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
   await pg.page.render({canvasContext:c.getContext('2d'), viewport:vp, background:transparent ? 'rgba(0,0,0,0)' : '#ffffff',
@@ -4952,9 +4964,9 @@ function fmtDate(kind){
   const d = new Date(), y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), dd = String(d.getDate()).padStart(2, '0');
   return kind === 'dot' ? `${y}.${m}.${dd}` : kind === 'none' ? `${y}${m}${dd}` : kind === 'cjk' ? `${y}年${m}月${dd}日` : `${y}-${m}-${dd}`;
 }
-function fillTemplate(tpl, {page, seq, total, pad, seqPad, dateFmt}){
+function fillTemplate(tpl, {page, seq, total, pad, seqPad, dateFmt, name}){
   const P = (n, w) => w ? String(n).padStart(w, '0') : String(n);
-  return tpl.replace(/\{(檔案名稱|檔名)\}/g, S.name.replace(/\.pdf$/i, ''))
+  return tpl.replace(/\{(檔案名稱|檔名)\}/g, (name ?? S.name).replace(/\.pdf$/i, ''))
             .replace(/\{頁碼\}/g, P(page, pad)).replace(/\{(自動編號|序號)\}/g, P(seq, seqPad ?? pad))
             .replace(/\{總頁數\}/g, String(total)).replace(/\{日期\}/g, fmtDate(dateFmt));
 }
@@ -4962,12 +4974,19 @@ const MACROS = {name:{label:'檔案名稱', tok:'{檔案名稱}'}, page:{label:'
 const PAGE_STYLES = {plain:['{頁碼}', '1'], cjk:['第{頁碼}頁', '第1頁'], p:['p{頁碼}', 'p1'], page:['page{頁碼}', 'page1']};
 const SEPS = {us:'_', dash:'-', space:' ', none:''};
 
+// 轉存圖片. With several files open, other files can be checked to be exported together: they share the format,
+// resolution, naming and output folder; each file keeps its own pages (shown by clicking its name).
 async function openExportImages(){
   if (!S.pdf) return;
   if (!(await settleEdits())) return;
-  const n = S.pages.length, pr = loadExpPrefs();
+  const pr = loadExpPrefs(), cur = activeDoc();
+  // the open files: the current one first (checked, its selected pages), then the others in tab order (all their pages)
+  const mkFile = (d, sel) => { const pages = docField(d, 'pages'); return {doc:d, name:docField(d, 'name') || '未命名.pdf', pages, n:pages.length, sel, custom:new Map(), on:d === cur, current:docField(d, 'current') || 0}; };
+  const files = [mkFile(cur, new Set(selectedPages()))];
+  docs.forEach(d => { if (d !== cur && d.pdf && d.pages && d.pages.length) files.push(mkFile(d, new Set(d.pages.map((_, i) => i)))); });
+  const multi = files.length > 1;
+  let F = files[0];   // the file whose pages are shown
   const st = {
-    sel:new Set(selectedPages()), custom:new Map(),
     fmt:IMG_FORMATS[pr.fmt] ? pr.fmt : 'png', dpi:pr.dpi || 150, quality:pr.quality || 92,
     transparent:!!pr.transparent, annots:true,   // pages are always exported with everything added to them
     tpl:pr.tpl || '{檔案名稱}_第{頁碼}頁', pad:/^(auto|[0234])$/.test(String(pr.pad ?? 'auto')) ? String(pr.pad ?? 'auto') : 'auto', policy:pr.policy || 'rename',   // (values from a settings file: only the ones offered)
@@ -4983,9 +5002,12 @@ async function openExportImages(){
   body.innerHTML = `
   <div class="ex-grid">
     <section>
-      <div class="ex-h">1　選擇頁面</div>
+      ${multi ? `<div class="ex-h">要轉存的檔案</div>
+      <div class="ex-files" id="exFiles">${files.map((f, k) => `<div class="ex-file" data-f="${k}"><input type="checkbox" title="一起轉存"><span class="nm" title="${esc(f.name)}（點一下選這個檔案的頁面）">${esc(f.name)}</span><span class="fc"></span></div>`).join('')}</div>
+      <div class="ex-fnote">勾選要一起轉存的檔案，點檔名可以選那個檔案的頁面。格式、解析度、檔名規則和輸出位置會一起套用。</div>` : ''}
+      <div class="ex-h">1　選擇頁面<span id="exFileNm" style="font-weight:400;color:var(--ink3)"></span></div>
       <div class="pp-bar">
-        <button class="mini" data-q="all">全部 ${n} 頁</button><button class="mini" data-q="cur">目前頁</button><button class="mini" data-q="none">全不選</button>
+        <button class="mini" data-q="all" id="exAll"></button><button class="mini" data-q="cur">目前頁</button><button class="mini" data-q="none">全不選</button>
         <input type="text" id="exRange" placeholder="範圍，例如 1-3, 5, 8-" style="width:150px">
         <button class="mini" data-q="range">套用</button>
         <span class="cnt" id="exCnt"></span>
@@ -5007,7 +5029,7 @@ async function openExportImages(){
 
       <div class="ex-h" style="margin-top:14px">3　輸出位置與檔名</div>
       ${DESK ? `<div class="ex-dir"><span id="exDir" title=""></span><button class="mini" id="exDirB">選擇資料夾…</button></div>
-      <label class="chk" style="padding:0;margin:6px 0"><input type="checkbox" id="exSub"> 另建子資料夾</label>
+      <label class="chk" style="padding:0;margin:6px 0"><input type="checkbox" id="exSub"> 另建子資料夾${multi ? '（每個檔案一個）' : ''}</label>
       <input type="text" id="exSubT" class="ex-in" style="width:200px;margin-left:6px">`
       : `<div class="note">預覽環境無法選擇資料夾，圖片會打包成 ZIP 下載。</div>`}
       <div class="ex-mode" style="margin-top:10px">
@@ -5040,36 +5062,67 @@ async function openExportImages(){
     </section>
   </div>`;
   const $b = q => body.querySelector(q);
-  // ---- page grid
-  const grid = $b('#exGrid'), cards = [];
-  for (let i = 0; i < n; i++) {
-    const c = document.createElement('div'); c.className = 'pp-card' + (i === S.current ? ' cur' : ''); c.dataset.i = i;
-    c.innerHTML = `<span class="ck">✓</span><div class="th" style="aspect-ratio:${S.pages[i].w / S.pages[i].h}">${i + 1}</div><span class="num">第 ${i + 1} 頁</span>`;
-    grid.appendChild(c); cards.push(c);
-  }
-  const obs = new IntersectionObserver(ents => ents.forEach(en => {
-    if (!en.isIntersecting) return; obs.unobserve(en.target);
-    const i = +en.target.dataset.i;
-    pageThumb(i, 150).then(u => { if (u) { const th = en.target.querySelector('.th'); th.textContent = ''; const im = new Image(); im.src = u; im.style.cssText = 'width:100%;height:100%;display:block'; th.appendChild(im); } });
-  }), {root:grid, rootMargin:'200px'});
-  cards.forEach(c => obs.observe(c));
+  // ---- page grid (the pages of file F; rebuilt when another file's name is clicked)
+  const grid = $b('#exGrid'); let cards = [], obs = null;
+  const thumbs = new Map();   // other files' small pictures: this dialog's own cache, gone with it
+  const thumbOf = (f, i) => {
+    if (f.doc === cur) return pageThumb(i, 150);
+    const key = f.doc.id + ':' + i;
+    if (!thumbs.has(key)) thumbs.set(key, (async () => {
+      const pg = f.pages[i], vp = pg.page.getViewport({scale:150 * (window.devicePixelRatio || 1) / pg.h});
+      const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+      await pg.page.render({canvasContext:c.getContext('2d'), viewport:vp, annotationMode:pdfjsLib.AnnotationMode.ENABLE}).promise;
+      return c.toDataURL('image/png');
+    })().catch(() => ''));
+    return thumbs.get(key);
+  };
+  const buildGrid = () => {
+    if (obs) obs.disconnect();
+    grid.innerHTML = ''; cards = [];
+    const f = F;
+    for (let i = 0; i < f.n; i++) {
+      const c = document.createElement('div'); c.className = 'pp-card' + (i === f.current ? ' cur' : ''); c.dataset.i = i;
+      c.innerHTML = `<span class="ck">✓</span><div class="th" style="aspect-ratio:${f.pages[i].w / f.pages[i].h}">${i + 1}</div><span class="num">第 ${i + 1} 頁</span>`;
+      grid.appendChild(c); cards.push(c);
+    }
+    obs = new IntersectionObserver(ents => ents.forEach(en => {
+      if (!en.isIntersecting) return; obs.unobserve(en.target);
+      const i = +en.target.dataset.i;
+      thumbOf(f, i).then(u => { if (u && f === F) { const th = en.target.querySelector('.th'); th.textContent = ''; const im = new Image(); im.src = u; im.style.cssText = 'width:100%;height:100%;display:block'; th.appendChild(im); } });
+    }), {root:grid, rootMargin:'200px'});
+    cards.forEach(c => obs.observe(c));
+    $b('#exAll').textContent = `全部 ${f.n} 頁`;
+    $b('#exRange').value = '';
+    if (multi) $b('#exFileNm').textContent = `　${f.name}`;
+  };
+  buildGrid();
   let last = -1;
   grid.addEventListener('click', e => {
     const c = e.target.closest('.pp-card'); if (!c) return; const i = +c.dataset.i;
-    if (e.shiftKey && last >= 0) { const on = !st.sel.has(i); for (let k = Math.min(last, i); k <= Math.max(last, i); k++) on ? st.sel.add(k) : st.sel.delete(k); }
-    else st.sel.has(i) ? st.sel.delete(i) : st.sel.add(i);
+    if (e.shiftKey && last >= 0) { const on = !F.sel.has(i); for (let k = Math.min(last, i); k <= Math.max(last, i); k++) on ? F.sel.add(k) : F.sel.delete(k); }
+    else F.sel.has(i) ? F.sel.delete(i) : F.sel.add(i);
     last = i; refresh();
   });
-  const applyRange = () => { const r = parseRange($b('#exRange').value, n); if (!r) { toast('頁碼範圍格式不正確，例如：1-3, 5, 8-', 'err'); return; } st.sel = r; refresh(); };
+  const applyRange = () => { const r = parseRange($b('#exRange').value, F.n); if (!r) { toast('頁碼範圍格式不正確，例如：1-3, 5, 8-', 'err'); return; } F.sel = r; refresh(); };
   body.querySelector('.pp-bar').addEventListener('click', e => {
     const q = e.target.dataset.q; if (!q) return;
-    if (q === 'all') st.sel = new Set(S.pages.map((_, i) => i));
-    if (q === 'cur') st.sel = new Set([S.current]);
-    if (q === 'none') st.sel = new Set();
+    if (q === 'all') F.sel = new Set(F.pages.map((_, i) => i));
+    if (q === 'cur') F.sel = new Set([F.current]);
+    if (q === 'none') F.sel = new Set();
     if (q === 'range') return applyRange();
     refresh();
   });
   $b('#exRange').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); applyRange(); } });
+  // ---- the files
+  if (multi) {
+    $b('#exFiles').addEventListener('change', e => { const el = e.target.closest('.ex-file'); if (!el) return; files[+el.dataset.f].on = e.target.checked; refresh(); });
+    $b('#exFiles').addEventListener('click', e => {
+      if (!e.target.closest('.nm')) return;
+      const f = files[+e.target.closest('.ex-file').dataset.f]; if (f === F) return;
+      F = f; last = -1; buildGrid(); refresh();
+      setTimeout(() => cards[F.current] && cards[F.current].scrollIntoView({block:'center'}), 30);
+    });
+  }
   // ---- settings
   $b('#exFmts').addEventListener('click', e => { const b = e.target.closest('.ex-fmt'); if (b) { st.fmt = b.dataset.f; refresh(); } });
   const dpiSel = $b('#exDpi');
@@ -5110,7 +5163,7 @@ async function openExportImages(){
     inp.value = inp.value.slice(0, a) + b.dataset.t + inp.value.slice(z); st.tpl = inp.value;
     inp.focus(); inp.setSelectionRange(a + b.dataset.t.length, a + b.dataset.t.length); refresh();
   });
-  $b('#exReset').onclick = () => { st.custom.clear(); refresh(); };
+  $b('#exReset').onclick = () => { files.forEach(f => f.custom.clear()); refresh(); };
   if (DESK) {
     $b('#exPol').value = st.policy; $b('#exPol').onchange = () => { st.policy = $b('#exPol').value; refresh(); };
     $b('#exSub').checked = st.useSub; $b('#exSubT').value = st.subTpl;
@@ -5118,134 +5171,167 @@ async function openExportImages(){
     $b('#exSubT').oninput = () => { st.subTpl = $b('#exSubT').value; refresh(); };
     $b('#exDirB').onclick = async () => { const d = await DESK.exportImages.chooseDir(st.dir); if (d) { st.dir = d; st.dirPicked = true; refresh(); } };
   }
-  const pages = () => [...st.sel].sort((a, b) => a - b);
-  const padLen = () => st.pad === 'auto' ? String(n).length : +st.pad;
-  const seqPadLen = () => st.pad === 'auto' ? String(st.seqStart + Math.max(1, st.sel.size) - 1).length : +st.pad;
+  const pagesOf = f => [...f.sel].sort((a, b) => a - b);
+  const onFiles = () => files.filter(f => f.on);
+  const padLen = f => st.pad === 'auto' ? String(f.n).length : +st.pad;
+  const seqPadLen = f => st.pad === 'auto' ? String(st.seqStart + Math.max(1, f.sel.size) - 1).length : +st.pad;
   function composeTpl(){
     const parts = st.macOrder.filter(m => st.macOn[m]).map(m => m === 'page' ? PAGE_STYLES[st.pageStyle][0] : MACROS[m].tok);
     return parts.join(SEPS[st.sep]);
   }
   const activeTpl = () => st.nameMode === 'macro' ? composeTpl() : st.tpl;
-  const ctx = (i, k) => ({page:i + 1, seq:st.seqStart + k - 1, total:n, pad:padLen(), seqPad:seqPadLen(), dateFmt:st.dateFmt});
-  const nameFor = (i, k) => st.custom.has(i) ? st.custom.get(i) : cleanFileName(fillTemplate(activeTpl(), ctx(i, k)));
-  const subName = () => cleanFileName(fillTemplate(st.subTpl || '', {page:1, seq:1, total:n, pad:0, dateFmt:st.dateFmt}));
+  const ctx = (f, i, k) => ({page:i + 1, seq:st.seqStart + k - 1, total:f.n, pad:padLen(f), seqPad:seqPadLen(f), dateFmt:st.dateFmt, name:f.name});
+  const nameFor = (f, i, k) => f.custom.has(i) ? f.custom.get(i) : cleanFileName(fillTemplate(activeTpl(), ctx(f, i, k)));
+  const subName = f => cleanFileName(fillTemplate(st.subTpl || '', {page:1, seq:1, total:f.n, pad:0, dateFmt:st.dateFmt, name:f.name}));
   let okBtn = null;
   const renderNames = () => {
-    const list = $b('#exNames'), ext = IMG_FORMATS[st.fmt].ext, ps = pages();
+    const list = $b('#exNames'), ext = IMG_FORMATS[st.fmt].ext, fl = onFiles().filter(f => f.sel.size);
     const focused = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.pi;
     if (focused !== undefined && list.contains(document.activeElement)) return;   // do not rebuild while typing
     list.innerHTML = '';
-    const shown = ps.slice(0, 300);
-    shown.forEach((i, k) => {
-      const r = document.createElement('div'); r.className = 'ex-row' + (st.custom.has(i) ? ' custom' : '');
-      r.innerHTML = `<span class="pg">第 ${i + 1} 頁</span><input type="text" data-pi="${i}" value="${esc(nameFor(i, k + 1))}"><span class="ext">.${ext}</span>`;
-      list.appendChild(r);
+    let room = 300, more = 0;
+    fl.forEach(f => {
+      const ps = pagesOf(f), fk = files.indexOf(f);
+      if (multi) { const h = document.createElement('div'); h.className = 'ex-fh'; h.textContent = `${f.name}（${ps.length} 張）`; h.title = f.name; list.appendChild(h); }
+      ps.forEach((i, k) => {
+        if (room <= 0) { more++; return; }
+        room--;
+        const r = document.createElement('div'); r.className = 'ex-row' + (f.custom.has(i) ? ' custom' : '');
+        r.innerHTML = `<span class="pg">第 ${i + 1} 頁</span><input type="text" data-f="${fk}" data-pi="${i}" value="${esc(nameFor(f, i, k + 1))}"><span class="ext">.${ext}</span>`;
+        list.appendChild(r);
+      });
     });
-    if (ps.length > shown.length) list.insertAdjacentHTML('beforeend', `<div class="empty-note">…另有 ${ps.length - shown.length} 頁，依範本命名</div>`);
-    if (!ps.length) list.innerHTML = '<div class="empty-note">尚未選擇頁面</div>';
+    if (more) list.insertAdjacentHTML('beforeend', `<div class="empty-note">…另有 ${more} 頁，依範本命名</div>`);
+    if (!fl.length) list.innerHTML = '<div class="empty-note">尚未選擇頁面</div>';
   };
   $b('#exNames').addEventListener('input', e => {
     const i = e.target.dataset.pi; if (i === undefined) return;
-    st.custom.set(+i, e.target.value); e.target.parentNode.classList.add('custom'); refresh(true);
+    files[+e.target.dataset.f].custom.set(+i, e.target.value); e.target.parentNode.classList.add('custom'); refresh(true);
   });
   $b('#exNames').addEventListener('focusout', () => setTimeout(() => refresh(), 0));
   function refresh(keepNames){
-    cards.forEach((c, i) => c.classList.toggle('on', st.sel.has(i)));
-    const ps = pages();
-    $b('#exCnt').innerHTML = `已選 <b>${ps.length}</b> / ${n} 頁`;
-    if (document.activeElement !== $b('#exRange')) $b('#exRange').value = rangeText(st.sel);
+    cards.forEach((c, i) => c.classList.toggle('on', F.sel.has(i)));
+    const ps = pagesOf(F), on = onFiles(), total = on.reduce((t, f) => t + f.sel.size, 0);
+    $b('#exCnt').innerHTML = `已選 <b>${ps.length}</b> / ${F.n} 頁`;
+    if (document.activeElement !== $b('#exRange')) $b('#exRange').value = rangeText(F.sel);
+    if (multi) body.querySelectorAll('.ex-file').forEach(el => {
+      const f = files[+el.dataset.f];
+      el.classList.toggle('on', f.on); el.classList.toggle('focus', f === F); el.querySelector('input').checked = f.on;
+      el.querySelector('.fc').textContent = `${f.sel.size} / ${f.n} 頁`;
+    });
     const f = IMG_FORMATS[st.fmt];
     body.querySelectorAll('.ex-fmt').forEach(b => b.classList.toggle('on', b.dataset.f === st.fmt));
     $b('#exQF').style.display = f.quality ? '' : 'none'; $b('#exQV').textContent = st.quality;
     $b('#exTrF').style.opacity = f.alpha ? 1 : .4; $b('#exTr').disabled = !f.alpha;
     $b('#exDpiCF').style.display = dpiSel.value === 'custom' ? '' : 'none';
-    if (ps.length) {
-      const z = exportSize(ps[0], st.dpi);
-      $b('#exPx').innerHTML = `輸出尺寸：第 ${ps[0] + 1} 頁 → <b>${z.w} × ${z.h}</b> px${z.capped ? '　<span style="color:var(--seal)">（超過上限，已自動縮小）</span>' : ''}`;
+    const ef = F.sel.size ? F : on.find(x => x.sel.size), ep = ef ? pagesOf(ef)[0] : -1;   // (the example: the shown file, or the first file with pages)
+    if (ef) {
+      const z = exportSize(ep, st.dpi, ef.pages);
+      $b('#exPx').innerHTML = `輸出尺寸：${multi ? esc(ef.name) + ' ' : ''}第 ${ep + 1} 頁 → <b>${z.w} × ${z.h}</b> px${z.capped ? '　<span style="color:var(--seal)">（超過上限，已自動縮小）</span>' : ''}`;
     } else $b('#exPx').textContent = '';
     if (DESK) {
-      const sub = st.useSub ? subName() : '';
+      const sf = ef || F, sub = st.useSub ? subName(sf) : '', subs = st.useSub ? new Set(on.filter(x => x.sel.size).map(subName)).size : 0;
       $b('#exSubT').disabled = !st.useSub;
-      const shown = (st.dir || '（未選擇）') + (sub ? (st.dir && st.dir.includes('\\') ? '\\' : '/') + sub : '');
-      $b('#exDir').textContent = '\u200E' + shown + '\u200E'; $b('#exDir').title = shown;   // LRM keeps the path's own direction inside the rtl-truncated box
+      const shown = (st.dir || '（未選擇）') + (sub ? (st.dir && st.dir.includes('\\') ? '\\' : '/') + sub : '') + (subs > 1 ? `　等 ${subs} 個資料夾` : '');
+      $b('#exDir').textContent = '‎' + shown + '‎'; $b('#exDir').title = shown;   // LRM keeps the path's own direction inside the rtl-truncated box
     }
     $b('#exMacBox').style.display = st.nameMode === 'macro' ? '' : 'none';
     $b('#exTplBox').style.display = st.nameMode === 'tpl' ? '' : 'none';
     body.querySelectorAll('.ex-opt[data-for]').forEach(o => o.style.display = st.nameMode === 'macro' && st.macOn[o.dataset.for] ? '' : 'none');
-    $b('#exEg').textContent = ps.length ? (cleanFileName(fillTemplate(activeTpl(), ctx(ps[0], 1))) || '（空白）') + '.' + f.ext : '';
+    $b('#exEg').textContent = ef ? (cleanFileName(fillTemplate(activeTpl(), ctx(ef, ep, 1))) || '（空白）') + '.' + f.ext : '';
     if (!keepNames) renderNames();
-    // duplicates / empty names
+    // duplicates / empty names (in the same folder: with a folder per file, only within that file)
     const ext = f.ext, seen = new Map(); let dup = 0, empty = 0;
-    ps.forEach((i, k) => { const nm = cleanFileName(nameFor(i, k + 1)); if (!nm) empty++; const key = (nm + '.' + ext).toLowerCase(); seen.set(key, (seen.get(key) || 0) + 1); });
+    on.forEach(fl => {
+      const where = DESK && st.useSub ? subName(fl).toLowerCase() + '/' : '';
+      pagesOf(fl).forEach((i, k) => { const nm = cleanFileName(nameFor(fl, i, k + 1)); if (!nm) empty++; const key = where + (nm + '.' + ext).toLowerCase(); seen.set(key, (seen.get(key) || 0) + 1); });
+    });
     seen.forEach(v => { if (v > 1) dup += v; });
-    let warn = '', block = !ps.length || empty > 0 || (DESK && !st.dir);
+    let warn = '', block = !total || empty > 0 || (DESK && !st.dir);
     if (empty) warn = st.nameMode === 'macro' && !st.macOrder.some(m => st.macOn[m]) ? '請至少勾選一個要保留的項目，或改用自訂範本。' : '有頁面的檔名是空的。';
     else if (dup) { if (!DESK || st.policy === 'rename') warn = `有 ${dup} 個檔名重複，將自動加上編號。`; else { warn = `有 ${dup} 個檔名重複，請修改檔名或改用「自動加上編號」。`; block = true; } }
+    else if (multi && !on.length) warn = '請至少勾選一個檔案。';
     $b('#exWarn').textContent = warn;
-    if (okBtn) { okBtn.disabled = block; okBtn.textContent = ps.length ? `轉存 ${ps.length} 張 ${f.label}` : '轉存'; }
+    if (okBtn) { okBtn.disabled = block; okBtn.textContent = total ? `轉存 ${total} 張 ${f.label}` : '轉存'; }
   }
   const res = await openModal({title:'將頁面轉存成圖片', body, width:Math.min(1120, innerWidth - 40), buttons:[
     {label:'取消', value:null},
     {label:'轉存', primary:true, id:'exOk', handler:() => {
-      const ps = pages(); if (!ps.length) return;
-      return {ps, names:ps.map((i, k) => cleanFileName(nameFor(i, k + 1)) + '.' + IMG_FORMATS[st.fmt].ext)};
+      const jobs = onFiles().filter(f => f.sel.size).map(f => {
+        const ps = pagesOf(f);
+        return {doc:f.doc, name:f.name, pages:f.pages, ps, names:ps.map((i, k) => cleanFileName(nameFor(f, i, k + 1)) + '.' + IMG_FORMATS[st.fmt].ext), sub:DESK && st.useSub ? subName(f) : ''};
+      });
+      return jobs.length ? jobs : undefined;
     }}],
-    onOpen:(mb, mf) => { okBtn = mf.querySelector('#exOk'); refresh(); setTimeout(() => cards[S.current] && cards[S.current].scrollIntoView({block:'center'}), 30); }});
-  obs.disconnect();
+    onOpen:(mb, mf) => { okBtn = mf.querySelector('#exOk'); refresh(); setTimeout(() => cards[F.current] && cards[F.current].scrollIntoView({block:'center'}), 30); }});
+  if (obs) obs.disconnect();
+  thumbs.clear();
   if (!res) return;
   saveExpPrefs({fmt:st.fmt, dpi:st.dpi, quality:st.quality, transparent:st.transparent, annots:st.annots, tpl:st.tpl, pad:st.pad,
     nameMode:st.nameMode, macOrder:st.macOrder, macOn:st.macOn, pageStyle:st.pageStyle, dateFmt:st.dateFmt, sep:st.sep, seqStart:st.seqStart,
     policy:st.policy, useSub:st.useSub, subTpl:st.subTpl, lastDir:st.dir, keepDir:!!st.dirPicked || !!pr.keepDir});
-  await runImageExport({...st, sub:DESK && st.useSub ? subName() : ''}, res.ps, res.names);
+  await runImageExport(st, res);
 }
 
-async function runImageExport(st, ps, names){
-  const f = IMG_FORMATS[st.fmt], alpha = f.alpha && st.transparent;
-  let plan = null;
-  if (DESK) {
-    try { plan = await DESK.exportImages.plan(st.dir, st.sub, names, st.policy); }
+// jobs: [{doc, name, pages, ps, names, sub}], one per file. Each file's names are planned just before it is written, so a
+// later file sees the pictures an earlier one put in the same folder (自動加上編號 / 略過 work across files too).
+async function runImageExport(st, jobs){
+  const f = IMG_FORMATS[st.fmt], alpha = f.alpha && st.transparent, multi = jobs.length > 1;
+  const total = jobs.reduce((t, j) => t + j.ps.length, 0);
+  if (DESK) {   // (a folder that cannot be written: said before anything starts)
+    try { await DESK.exportImages.plan(st.dir, jobs[0].sub, jobs[0].names.slice(0, 1), st.policy); }
     catch (e) { toast('無法寫入輸出資料夾：' + (e.message || e), 'err'); return; }
   }
-  let cancel = false, done = 0, skipped = 0, failed = 0;
-  const zip = [], written = [];
+  let cancel = false, done = 0, skipped = 0, failed = 0, at = 0;
+  const zip = [], dirs = new Set();
   S.exporting = true;
   openModal({title:'轉存圖片中', width:440,
     body:`<div id="xpTxt">準備中…</div><div class="updbar show" style="background:transparent;padding:10px 0 0"><span class="bar" style="background:#e6e2d9;width:100%;height:8px"><i id="xpBar" style="background:var(--seal)"></i></span></div>`,
     buttons:[{label:'取消', handler:() => { cancel = true; $('#xpTxt').textContent = '正在取消…'; }}]});
   const t0 = performance.now();
-  for (let k = 0; k < ps.length && !cancel; k++) {
-    const i = ps[k], target = plan ? plan.files[k] : {name:names[k]};
-    $('#xpTxt').innerHTML = `正在轉存第 <b>${i + 1}</b> 頁（${k + 1} / ${ps.length}）<br><span style="color:var(--ink3);font-size:12px">${esc(target.name)}</span>`;
-    $('#xpBar').style.width = (k / ps.length * 100) + '%';
-    if (target.skip) { skipped++; continue; }
-    let c = null;
-    try {
-      c = await renderForExport(i, st.dpi, {transparent:alpha, annots:st.annots});
-      const bytes = await encodePage(c, st.fmt, {dpi:st.dpi, quality:st.quality, alpha});
-      if (DESK) written.push(await DESK.exportImages.write(st.dir, st.sub, target.name, bytes));
-      else zip.push({name:target.name, data:bytes});
-      done++;
-    } catch (e) { console.error(e); failed++; toast(`第 ${i + 1} 頁轉存失敗：${e.message || e}`, 'err'); }
-    finally { if (c) { c.width = c.height = 0; } }
-    await new Promise(r => setTimeout(r, 0));
+  for (const job of jobs) {
+    if (cancel) break;
+    if (job.doc && !docs.includes(job.doc)) { failed += job.ps.length; at += job.ps.length; toast(`「${job.name}」已經關閉，沒有轉存`, 'err'); continue; }
+    let plan = null;
+    if (DESK) {
+      try { plan = await DESK.exportImages.plan(st.dir, job.sub, job.names, st.policy); dirs.add(plan.dir); }
+      catch (e) { failed += job.ps.length; at += job.ps.length; toast(`「${job.name}」無法寫入輸出資料夾：${e.message || e}`, 'err'); continue; }
+    }
+    for (let k = 0; k < job.ps.length && !cancel; k++, at++) {
+      const i = job.ps[k], target = plan ? plan.files[k] : {name:job.names[k]};
+      $('#xpTxt').innerHTML = `正在轉存${multi ? `「${esc(job.name)}」` : ''}第 <b>${i + 1}</b> 頁（${at + 1} / ${total}）<br><span style="color:var(--ink3);font-size:12px">${esc(target.name)}</span>`;
+      $('#xpBar').style.width = (at / total * 100) + '%';
+      if (target.skip) { skipped++; continue; }
+      let c = null;
+      try {
+        c = await renderForExport(i, st.dpi, {transparent:alpha, annots:st.annots, pages:job.pages});
+        const bytes = await encodePage(c, st.fmt, {dpi:st.dpi, quality:st.quality, alpha});
+        if (DESK) await DESK.exportImages.write(st.dir, job.sub, target.name, bytes);
+        else zip.push({name:(multi ? cleanFileName(job.name.replace(/\.pdf$/i, '')) + '/' : '') + target.name, data:bytes});
+        done++;
+      } catch (e) { console.error(e); failed++; toast(`${multi ? `「${job.name}」` : ''}第 ${i + 1} 頁轉存失敗：${e.message || e}`, 'err'); }
+      finally { if (c) { c.width = c.height = 0; } }
+      await new Promise(r => setTimeout(r, 0));
+    }
   }
   $('#xpBar').style.width = '100%';
   S.exporting = false;
   closeModal(undefined);
   const secs = ((performance.now() - t0) / 1000).toFixed(1);
   if (!DESK) {
-    if (zip.length === 1) await saveFile(zip[0].name, new Blob([zip[0].data]));
-    else if (zip.length) await saveFile(S.name.replace(/\.pdf$/i, '') + '_圖片.zip', new Blob([makeZip(zip)], {type:'application/zip'}));
+    if (zip.length === 1) await saveFile(zip[0].name.split('/').pop(), new Blob([zip[0].data]));
+    else if (zip.length) await saveFile(S.name.replace(/\.pdf$/i, '') + (multi ? `_等${jobs.length}個檔案` : '') + '_圖片.zip', new Blob([makeZip(zip)], {type:'application/zip'}));
     return;
   }
-  const parts = [`已轉存 <b>${done}</b> 張 ${f.label}`];
+  const where = dirs.size === 1 ? [...dirs][0] : st.dir;   // (a folder per file: their common folder)
+  const parts = [`已轉存 <b>${done}</b> 張 ${f.label}${multi ? `（${jobs.length} 個檔案）` : ''}`];
   if (skipped) parts.push(`略過 ${skipped} 張（同名檔案已存在）`);
   if (failed) parts.push(`<span style="color:var(--seal)">${failed} 張失敗</span>`);
   if (cancel) parts.push('（已取消）');
   const r = await openModal({title:cancel ? '轉存已取消' : '轉存完成', width:480,
-    body:`<div>${parts.join('，')}，耗時 ${secs} 秒。</div><div class="note" style="margin-top:10px;word-break:break-all">輸出位置：${esc(plan.dir)}</div>`,
+    body:`<div>${parts.join('，')}，耗時 ${secs} 秒。</div><div class="note" style="margin-top:10px;word-break:break-all">輸出位置：${esc(where)}</div>`,
     buttons:[{label:'完成', value:false}, {label:'開啟資料夾', primary:true, value:true}]});
-  if (r) DESK.exportImages.openFolder(plan.dir);
+  if (r) DESK.exportImages.openFolder(where);
 }
 
 const PAPER = {a4:[595.28, 841.89], a3:[841.89, 1190.55], a5:[419.53, 595.28], letter:[612, 792], legal:[612, 1008]};
