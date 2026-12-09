@@ -2006,7 +2006,7 @@ async function showFileInfo(){
     {label:'複製文字', handler:async () => { try { await navigator.clipboard.writeText(text); toast('已複製檔案資訊，可以貼給我們看'); } catch (_) { toast('無法複製，請手動選取文字', 'err'); } return undefined; }},
     {label:'關閉', value:null, primary:true}]});
 }
-/* 最近開啟的檔案: files opened from the disk (PDF, Word), newest first, at most 15 — in 開啟 ▾ → 最近開啟 and on the
+/* 最近開啟的檔案: files opened from the disk (PDF, Word, PowerPoint, Excel), newest first, at most 15 — in 開啟 ▾ → 最近開啟 and on the
    welcome screen. Kept on this computer only (localStorage; not in an exported settings file: SETTINGS_SKIP). */
 const RECENT_KEY = 'pdfeditor.recent.v1', RECENT_MAX = 15;
 function recentFiles(){

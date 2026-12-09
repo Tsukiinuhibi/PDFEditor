@@ -34,6 +34,8 @@ check('PowerPoint script: PowerPoint.Application, macros off, opened read-only w
   /PowerPoint\.Application/.test(PPT) && /AutomationSecurity\s*=\s*3/.test(PPT) && /Presentations\.Open\(\$in, -1, 0, 0\)/.test(PPT) && /SaveAs\(\$out, 32\)/.test(PPT), PPT.slice(0, 400));
 check('PowerPoint script: quits only when no other presentation is open (the user\'s own PowerPoint is the same program)',
   /Presentations\.Count -eq 0/.test(PPT) && /\.Quit\(\)/.test(PPT));
+check('(review) …and only while it is still hidden (the user did not open its window meanwhile)', /\$mine -and \$ppt\.Visible -eq 0 -and \$ppt\.Presentations\.Count -eq 0/.test(PPT));
+check('(review) Excel: the plain Open (when named arguments cannot be used) still passes the made-up password', /\$books\.Open\(\$path, 0, \$true, \[Type\]::Missing, 'pdfe-no-password'\)/.test(XL));
 check('PowerPoint script: the alert setting it changes is put back', /\$alerts = \$ppt\.DisplayAlerts/.test(PPT) && /DisplayAlerts = \$alerts/.test(PPT));
 check('Excel script: Excel.Application hidden, no alerts, macros off, no link updates, read-only with a made-up password, exported as PDF (0)',
   /Excel\.Application/.test(XL) && /Visible = \$false/.test(XL) && /DisplayAlerts = \$false/.test(XL) && /AutomationSecurity\s*=\s*3/.test(XL)
@@ -77,7 +79,8 @@ if (typeof W.officeToPdf === 'function') {
   g = fake({ps:'fail'}); r = await W.officeToPdf({file:pptx, kind:'ppt', version:16, run:g.run, job:{cancelled:false}});
   check('PowerPoint fails: its message comes back', !r.ok && r.why === 'word' && r.msg === '沒有可列印的內容', r);
   // a .pptx / .xlsx with a password is not a zip (an OLE container): said at once, nothing started
-  const enc = path.join(TMP, '加密.pptx'); fs.writeFileSync(enc, Buffer.concat([Buffer.from([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]), Buffer.alloc(504)]));
+  const OLEHDR = Buffer.from([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]), u16 = t => Buffer.from(t, 'utf16le');
+  const enc = path.join(TMP, '加密.pptx'); fs.writeFileSync(enc, Buffer.concat([OLEHDR, Buffer.alloc(504), u16('EncryptionInfo'), Buffer.alloc(40), u16('EncryptedPackage')]));
   g = fake(); r = await W.officeToPdf({file:enc, kind:'ppt', version:16, run:g.run, job:{cancelled:false}});
   check('a .pptx with a password (an encrypted container, not a zip): 「password」 at once, PowerPoint not started (it would ask)', !r.ok && r.why === 'password' && /PowerPoint/.test(r.msg) && !g.calls.some(c => c[0] === 'powershell.exe'), {r, calls:g.calls});
   const encx = path.join(TMP, '加密.xlsx'); fs.copyFileSync(enc, encx);
@@ -86,6 +89,16 @@ if (typeof W.officeToPdf === 'function') {
   const xls = path.join(TMP, '舊.xls'); fs.copyFileSync(enc, xls);
   g = fake(); r = await W.officeToPdf({file:xls, kind:'excel', version:16, run:g.run, job:{cancelled:false}});
   check('an old .xls (always that container): converted as usual', r.ok, r);
+  // (review) only a password container counts: a rights-managed (IRM) file, or a .doc renamed .docx, goes to the program
+  const irm = path.join(TMP, '公司保護.pptx'); fs.writeFileSync(irm, Buffer.concat([OLEHDR, Buffer.alloc(504), u16('\u0006DataSpaces'), u16('DRMEncryptedDataSpace'), Buffer.alloc(40), u16('EncryptedPackage')]));
+  g = fake(); r = await W.officeToPdf({file:irm, kind:'ppt', version:16, run:g.run, job:{cancelled:false}});
+  check('(review) a rights-managed .pptx (no EncryptionInfo): not called a password file, PowerPoint is asked', r.ok && g.calls.some(c => c[0] === 'powershell.exe'), r);
+  const renamed = path.join(TMP, '舊檔改名.docx'); fs.writeFileSync(renamed, Buffer.concat([OLEHDR, Buffer.alloc(504), u16('WordDocument')]));
+  g = fake(); r = await W.officeToPdf({file:renamed, kind:'word', version:16, run:g.run, job:{cancelled:false}});
+  check('(review) a .doc renamed .docx: Word is asked as before', r.ok && g.calls.some(c => c[0] === 'powershell.exe'), r);
+  const busy = fake(); busy.run = (orig => async (file, args, opts) => { const x = await orig(file, args, opts); return file === 'powershell.exe' && args.includes('-File') ? {stdout:'PDFE_HR:80010001\r\nPDFE_ERR:Call was rejected by callee. (0x80010001)\r\n', stderr:'', err:{code:2}} : x; })(busy.run);
+  r = await W.officeToPdf({file:pptx, kind:'ppt', version:16, run:busy.run, job:{cancelled:false}});
+  check('(review) PowerPoint busy (a dialog open in it, 80010001): a plain message to close the dialog and try again', !r.ok && r.why === 'word' && /對話框/.test(r.msg) && /PowerPoint/.test(r.msg), r);
   // 取消 and the time limit close the program of that kind
   const job = {cancelled:false}, killed = [];
   g = fake({ps:'cancel', job}); r = await W.officeToPdf({file:pptx, kind:'ppt', version:16, run:g.run, job});
@@ -95,6 +108,7 @@ if (typeof W.officeToPdf === 'function') {
   check('the time limit: 「timeout」, the program closed', !r.ok && r.why === 'timeout' && killed.length === 1, r);
   check('wordToPdf still works (a Word file, the Word script)', typeof W.wordToPdf === 'function' && await (async () => { const d = path.join(TMP, 'a.docx'); fs.writeFileSync(d, 'PK'); const g = fake(); const r = await W.wordToPdf({file:d, version:16, run:g.run, job:{cancelled:false}}); fs.rmSync(d); return r.ok && /Word\.Application/.test(seen.script); })());
   check('stopOffice closes only the program started for automation (its exe, Automation, after `since`)', typeof W.stopOffice === 'function' && await (async () => { const g = fake(); await W.stopOffice(g.run, new Date(0), 'EXCEL.EXE'); const c = g.calls[0]; return /Name='EXCEL\.EXE'/.test(c[c.length - 1]) && /Automation/.test(c[c.length - 1]); })());
+  check('(review) …never one with a window on the screen (the user\'s own presentation opened into the hidden PowerPoint)', await (async () => { const g = fake(); await W.stopOffice(g.run, new Date(0), 'POWERPNT.EXE'); const c = g.calls[0][g.calls[0].length - 1]; return /MainWindowHandle -eq 0/.test(c); })());
 }
 
 // main.js: the files it accepts

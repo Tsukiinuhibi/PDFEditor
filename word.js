@@ -71,10 +71,12 @@ async function readPdfWarning(run, v){
 const setPdfWarning = (run, v, val) => val == null
   ? run('reg', ['delete', optionsKey(v), '/v', 'DisableConvertPdfWarning', '/f'])
   : run('reg', ['add', optionsKey(v), '/v', 'DisableConvertPdfWarning', '/t', 'REG_DWORD', '/d', String(val), '/f']);
-// close the Word (PowerPoint, Excel: exe) this program started: an /Automation one started after `since`
+// close the Word (PowerPoint, Excel: exe) this program started: an /Automation one started after `since`, and never one
+// with a window on the screen (PowerPoint is one program: a presentation the user opens meanwhile goes into the hidden
+// one, which then shows its window; killing it would lose their work)
 const stopOffice = (run, since, exe = 'WINWORD.EXE') => run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
   "Get-CimInstance Win32_Process -Filter \"Name='" + exe + "'\" | Where-Object { $_.CommandLine -match 'Automation' -and $_.CreationDate -ge [datetime]::Parse('"
-  + since.toISOString() + "') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"], { timeout: 20000 });
+  + since.toISOString() + "') -and (Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue).MainWindowHandle -eq 0 } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"], { timeout: 20000 });
 const stopWord = (run, since) => stopOffice(run, since, 'WINWORD.EXE');
 
 // temporary folders an earlier run could not remove (its Word could not be closed and kept the PDF open): gone after an
@@ -191,7 +193,7 @@ try {
 } finally {
   if ($ppt) {
     try { if ($alerts -ne $null) { $ppt.DisplayAlerts = $alerts }; if ($sec -ne $null) { $ppt.AutomationSecurity = $sec } } catch { }
-    try { if ($mine -and $ppt.Presentations.Count -eq 0) { $ppt.Quit() } } catch { }
+    try { if ($mine -and $ppt.Visible -eq 0 -and $ppt.Presentations.Count -eq 0) { $ppt.Quit() } } catch { }
     [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($ppt)
   }
 }
@@ -211,7 +213,7 @@ function Open-Book($xl, $path) {
   $vals = [object[]]@($path, 0, $true, 'pdfe-no-password', $true, $false, $false)
   try { $b = $books.GetType().InvokeMember('Open', [System.Reflection.BindingFlags]::InvokeMethod, $null, $books, $vals, $null, $null, $names); return ,$b }
   catch { if (Test-AppError $_) { throw } }
-  $b = $books.Open($path, 0, $true); return ,$b
+  $b = $books.Open($path, 0, $true, [Type]::Missing, 'pdfe-no-password'); return ,$b
 }
 try {
   $xl = New-Object -ComObject Excel.Application
@@ -237,14 +239,21 @@ try {
 exit $code
 `;
 const SCRIPTS = { word: WORD_PDF_PS, ppt: PPT_PDF_PS, excel: XL_PDF_PS };
-// a .docx / .pptx / .xlsx … is a zip; with a password it is an encrypted OLE container instead (D0 CF 11 E0). PowerPoint
-// would ask for the password (a hidden window waiting), so such a file is said at once without starting anything.
-const ZIP_KIND = /\.(docx|docm|dotx|dotm|pptx|pptm|ppsx|ppsm|potx|potm|xlsx|xlsm|xlsb|xltx|xltm)$/i, OLE = Buffer.from([0xD0, 0xCF, 0x11, 0xE0]);
-async function encryptedZipKind(file){
+// a .pptx / .xlsx … is a zip; with a password it is an OLE container instead (D0 CF 11 E0) holding an EncryptionInfo
+// stream. PowerPoint would ask for the password (a window waiting, maybe hidden), so such a file is said at once without
+// starting anything. Only that: a rights-managed (IRM) file is also an OLE container but has DRM streams and no
+// EncryptionInfo, and a .doc renamed .docx is one too; those go to the program. Word files are left to Word (its made-up
+// password already fails at once).
+const ZIP_KIND = /\.(pptx|pptm|ppsx|ppsm|potx|potm|xlsx|xlsm|xlsb|xltx|xltm)$/i, OLE = Buffer.from([0xD0, 0xCF, 0x11, 0xE0]);
+const U16 = t => Buffer.from(t, 'utf16le');
+async function passwordZipKind(file){
   if (!ZIP_KIND.test(file)) return false;
-  let h = null; try { h = await fs.open(file, 'r'); const b = Buffer.alloc(4); await h.read(b, 0, 4, 0); return b.equals(OLE); } catch (_) { return false; } finally { if (h) await h.close().catch(() => {}); }
+  try {
+    const b = await fs.readFile(file);
+    return b.subarray(0, 4).equals(OLE) && b.includes(U16('EncryptionInfo')) && !b.includes(U16('DRMEncrypted'));
+  } catch (_) { return false; }
 }
-const PASSWORD = /password|密碼/i, PASSWORD_HR = /PDFE_HR:800A1520/i;   // (Word's error 5408: a wrong password, in any language)
+const PASSWORD = /password|密碼/i, PASSWORD_HR = /PDFE_HR:800A1520/i, BUSY_HR = /PDFE_HR:(80010001|8001010A)/i;   // (Word's error 5408: a wrong password, in any language)
 const passwordMsg = (file, label) => `「${path.basename(file)}」有密碼保護，請先在 ${label} 裡移除密碼再開啟`;
 // the Office file at `file` (kind: word / ppt / excel) → its PDF by that program's `version`. job / killWord as in
 // convertWithWord (killWord closes the program of that kind this run started)
@@ -258,7 +267,7 @@ async function officeToPdf({ file, kind = officeKind(file) || 'word', version, r
     const ext = (app.ext.exec(file) || ['.' + { word: 'docx', ppt: 'pptx', excel: 'xlsx' }[kind]])[0].toLowerCase(), inDoc = path.join(dir, 'in' + ext), tmpOut = path.join(dir, 'out.pdf'), ps1 = path.join(dir, 'topdf.ps1');
     try { await fs.copyFile(file, inDoc); }
     catch (err) { return { ok: false, why: 'read', msg: `讀不到這個檔案：${path.basename(file)}` + (err && err.code ? `（${err.code}）` : '') }; }
-    if (await encryptedZipKind(inDoc)) return { ok: false, why: 'password', msg: passwordMsg(file, app.label) };
+    if (await passwordZipKind(inDoc)) return { ok: false, why: 'password', msg: passwordMsg(file, app.label) };
     await fs.writeFile(ps1, '﻿' + SCRIPTS[kind], 'utf8');
     if (job.cancelled) return { ok: false, why: 'cancel' };
     const since = new Date(Date.now() - 3000);
@@ -268,7 +277,10 @@ async function officeToPdf({ file, kind = officeKind(file) || 'word', version, r
     if (r.err && r.err.killed) { await kill(since); return { ok: false, why: 'timeout' }; }
     if (!/PDFE_OK/.test(r.stdout)) {
       const m = /PDFE_ERR:(.*)/.exec(r.stdout), msg = (m ? m[1] : r.stderr || (r.err && r.err.message) || '').trim().slice(0, 300);
-      return PASSWORD.test(msg) || (kind === 'word' && PASSWORD_HR.test(r.stdout)) ? { ok: false, why: 'password', msg: passwordMsg(file, app.label) } : { ok: false, why: 'word', msg };
+      if (PASSWORD.test(msg) || (kind === 'word' && PASSWORD_HR.test(r.stdout))) return { ok: false, why: 'password', msg: passwordMsg(file, app.label) };
+      // (the program refused the call: a dialog is open in it — the user's own PowerPoint, say)
+      if (BUSY_HR.test(r.stdout)) return { ok: false, why: 'word', msg: `${app.label} 正在等你處理它的對話框，請先在 ${app.label} 裡關閉對話框，再開啟一次` };
+      return { ok: false, why: 'word', msg };
     }
     return { ok: true, data: await fs.readFile(tmpOut) };
   } catch (err) { return { ok: false, why: 'word', msg: String((err && err.message) || err) }; }
