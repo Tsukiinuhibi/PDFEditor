@@ -11673,7 +11673,7 @@ async function ocrImage(i, box, turn = null){
     const g = u.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, u.width, u.height);
     g.translate(u.width / 2, u.height / 2); g.rotate(-turn.deg * Math.PI / 180); g.drawImage(c, -c.width / 2, -c.height / 2); c = u;
   }
-  const m = 24, out = document.createElement('canvas'); out.width = c.width + 2 * m; out.height = c.height + 2 * m;
+  const m = OCR_MARGIN, out = document.createElement('canvas'); out.width = c.width + 2 * m; out.height = c.height + 2 * m;
   const g = out.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, out.width, out.height); g.drawImage(c, m, m);
   return out;
 }
@@ -11762,23 +11762,142 @@ async function readRegion(i, box, {image = false, dir = null, turn = null} = {})
 async function ocrPasses(img, vert, job, onProgress){
   // tried on clean scans: English first reads mixed lines best; automatic layout (3) is the only mode that reads vertical columns
   const w = await ocrWorker(vert ? 'chi_tra_vert' : 'eng+chi_tra'); if (job !== OCR.job) return null;
-  await w.setParameters({tessedit_pageseg_mode:'3', preserve_interword_spaces:'1'});
-  const passes = [['', img], ['（已去雜點）', denoiseCanvas(img)]];
+  img = ocrPrep(img);
+  const passes = [['', img, '3'], ['（已去雜點）', denoiseCanvas(img), '3']], total = vert ? 2 : 3;
   let best = null;
+  const read = async (k, note, pic, psm) => {
+    OCR.progress = m => { if (job === OCR.job && m.status === 'recognizing text' && onProgress) onProgress((k + m.progress) / total); };
+    await w.setParameters({tessedit_pageseg_mode:psm, preserve_interword_spaces:'1'});
+    const {data} = await w.recognize(pic, {}, {text:true, blocks:true}); if (job !== OCR.job) return null;
+    const junk = ocrJunk(data); let text = data.text || '';
+    for (const l of junk) text = text.replace(l.text, '');
+    return {text, conf:data.confidence || 0, note, img:pic, symbols:ocrSymbols(data, vert, junk), weight:ocrWeight(data, junk)};
+  };
   for (let k = 0; k < passes.length; k++) {
-    OCR.progress = m => { if (job === OCR.job && m.status === 'recognizing text' && onProgress) onProgress((k + m.progress) / passes.length); };
-    const {data} = await w.recognize(passes[k][1], {}, {text:true, blocks:true}); if (job !== OCR.job) return null;
-    if (!best || (data.confidence || 0) > best.conf) best = {text:data.text || '', conf:data.confidence || 0, note:passes[k][0], img:passes[k][1], symbols:ocrSymbols(data, vert)};
+    const r = await read(k, ...passes[k]); if (!r) return null;
+    if (!best || r.conf > best.conf) best = r;
+  }
+  // automatic layout leaves out a heading it takes for a picture, or the first words of a line on a coloured band;
+  // the picture read as one block of lines (6) wins when it reads clearly more characters with confidence. Not for
+  // vertical text (only automatic layout reads columns), and a tie keeps automatic layout (it keeps columns apart)
+  if (!vert) {
+    const r = await read(2, best.note, best.img, '6'); if (!r) return null;
+    if (r.weight > best.weight * 1.03 + .3) best = r;
   }
   return best;
+}
+// how much a reading read: its characters, each counted by the confidence of its word (lines of junk left out)
+function ocrWeight(data, junk = new Set()){
+  let t = 0;
+  for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) if (!junk.has(l)) for (const w of l.words || [])
+    t += Math.max(0, w.confidence || 0) / 100 * (w.text || '').replace(/\s/g, '').length;
+  return t;
+}
+// lines of junk: where another line reads clearly (80% or more), a line read with less than 40% is not text (the
+// edges of big strokes, a smudge read as "A= =)")
+function ocrJunk(data){
+  const lines = [];
+  for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) lines.push(l);
+  if (!lines.some(l => (l.confidence || 0) >= 80)) return new Set();
+  return new Set(lines.filter(l => (l.confidence || 0) < 40));
+}
+// the picture from ocrImage (with its 24 px white margin) made ready for Tesseract:
+// - ruling (table lines, box borders, underlines: ink running straight for more than 4 character heights) is painted
+//   over with the paper colour: with it, a table is taken for a picture and its cells are read in part or not at all;
+// - characters much taller than about 36 px (headings, posters, logos at 300 dpi) are not read at all, so such a
+//   picture is made smaller (measured: heavy logo type reads at 36 px, not at 50);
+// - the white margin is made 48 px (with 24, automatic layout sometimes leaves out the first words of a line)
+const OCR_MARGIN = 24, OCR_TALL = 80, OCR_TO = 36;
+function ocrPrep(img){
+  const m = OCR_MARGIN, iw = img.width - 2 * m, ih = img.height - 2 * m, M = 48;
+  let src = img, f = 1;
+  if (iw > 0 && ih > 0) {
+    const mask = inkMask(img, m), h = inkHeight(mask), rules = ruleRects(mask, h);
+    if (rules.length) {
+      src = document.createElement('canvas'); src.width = img.width; src.height = img.height;
+      const g = src.getContext('2d'); g.drawImage(img, 0, 0); g.fillStyle = mask.paper;
+      for (const r of rules) g.fillRect(m + r.x, m + r.y, r.w, r.h);
+    }
+    if (h > OCR_TALL) f = OCR_TO / h;
+  }
+  const w = Math.max(1, Math.round(iw * f)), hh = Math.max(1, Math.round(ih * f));
+  const out = document.createElement('canvas'); out.width = w + 2 * M; out.height = hh + 2 * M;
+  const g = out.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, out.width, out.height);
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  g.drawImage(src, m, m, Math.max(1, iw), Math.max(1, ih), M, M, w, hh);
+  return out;
+}
+// the ink of a picture (inside a margin of m px), measured at most 1.5 megapixels (s: that size / the picture's):
+// grey, split into ink and paper (Otsu; the majority is paper, so white on dark works too). paper: its mean colour
+function inkMask(img, m = 0){
+  const iw = img.width - 2 * m, ih = img.height - 2 * m, s = Math.min(1, Math.sqrt(1.5e6 / (iw * ih)));
+  const W = Math.max(1, Math.round(iw * s)), H = Math.max(1, Math.round(ih * s)), c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d', {willReadFrequently:true}); g.drawImage(img, m, m, iw, ih, 0, 0, W, H);
+  const d = g.getImageData(0, 0, W, H).data, n = W * H, grey = new Uint8Array(n), hist = new Float64Array(256);
+  for (let k = 0, o = 0; k < n; k++, o += 4) { grey[k] = (d[o] * 77 + d[o + 1] * 150 + d[o + 2] * 29) >> 8; hist[grey[k]]++; }
+  let sum = 0; for (let t = 0; t < 256; t++) sum += t * hist[t];
+  let wB = 0, sB = 0, top = -1, th = 128;
+  for (let t = 0; t < 256; t++) {
+    wB += hist[t]; if (!wB) continue; const wF = n - wB; if (!wF) break;
+    sB += t * hist[t]; const v = wB * wF * (sB / wB - (sum - sB) / wF) ** 2; if (v > top) { top = v; th = t; }
+  }
+  let dark = 0; for (let k = 0; k < n; k++) if (grey[k] <= th) dark++;
+  const inkDark = dark < n / 2, ink = new Uint8Array(n), pc = [0, 0, 0]; let pn = 0;
+  for (let k = 0, o = 0; k < n; k++, o += 4) {
+    ink[k] = (inkDark ? grey[k] <= th : grey[k] > th) ? 1 : 0;
+    if (!ink[k]) { pc[0] += d[o]; pc[1] += d[o + 1]; pc[2] += d[o + 2]; pn++; }
+  }
+  const paper = pn ? `rgb(${pc.map(v => Math.round(v / pn)).join(',')})` : '#fff';
+  return {W, H, s, ink, paper};
+}
+// the height of the characters (in the picture's own pixels): the ink cut into connected shapes; specks, straight
+// lines and sparse frames (a table's ruling is one big shape with little ink in it) are left out, and the 80th
+// percentile of the heights is taken (a Chinese character is often several shapes, the taller ones count)
+function inkHeight({W, H, s, ink}){
+  const n = W * H, seen = new Uint8Array(n), st = new Int32Array(n), hs = [], least = 6 * s;
+  for (let k0 = 0; k0 < n; k0++) {
+    if (!ink[k0] || seen[k0]) continue;
+    let sp = 0, cnt = 0, x0 = W, x1 = 0, y0 = H, y1 = 0; st[sp++] = k0; seen[k0] = 1;
+    while (sp) {
+      const k = st[--sp], x = k % W, y = (k - x) / W; cnt++;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      for (let dy = -1; dy <= 1; dy++) { const yy = y + dy; if (yy < 0 || yy >= H) continue;
+        for (let dx = -1; dx <= 1; dx++) { const xx = x + dx; if (xx < 0 || xx >= W) continue; const q = yy * W + xx; if (ink[q] && !seen[q]) { seen[q] = 1; st[sp++] = q; } } }
+    }
+    const w = x1 - x0 + 1, h = y1 - y0 + 1;
+    if (Math.max(w, h) < least || Math.max(w, h) > 6 * Math.min(w, h)) continue;   // a speck, or a line
+    if (cnt < w * h * .06 && Math.max(w, h) > 200 * s) continue;   // a frame
+    hs.push(h);
+  }
+  hs.sort((a, b) => a - b);
+  return hs.length ? hs[Math.floor(hs.length * .8)] / s : 0;
+}
+// the ruling: ink running straight across or down for more than 4 character heights (and 100 px), as rectangles in
+// the picture's own pixels, slightly widened (anti-aliased edges)
+function ruleRects({W, H, s, ink}, h){
+  const L = Math.max(4 * h, 100) * s, out = [], px = 1 / s;
+  if (!h || (L > W && L > H)) return out;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W;) {
+    if (!ink[y * W + x]) { x++; continue; }
+    let e = x; while (e < W && ink[y * W + e]) e++;
+    if (e - x >= L) out.push({x:x * px - 1, y:y * px - 1, w:(e - x) * px + 2, h:px + 2});
+    x = e;
+  }
+  for (let x = 0; x < W; x++) for (let y = 0; y < H;) {
+    if (!ink[y * W + x]) { y++; continue; }
+    let e = y; while (e < H && ink[e * W + x]) e++;
+    if (e - y >= L) out.push({x:x * px - 1, y:y * px - 1, w:px + 2, h:(e - y) * px + 2});
+    y = e;
+  }
+  return out;
 }
 // Tesseract's characters in reading order, each with its box, its line (li, line box) and the writing direction. In
 // vertical text Tesseract's character boxes are wrong (zero width, all at the same place) while each word's box is
 // right: a character whose box lies outside its word gets its share of the word's box instead
-function ocrSymbols(data, vert = false){
+function ocrSymbols(data, vert = false, junk = null){
   const out = []; let li = 0;
   for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) {
-    li++;
+    li++; if (junk && junk.has(l)) continue;
     for (const w of l.words || []) {
       const ys = w.symbols || [], W = w.bbox;
       ys.forEach((y, k) => {
@@ -15743,7 +15862,7 @@ window.__pdfapp = {
   fontIdRecent:() => FONTID.recent.map(r => ({...r})),
   slowOpenAfter:ms => { SLOW_OPEN = ms; }, menuItems:m => (ACTION_MENUS[m] || []).map(x => x.label), backupNow:() => backupTick(true), recentFiles, pageCacheAfter:ms => { PAGE_CACHE_MS = ms; }, closeTab:i => closeTab(i), activeIndex:() => active, splitMin:n => { SPLIT_MIN = n; RW.split.clear(); }, splitPlan:i => splitPlan(i).then(p => p && p.parts.length), readWay:() => READ_WAY, rangeBytes:() => RANGE_BYTES, appendContent:(i, t) => mutate("", doc => appendPageContent(doc, i, t)), styleOf:t => ({...STYLES[t]}), setStyle:(t, v) => { Object.assign(STYLES[t], v); saveStyles(); }, noSnap:() => { VIEW.snap = false; }, toolMenu:m => TOOL_MENUS[m] || [], boxAnnot:async (i, id, nb) => { const a = (await getAnns(i)).find(x => x.id === id); if (a) await commitAnnotBox(i, a, {x:a.x, y:a.y, w:a.w, h:a.h}, nb); }, goPage:i => scrollToPage(i), breakGeo:() => { GEO_DOC = {bytes:S.bytes, p:Promise.reject(new Error('test'))}; GEO_DOC.p.catch(() => {}); },
   rw:{stats:() => ({...RW.stats, worker:RW.ok && !!RW.w}), fail:why => rwFail(why || 'test'), probe:rwProbe}, detectImages,
-  S, setTool, renderForExport, renderRegion, setTheme, setPageColor, actions, scrollToPage, makeSample, pageChars:i => pageChars(i), getAnns, TBE:() => TBE && {i:TBE.i, html:TBE.el.innerHTML}, sel:() => AS && {id:AS.a.id, sub:AS.a.subtype, box:AS.box, rot:AS.rot || 0}, annRot, recolorShape, pdfeBlocks, applyTextFormat, textItems:i => pageTextItems(i), readRegion, ocrText:() => OCR.panel && OCR.panel.querySelector('.ocr-tx').value, ocrBox:() => OCR.box, tidyOcr, denoiseCanvas,
+  S, setTool, renderForExport, renderRegion, setTheme, setPageColor, actions, scrollToPage, makeSample, pageChars:i => pageChars(i), getAnns, TBE:() => TBE && {i:TBE.i, html:TBE.el.innerHTML}, sel:() => AS && {id:AS.a.id, sub:AS.a.subtype, box:AS.box, rot:AS.rot || 0}, annRot, recolorShape, pdfeBlocks, applyTextFormat, textItems:i => pageTextItems(i), readRegion, ocrText:() => OCR.panel && OCR.panel.querySelector('.ocr-tx').value, ocrBox:() => OCR.box, tidyOcr, denoiseCanvas, ocrPrep, inkHeight:(img, m) => inkHeight(inkMask(img, m)), ocrImage,
   fontCat:() => ({ok:FONTCAT.ok, fams:FONTCAT.fams.map(f => ({...f}))}), fontLoad:loadFontCatalog,
   registerTestFont,
   fontCatAdd:fams => { fams.forEach(f => FONTCAT.fams.push({faces:[], ps:'', ...f})); FONTCAT.fams.sort((a, b) => a.family.localeCompare(b.family)); FONTCAT.gen++; fontChanged(); },
