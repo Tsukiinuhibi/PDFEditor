@@ -1141,9 +1141,9 @@ input.bm-ren{flex:1;min-width:0;font:inherit;margin-right:4px}
       <div class="wcard">
         <img class="logo" src="img/logo.png" alt="">
         <h1>開啟 PDF 開始閱讀與編輯</h1>
-        <p>把 PDF（或 Word 檔）拖曳到這裡，或點下方按鈕選擇檔案。<br>檔案只在你的電腦上處理，不會上傳。</p>
+        <p>把 PDF（或 Word、PowerPoint、Excel 檔）拖曳到這裡，或點下方按鈕選擇檔案。<br>檔案只在你的電腦上處理，不會上傳。</p>
         <div class="acts">
-          <button class="btn pri" data-act="open"><i data-i="open"></i>選擇 PDF 或 Word 檔</button>
+          <button class="btn pri" data-act="open"><i data-i="open"></i>選擇 PDF 或 Office 檔</button>
           <button class="btn" data-act="openUrl"><i data-i="web"></i>從網址開啟</button>
           <button class="btn" data-act="sample">使用範例文件試用</button>
         </div>
@@ -1406,7 +1406,7 @@ function saveOverBlock(){
   const h = S.handle;
   if (!DESK || !DESK.saveOver) return '瀏覽器版不能直接儲存';
   if (!h || !h.path) return '這份文件沒有原本的檔案可以存回';
-  if (h.word) return '這份文件是從 Word 檔轉成的，不能存回 Word 檔';
+  if (h.word) { const prog = officeApp(h.path); return `這份文件是從 ${prog} 檔轉成的，不能存回 ${prog} 檔`; }
   if (!/\.pdf$/i.test(h.path)) return '原本的檔案不是 PDF';
   return '';
 }
@@ -2169,7 +2169,7 @@ async function showCompare(){
   body.addEventListener('click', async e => {
     if (!e.target.closest('[data-pick]')) return;
     const list = await DESK.openDialog(), p = Array.isArray(list) ? list[0] : list; if (!p) return;
-    if (WORD_EXT.test(p)) { toast('Word 檔請先開啟成分頁，再比對', 'err'); return; }
+    if (OFFICE_EXT.test(p)) { toast(officeApp(p) + ' 檔請先開啟成分頁，再比對', 'err'); return; }
     try { const r = await readLocal(p); if (!isPdfBytes(r.data)) { toast(`「${r.name}」不是 PDF 檔`, 'err'); return; } const rd = await readablePdf(r.data, r.name);
       if (rd.state !== 'plain' && rd.state !== 'decrypted') { toast(`「${r.name}」有密碼保護，無法比對`, 'err'); return; } file = picked = {name:r.name, bytes:rd.bytes}; paint(); }
     catch (_) { toast(`讀不到「${baseName(p)}」`, 'err'); }
@@ -2630,7 +2630,7 @@ async function showMerge(){
     if (e.target.closest('[data-add]')) {
       const list = await DESK.openDialog();
       for (const p of (Array.isArray(list) ? list : list ? [list] : [])) {
-        if (WORD_EXT.test(p)) { toast('Word 檔請先開啟成分頁，再合併', 'err'); continue; }
+        if (OFFICE_EXT.test(p)) { toast(officeApp(p) + ' 檔請先開啟成分頁，再合併', 'err'); continue; }
         try { const r = await readLocal(p); if (!isPdfBytes(r.data)) { toast(`「${r.name}」不是 PDF 檔`, 'err'); continue; } const rd = await readablePdf(r.data, r.name); if (rd.state === 'password') { toast(`沒有輸入密碼，「${r.name}」沒有加入`, 'err'); continue; } if (rd.state === 'unsupported') { toast(`「${r.name}」有密碼保護，無法合併`, 'err'); continue; } items.push({name:r.name, bytes:rd.bytes, on:true}); } catch (err) { toast(`讀不到「${baseName(p)}」`, 'err'); }
       }
       paint();
@@ -2897,8 +2897,8 @@ async function showBatch(){
       if (e.target.closest('[data-del]') && row) { st.items.splice(+row.dataset.bt, 1); paint(); return; }
       if (e.target.closest('[data-add]')) {
         const l = await DESK.openDialog(); let word = 0, dup = 0;
-        for (const p of (Array.isArray(l) ? l : l ? [l] : [])) { if (WORD_EXT.test(p)) word++; else if (st.items.includes(p)) dup++; else st.items.push(p); }
-        if (word || dup) toast([word ? `已略過 ${word} 個 Word 檔（批次處理只處理 PDF）` : '', dup ? `${dup} 個已經在清單裡` : ''].filter(Boolean).join('；'));
+        for (const p of (Array.isArray(l) ? l : l ? [l] : [])) { if (OFFICE_EXT.test(p)) word++; else if (st.items.includes(p)) dup++; else st.items.push(p); }
+        if (word || dup) toast([word ? `已略過 ${word} 個 Word、PowerPoint 或 Excel 檔（批次處理只處理 PDF）` : '', dup ? `${dup} 個已經在清單裡` : ''].filter(Boolean).join('；'));
         paint(); return;
       }
       if (e.target.closest('[data-dir]')) { const d = await DESK.exportImages.chooseDir(st.dir || (st.items[0] ? folderOf(st.items[0]) : ''), '選擇批次處理的檔案要存到哪裡'); if (d) { st.dir = d; paint(); } return; }
@@ -5726,7 +5726,7 @@ async function readLocal(p, opts){
   return DESK.readFile(p, opts);
 }
 async function openPath(p){
-  if (WORD_EXT.test(p)) return openWordPath(p);
+  if (OFFICE_EXT.test(p)) return openOfficePath(p);
   const t0 = performance.now();   // (檔案資訊: reading the file from disk counts)
   try {
     const st = DESK && DESK.statFile ? await DESK.statFile(p).catch(() => null) : null;   // (the file's time before it is read: a change after that is noticed by 直接儲存)
@@ -5734,33 +5734,35 @@ async function openPath(p){
     await openFile({name:r.name, bytes:r.data}, h, {t0});   // (the bytes as they are: not copied into a File and back)
   } catch (e) { toast('無法開啟檔案：' + (e.message || e), 'err'); }
 }
-// 開啟 Word 檔: Word on this computer turns the file into a PDF (main.js word:open → word.js wordToPdf), which opens in a
-// new tab as that PDF (named .pdf; its handle keeps the Word file's path, so 另存新檔 suggests its folder, the same file
-// opened again goes to its tab, and the Word file is never written). A window says what is going on; 〔取消〕 stops Word.
-const WORD_EXT = /\.(docx|docm|doc|dotx|dotm|dot|rtf|odt)$/i;
-async function openWordPath(p){
-  const name = String(p).split(/[\\/]/).pop(), pdfName = name.replace(WORD_EXT, '') + '.pdf';
+// 開啟 Office 檔: Word, PowerPoint or Excel on this computer turns the file into a PDF (main.js word:open → word.js
+// officeToPdf), which opens in a new tab as that PDF (named .pdf; its handle keeps the file's path, so 另存新檔 suggests its
+// folder, the same file opened again goes to its tab, and the file is never written). A window says what is going on;
+// 〔取消〕 stops the program.
+const OFFICE_EXT = /\.(docx|docm|doc|dotx|dotm|dot|rtf|odt|pptx|pptm|ppt|ppsx|ppsm|pps|potx|potm|pot|odp|xlsx|xlsm|xlsb|xls|xltx|xltm|xlt|ods)$/i;
+const officeApp = p => /\.(pptx|pptm|ppt|ppsx|ppsm|pps|potx|potm|pot|odp)$/i.test(p) ? 'PowerPoint' : /\.(xlsx|xlsm|xlsb|xls|xltx|xltm|xlt|ods)$/i.test(p) ? 'Excel' : 'Word';
+async function openOfficePath(p){
+  const name = String(p).split(/[\\/]/).pop(), pdfName = name.replace(OFFICE_EXT, '') + '.pdf', prog = officeApp(p);
   const same = docs.findIndex(d => { const h = docField(d, 'handle'); return h && samePath(h.path, p); });
   if (same >= 0) { switchTab(same); toast('「' + name + '」已經開啟'); return; }
-  if (!DESK || !DESK.word || !DESK.word.open) { toast('開啟 Word 檔需要使用電腦版程式', 'err'); return; }
-  // (a window already open — settings, printing, 轉存 Word — is not replaced: the Word file waits for it)
+  if (!DESK || !DESK.word || !DESK.word.open) { toast(`開啟 ${prog} 檔需要使用電腦版程式`, 'err'); return; }
+  // (a window already open — settings, printing, 轉存 Word — is not replaced: the file waits for it)
   for (;;) { await whenIdle(); if (!PR && !PRINTOPEN && !$('#mask').classList.contains('show')) break; await new Promise(r => setTimeout(r, 250)); }
-  if (DESK.word.zone && (await DESK.word.zone(p)) >= 3 && !(await confirmDlg('這個 Word 檔來自網路', `「${name}」是從網路下載的檔案。用 Word 轉成 PDF 時不會經過 Word 的「保護的檢視」（巨集一律不會執行）。確定是可以信任的檔案，再開啟。`, '開啟'))) { toast('已取消開啟「' + name + '」'); return; }
+  if (DESK.word.zone && (await DESK.word.zone(p)) >= 3 && !(await confirmDlg(`這個 ${prog} 檔來自網路`, `「${name}」是從網路下載的檔案。用 ${prog} 轉成 PDF 時不會經過 ${prog} 的「保護的檢視」（巨集一律不會執行）。確定是可以信任的檔案，再開啟。`, '開啟'))) { toast('已取消開啟「' + name + '」'); return; }
   const id = 'o' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   let r = null, open = true;
-  const body = `<div style="max-width:420px">正在用 Word 把「${esc(name)}」轉成 PDF…<div class="dim" style="margin-top:6px">Word 在背景執行，可能需要一點時間。原本的 Word 檔不會被修改。</div></div>`;
-  const wait = openModal({title:'開啟 Word 檔', body, buttons:[{label:'取消', value:'cancel'}]});
+  const body = `<div style="max-width:420px">正在用 ${prog} 把「${esc(name)}」轉成 PDF…<div class="dim" style="margin-top:6px">${prog} 在背景執行，可能需要一點時間。原本的檔案不會被修改。</div></div>`;
+  const wait = openModal({title:`開啟 ${prog} 檔`, body, buttons:[{label:'取消', value:'cancel'}]});
   wait.then(() => { open = false; });
   DESK.word.open(id, p).catch(e => ({ok:false, why:'word', msg:String(e && e.message || e)})).then(x => { r = x || {ok:false, why:'word', msg:''}; if (open) closeModal('done'); });
   if (await wait !== 'done') { DESK.word.cancel(id); toast('已取消開啟「' + name + '」'); return; }
   if (!r.ok) {
     if (r.why === 'cancel') toast('已取消開啟「' + name + '」');
-    else if (r.why === 'timeout') toast('Word 超過 10 分鐘還沒有轉好「' + name + '」，已停止', 'err');
-    else toast(r.why === 'noword' || r.why === 'password' || r.why === 'read' ? r.msg : `Word 無法開啟「${name}」：${r.msg || '原因不明'}`, 'err');
+    else if (r.why === 'timeout') toast(`${prog} 超過 10 分鐘還沒有轉好「${name}」，已停止`, 'err');
+    else toast(r.why === 'noword' || r.why === 'password' || r.why === 'read' ? r.msg : `${prog} 無法開啟「${name}」：${r.msg || '原因不明'}`, 'err');
     return;
   }
   const data = r.data instanceof Uint8Array ? r.data : new Uint8Array(r.data);
-  await openFile(new File([data], pdfName, {type:'application/pdf'}), {kind:'file', name:pdfName, path:p, word:true}, {said:`已用 Word 開啟「${name}」，轉成 PDF（原本的 Word 檔不會被修改，完成後請另存新檔）`});
+  await openFile(new File([data], pdfName, {type:'application/pdf'}), {kind:'file', name:pdfName, path:p, word:true}, {said:`已用 ${prog} 開啟「${name}」，轉成 PDF（原本的 ${prog} 檔不會被修改，完成後請另存新檔）`});
 }
 // files sent to the window (開啟檔案 from Explorer, dropped in) open one after the other (a Word file's window and
 // conversion are not cut short by the next one)
@@ -15158,17 +15160,17 @@ window.addEventListener('drop', e => {
     if (pic) { imageUrlDialog(u, {auto:true}); return; }
     if (URL_OK(u) && !/\s/.test(u)) { openUrlDialog(u, {auto:true}); return; }
   }
-  const isPdf = x => /\.pdf$/i.test(x.name) || x.type === 'application/pdf' || (!!DESK && WORD_EXT.test(x.name));   // (a Word file: 開啟 Word 檔)
+  const isPdf = x => /\.pdf$/i.test(x.name) || x.type === 'application/pdf' || (!!DESK && OFFICE_EXT.test(x.name));   // (a Word, PowerPoint or Excel file: 開啟 Office 檔)
   const pdfs = f.filter(isPdf);
-  const noPath = x => DESK && WORD_EXT.test(x.name) && !DESK.pathForFile(x);   // (a Word file from a mail or a zip: not on the disk)
-  if (pdfs.some(noPath)) toast('請先把 Word 檔存到電腦，再開啟（拖進來的 Word 檔不在電腦上）', 'err');
+  const noPath = x => DESK && OFFICE_EXT.test(x.name) && !DESK.pathForFile(x);   // (an Office file from a mail or a zip: not on the disk)
+  { const np = pdfs.find(noPath); if (np) { const prog = officeApp(np.name); toast(`請先把 ${prog} 檔存到電腦，再開啟（拖進來的 ${prog} 檔不在電腦上）`, 'err'); } }
   if (pdfs.filter(x => !noPath(x)).length > 1) { for (const x of pdfs) { if (noPath(x)) continue; const fp = DESK && DESK.pathForFile(x); if (fp) queueOpenPath(fp); else openFile(x); } return; }
   const idx = f.findIndex(x => isPdf(x) && !noPath(x));
   const pdf = f[idx];
   const item = idx >= 0 && e.dataTransfer.items ? [...e.dataTransfer.items].filter(it => it.kind === 'file')[idx] : null;
   const hp = item && item.getAsFileSystemHandle ? item.getAsFileSystemHandle().catch(() => null) : Promise.resolve(null);
   if (pdf && DESK) { const fp = DESK.pathForFile(pdf); if (fp) queueOpenPath(fp); else openFile(pdf); }
-  else if (pdfs.length && !pdf) return;   // (only Word files not on the disk: said above, not attached)
+  else if (pdfs.length && !pdf) return;   // (only Office files not on the disk: said above, not attached)
   else if (pdf) hp.then(h => openFile(pdf, h && h.kind === 'file' ? h : null)); else if (f.length && S.pdf) { const dt = new DataTransfer(); f.forEach(x => dt.items.add(x)); $('#fAttach').files = dt.files; $('#fAttach').dispatchEvent(new Event('change')); }
 });
 window.addEventListener('beforeunload', e => { if (anyDirty()) { e.preventDefault(); e.returnValue = ''; } });
@@ -15471,7 +15473,7 @@ async function openSettings(tab = 'look'){
       <div class="note" style="margin-top:12px">「加頁」「旋轉」「簽署」按鈕的 ▾ 會列出同一類的其他功能，按鈕上會留著你最近用的那一個。工具列放不下時，把滑鼠移到工具列上滾動滾輪即可左右捲動。</div>`,
     save:() => `<div class="set-h">按〔存檔〕按鈕或 Ctrl+S 時</div>
       ${opt('radio', 'saveMode', 'saveAs', SAVE.mode !== 'over', '另存新檔（預設）', '<small>存成新的檔案，原本的檔案不會被改動</small>')}
-      ${opt('radio', 'saveMode', 'over', SAVE.mode === 'over', '直接儲存', '<small>存回原本的檔案；沒有原檔的文件（例如合併、從網址或 Word 開的）仍會另存新檔</small>')}
+      ${opt('radio', 'saveMode', 'over', SAVE.mode === 'over', '直接儲存', '<small>存回原本的檔案；沒有原檔的文件（例如合併、從網址或 Word、PowerPoint、Excel 開的）仍會另存新檔</small>')}
       ${opt('checkbox', 'saveAsk', '1', SAVE.ask, '直接儲存前先詢問')}
       <div class="note" style="margin-top:12px">不論選哪一個，都可以從按鈕的 ▾ 選〔另存新檔〕或〔儲存〕。直接儲存前，原本的檔案會先備份到程式的資料夾，保留 30 天。</div>
       <div class="set-btns"><button class="btn" data-orig>開啟原檔備份資料夾</button></div>`,
@@ -15773,6 +15775,7 @@ window.addEventListener('storage', e => {
   }
 });
 window.__pdfapp = {
+  OFFICE_EXT, officeApp, saveOverBlock,
   zipPaths,   // (tests) the preview's ZIP paths for several files
   setNoDecrypt:v => { NO_DECRYPT = !!v; },
   mutate:(label, fn) => mutate(label, fn),   // (tests) a change made by the test itself

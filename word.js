@@ -55,12 +55,14 @@ exit $code
 const LIMIT = 10 * 60 * 1000, STALE = 60 * 60 * 1000;
 const optionsKey = v => `HKCU\\Software\\Microsoft\\Office\\${v}.0\\Word\\Options`;
 
-// the installed Word's major version (16 for Word 2016 and later), 0 without Word
-async function wordVersion(run){
+// the installed program's major version (16 for 2016 and later), 0 without it. kind: word / ppt / excel
+async function officeVersion(run, kind = 'word'){
   if (process.platform !== 'win32') return 0;
-  const m = /Word\.Application\.(\d+)/.exec((await run('reg', ['query', 'HKCR\\Word.Application\\CurVer', '/ve'])).stdout);
+  const prog = { word: 'Word', ppt: 'PowerPoint', excel: 'Excel' }[kind];
+  const m = new RegExp(prog + '\\.Application\\.(\\d+)').exec((await run('reg', ['query', `HKCR\\${prog}.Application\\CurVer`, '/ve'])).stdout);
   return m ? +m[1] : 0;
 }
+const wordVersion = run => officeVersion(run, 'word');
 // the conversion question's setting as it is: a number, or null when it is not set
 async function readPdfWarning(run, v){
   const m = /DisableConvertPdfWarning\s+REG_DWORD\s+0x([0-9a-f]+)/i.exec((await run('reg', ['query', optionsKey(v), '/v', 'DisableConvertPdfWarning'])).stdout);
@@ -69,10 +71,11 @@ async function readPdfWarning(run, v){
 const setPdfWarning = (run, v, val) => val == null
   ? run('reg', ['delete', optionsKey(v), '/v', 'DisableConvertPdfWarning', '/f'])
   : run('reg', ['add', optionsKey(v), '/v', 'DisableConvertPdfWarning', '/t', 'REG_DWORD', '/d', String(val), '/f']);
-// close the Word this program started: an /Automation WINWORD.EXE started after `since`
-const stopWord = (run, since) => run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-  "Get-CimInstance Win32_Process -Filter \"Name='WINWORD.EXE'\" | Where-Object { $_.CommandLine -match 'Automation' -and $_.CreationDate -ge [datetime]::Parse('"
+// close the Word (PowerPoint, Excel: exe) this program started: an /Automation one started after `since`
+const stopOffice = (run, since, exe = 'WINWORD.EXE') => run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+  "Get-CimInstance Win32_Process -Filter \"Name='" + exe + "'\" | Where-Object { $_.CommandLine -match 'Automation' -and $_.CreationDate -ge [datetime]::Parse('"
   + since.toISOString() + "') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"], { timeout: 20000 });
+const stopWord = (run, since) => stopOffice(run, since, 'WINWORD.EXE');
 
 // temporary folders an earlier run could not remove (its Word could not be closed and kept the PDF open): gone after an
 // hour (a run takes 10 minutes at most)
@@ -151,18 +154,112 @@ try {
 }
 exit $code
 `;
+// ---- 開啟 PowerPoint／Excel 檔: the same, by PowerPoint or Excel -----------------------------------------------------------
+// PowerPoint is one program for the whole computer: the one this script talks to may be the user's own, with their own
+// presentations open. So it is quit only when it was started for this (not visible) and nothing else is open in it, and
+// the alert setting changed here is put back. The presentation is opened without a window. Excel starts a program of
+// its own for each script: hidden, no alerts, no link updates, macros off, read-only with a made-up password (Excel
+// ignores it when the workbook has none), every sheet exported (its print areas and page setup).
+const PPT_EXT = /\.(pptx|pptm|ppt|ppsx|ppsm|pps|potx|potm|pot|odp)$/i;
+const XL_EXT = /\.(xlsx|xlsm|xlsb|xls|xltx|xltm|xlt|ods)$/i;
+const OFFICE_EXT = /\.(docx|docm|doc|dotx|dotm|dot|rtf|odt|pptx|pptm|ppt|ppsx|ppsm|pps|potx|potm|pot|odp|xlsx|xlsm|xlsb|xls|xltx|xltm|xlt|ods)$/i;
+const OFFICE = {
+  word: { ext: WORD_EXT, prog: 'Word', exe: 'WINWORD.EXE', label: 'Word' },
+  ppt: { ext: PPT_EXT, prog: 'PowerPoint', exe: 'POWERPNT.EXE', label: 'PowerPoint' },
+  excel: { ext: XL_EXT, prog: 'Excel', exe: 'EXCEL.EXE', label: 'Excel' },
+};
+const officeKind = file => (WORD_EXT.test(file) ? 'word' : PPT_EXT.test(file) ? 'ppt' : XL_EXT.test(file) ? 'excel' : null);
+const PPT_PDF_PS = `$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$in = $env:PDFE_IN; $out = $env:PDFE_OUT
+$ppt = $null; $alerts = $null; $sec = $null; $mine = $true; $code = 0
+try {
+  $ppt = New-Object -ComObject PowerPoint.Application
+  try { $mine = ($ppt.Visible -eq 0) } catch { }
+  $alerts = $ppt.DisplayAlerts
+  $ppt.DisplayAlerts = 1
+  try { $sec = $ppt.AutomationSecurity } catch { }
+  $ppt.AutomationSecurity = 3
+  # FileName, ReadOnly (msoTrue), Untitled (msoFalse), WithWindow (msoFalse)
+  $pres = $ppt.Presentations.Open($in, -1, 0, 0)
+  try { $pres.SaveAs($out, 32) } finally { $pres.Close() }
+  [Console]::Out.WriteLine('PDFE_OK')
+} catch {
+  $ex = $_.Exception; while ($ex.InnerException) { $ex = $ex.InnerException }
+  [Console]::Out.WriteLine('PDFE_HR:' + ('{0:X8}' -f $ex.HResult))
+  [Console]::Out.WriteLine('PDFE_ERR:' + $_.Exception.Message); $code = 2
+} finally {
+  if ($ppt) {
+    try { if ($alerts -ne $null) { $ppt.DisplayAlerts = $alerts }; if ($sec -ne $null) { $ppt.AutomationSecurity = $sec } } catch { }
+    try { if ($mine -and $ppt.Presentations.Count -eq 0) { $ppt.Quit() } } catch { }
+    [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($ppt)
+  }
+}
+exit $code
+`;
+const XL_PDF_PS = `$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$in = $env:PDFE_IN; $out = $env:PDFE_OUT
+$xl = $null; $wb = $null; $code = 0
+function Test-AppError($err) {
+  $ex = $err.Exception; while ($ex.InnerException) { $ex = $ex.InnerException }
+  return ('{0:X8}' -f $ex.HResult).StartsWith('800A')
+}
+function Open-Book($xl, $path) {
+  $books = $xl.Workbooks
+  $names = [string[]]@('Filename', 'UpdateLinks', 'ReadOnly', 'Password', 'IgnoreReadOnlyRecommended', 'Notify', 'AddToMru')
+  $vals = [object[]]@($path, 0, $true, 'pdfe-no-password', $true, $false, $false)
+  try { $b = $books.GetType().InvokeMember('Open', [System.Reflection.BindingFlags]::InvokeMethod, $null, $books, $vals, $null, $null, $names); return ,$b }
+  catch { if (Test-AppError $_) { throw } }
+  $b = $books.Open($path, 0, $true); return ,$b
+}
+try {
+  $xl = New-Object -ComObject Excel.Application
+  $xl.Visible = $false
+  $xl.DisplayAlerts = $false
+  $xl.ScreenUpdating = $false
+  $xl.AskToUpdateLinks = $false
+  $xl.AutomationSecurity = 3
+  try { $xl.EnableEvents = $false } catch { }
+  $wb = Open-Book $xl $in
+  try { $wb.ExportAsFixedFormat(0, $out) }
+  finally { try { $wb.Close($false) } catch { $wb.Saved = $true; $wb.Close() } }
+  [Console]::Out.WriteLine('PDFE_OK')
+} catch {
+  $ex = $_.Exception; while ($ex.InnerException) { $ex = $ex.InnerException }
+  [Console]::Out.WriteLine('PDFE_HR:' + ('{0:X8}' -f $ex.HResult))
+  [Console]::Out.WriteLine('PDFE_ERR:' + $_.Exception.Message); $code = 2
+} finally {
+  if ($wb) { [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($wb) }
+  if ($xl) { try { $xl.Quit() } catch { }; [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($xl) }
+  [GC]::Collect()
+}
+exit $code
+`;
+const SCRIPTS = { word: WORD_PDF_PS, ppt: PPT_PDF_PS, excel: XL_PDF_PS };
+// a .docx / .pptx / .xlsx … is a zip; with a password it is an encrypted OLE container instead (D0 CF 11 E0). PowerPoint
+// would ask for the password (a hidden window waiting), so such a file is said at once without starting anything.
+const ZIP_KIND = /\.(docx|docm|dotx|dotm|pptx|pptm|ppsx|ppsm|potx|potm|xlsx|xlsm|xlsb|xltx|xltm)$/i, OLE = Buffer.from([0xD0, 0xCF, 0x11, 0xE0]);
+async function encryptedZipKind(file){
+  if (!ZIP_KIND.test(file)) return false;
+  let h = null; try { h = await fs.open(file, 'r'); const b = Buffer.alloc(4); await h.read(b, 0, 4, 0); return b.equals(OLE); } catch (_) { return false; } finally { if (h) await h.close().catch(() => {}); }
+}
 const PASSWORD = /password|密碼/i, PASSWORD_HR = /PDFE_HR:800A1520/i;   // (Word's error 5408: a wrong password, in any language)
-// the Word file at `file` → its PDF by Word `version`. job / killWord as in convertWithWord
+const passwordMsg = (file, label) => `「${path.basename(file)}」有密碼保護，請先在 ${label} 裡移除密碼再開啟`;
+// the Office file at `file` (kind: word / ppt / excel) → its PDF by that program's `version`. job / killWord as in
+// convertWithWord (killWord closes the program of that kind this run started)
 // → {ok: true, data (Buffer)} | {ok: false, why: 'cancel' | 'timeout' | 'word' | 'password' | 'read', msg}
-async function wordToPdf({ file, version, run, job, killWord: kill = since => stopWord(run, since) }){
+async function officeToPdf({ file, kind = officeKind(file) || 'word', version, run, job, killWord: kill = since => stopOffice(run, since, OFFICE[kind].exe) }){
   if (job.cancelled) return { ok: false, why: 'cancel' };
+  const app = OFFICE[kind];
   await sweepTemp();
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pdfe-word-'));
   try {
-    const ext = (WORD_EXT.exec(file) || ['.docx'])[0].toLowerCase(), inDoc = path.join(dir, 'in' + ext), tmpOut = path.join(dir, 'out.pdf'), ps1 = path.join(dir, 'topdf.ps1');
+    const ext = (app.ext.exec(file) || ['.' + { word: 'docx', ppt: 'pptx', excel: 'xlsx' }[kind]])[0].toLowerCase(), inDoc = path.join(dir, 'in' + ext), tmpOut = path.join(dir, 'out.pdf'), ps1 = path.join(dir, 'topdf.ps1');
     try { await fs.copyFile(file, inDoc); }
     catch (err) { return { ok: false, why: 'read', msg: `讀不到這個檔案：${path.basename(file)}` + (err && err.code ? `（${err.code}）` : '') }; }
-    await fs.writeFile(ps1, '\ufeff' + WORD_PDF_PS, 'utf8');
+    if (await encryptedZipKind(inDoc)) return { ok: false, why: 'password', msg: passwordMsg(file, app.label) };
+    await fs.writeFile(ps1, '﻿' + SCRIPTS[kind], 'utf8');
     if (job.cancelled) return { ok: false, why: 'cancel' };
     const since = new Date(Date.now() - 3000);
     const r = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ps1],
@@ -171,12 +268,13 @@ async function wordToPdf({ file, version, run, job, killWord: kill = since => st
     if (r.err && r.err.killed) { await kill(since); return { ok: false, why: 'timeout' }; }
     if (!/PDFE_OK/.test(r.stdout)) {
       const m = /PDFE_ERR:(.*)/.exec(r.stdout), msg = (m ? m[1] : r.stderr || (r.err && r.err.message) || '').trim().slice(0, 300);
-      return PASSWORD.test(msg) || PASSWORD_HR.test(r.stdout) ? { ok: false, why: 'password', msg: `「${path.basename(file)}」有密碼保護，請先在 Word 裡移除密碼再開啟` } : { ok: false, why: 'word', msg };
+      return PASSWORD.test(msg) || (kind === 'word' && PASSWORD_HR.test(r.stdout)) ? { ok: false, why: 'password', msg: passwordMsg(file, app.label) } : { ok: false, why: 'word', msg };
     }
     return { ok: true, data: await fs.readFile(tmpOut) };
   } catch (err) { return { ok: false, why: 'word', msg: String((err && err.message) || err) }; }
   finally { await fs.rm(dir, { recursive: true, force: true }).catch(() => {}); }
 }
+const wordToPdf = o => officeToPdf({ ...o, kind: 'word' });
 
 // Word jobs (轉存 Word and 開啟 Word 檔) one at a time: a stopped job closes every Word started since it began
 // (stopWord), so no other job may be running then. A failed job does not stop the next.
@@ -188,4 +286,4 @@ async function zoneOf(file){
   try { const m = /ZoneId\s*=\s*(\d)/i.exec(await fs.readFile(file + ':Zone.Identifier', 'utf8')); return m ? +m[1] : 0; } catch (_) { return 0; }
 }
 
-module.exports = { WORD_PS, WORD_PDF_PS, WORD_EXT, wordToPdf, oneAtATime, zoneOf, wordVersion, readPdfWarning, setPdfWarning, stopWord, convertWithWord, sweepTemp, targetLocked };
+module.exports = { WORD_PS, WORD_PDF_PS, PPT_PDF_PS, XL_PDF_PS, WORD_EXT, PPT_EXT, XL_EXT, OFFICE_EXT, OFFICE, officeKind, officeVersion, officeToPdf, stopOffice, wordToPdf, oneAtATime, zoneOf, wordVersion, readPdfWarning, setPdfWarning, stopWord, convertWithWord, sweepTemp, targetLocked };
