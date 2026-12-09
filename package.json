@@ -1,7 +1,7 @@
 {
   "name": "pdfeditor",
   "productName": "PDF 工作台",
-  "version": "4.23.1",
+  "version": "4.24.0",
   "updateServer": {
     "host": "https://forgejo.taiyopen.com",
     "repo": "tsukiinuhibi/PDFEditor"

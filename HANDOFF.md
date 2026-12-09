@@ -1,6 +1,6 @@
 # PDF 工作台（PDFEditor）交接文件
 
-這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新：2026-11-16，最新發布版本是 **v4.23.1**。
+這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新：2026-11-16，最新發布版本是 **v4.24.0**。
 
 ---
 
@@ -536,6 +536,7 @@ npm start          # 開啟程式（開發模式不會檢查更新）
   - `Documents.Open` 加上 `NoEncodingDialog`（第 15 個參數，中間用 `[Type]::Missing`），不會卡在選編碼的視窗；錯誤另外印出最內層的 HResult，`800A1520`（Word 5408：密碼錯誤）不論 Word 是什麼語言都認得。
   - 拖進不在磁碟上的 Word 檔（郵件附件）會提示先存到電腦；從 X.docx 開的分頁轉存 Word 時建議 `X_轉存.docx`；程式啟動時清掉超過一小時的暫存資料夾。
 - v4.12.1：使用者電腦上 `Documents.Open` 的 15 個位置參數（中間 `[Type]::Missing`）失敗：「無法將 "bool" 類型的 "True" 值轉換成 "Object" 類型」。兩個腳本（`WORD_PS`、`WORD_PDF_PS`）改用共用的 `psHelpers`：`Open-WordDoc` 先以參數名稱經 IDispatch 呼叫（`InvokeMember('Open', …, $names)`），只有在這種呼叫本身失敗（不是 Word 回報的 800A… 錯誤，`Test-WordError`）時才改用簡短的位置參數；`Close-WordDoc`、`Quit-Word` 同樣有不帶參數的備援；匯出 PDF 時 `ExportAsFixedFormat` 呼叫失敗就改用 `SaveAs2(…, 17)`。
+- v4.24.0 起 `wordToPdf` 是 `officeToPdf` 的 Word 版（見 3.9.49）；有密碼的 .docx 也不啟動 Word 就直接說。
 - 測試：`open-word.mjs`（主程式的 word:open 換成假的 Word）、`word-main.mjs`（wordToPdf 的流程）。在真的 Windows＋Word 上還沒有實測。
 
 ### 3.9.36 大型檔案不卡頓（v4.13.0）
@@ -687,6 +688,23 @@ npm start          # 開啟程式（開發模式不會檢查更新）
   - 預覽環境的 ZIP：`zipPaths(jobs)`，多個檔案時一個檔案一個資料夾，同名的檔案資料夾加「 (2)」；同一資料夾裡重複的檔名加「 (2)」，解壓縮時不會互相蓋掉。重複檔名的提醒也改成依各自的 ZIP 資料夾判斷。
 - 測試：`export-multi.mjs`（含 review 項目）。
 
+### 3.9.49 開啟 PowerPoint／Excel 檔（v4.24.0）
+- 使用者要求：「要可以直接開PPT跟Excel的檔案／並可以轉存成PDF」。做法和開啟 Word 檔（3.9.35）相同：轉成 PDF 開成分頁，〔另存新檔〕存成 PDF。
+- `word.js`：
+  - `officeKind(file)` → `word`／`ppt`／`excel`／null；`OFFICE_EXT`、`PPT_EXT`（pptx pptm ppt ppsx ppsm pps potx potm pot odp）、`XL_EXT`（xlsx xlsm xlsb xls xltx xltm xlt ods；不含 csv）；`OFFICE[kind]` 有 `label`、`exe`。
+  - `officeVersion(run, kind)` 讀 `HKCR\<程式>.Application\CurVer`（`wordVersion` 是它的 Word 版）；`stopOffice(run, since, exe)`（`stopWord` 是 WINWORD.EXE 版）。
+  - `officeToPdf({file, kind, version, run, job, killWord})`（`wordToPdf` 是 `kind:'word'` 的它）：一樣先複製到 `pdfe-word-*` 暫存資料夾。PowerPoint、Excel 的 zip 格式（.pptx、.xlsx 等）若是 OLE 容器（`D0 CF 11 E0`）、裡面有 `EncryptionInfo` 而且沒有 `DRMEncrypted…`（`passwordZipKind`），就是有密碼，直接回 `password`，不啟動程式（PowerPoint 會跳出問密碼的視窗）。公司的權限保護（IRM）檔、改了副檔名的舊檔照常交給程式；Word 檔不做這個檢查（假密碼已經會立刻失敗）。舊格式（.ppt、.xls）照常轉：有密碼的舊 .ppt 會等 PowerPoint 問密碼，只能〔取消〕或等 10 分鐘逾時。
+  - `PPT_PDF_PS`：PowerPoint 全電腦只有一個，腳本拿到的可能是使用者自己開著的那個。所以：開始時記下 `Visible`（0＝為了自動化而啟動的），`DisplayAlerts` 與 `AutomationSecurity` 改完一定還原；`Presentations.Open($in, -1, 0, 0)`（唯讀、不開視窗）、`SaveAs($out, 32)`；只有在是自己啟動的而且沒有其他簡報開著時才 `Quit()`。
+  - `XL_PDF_PS`：Excel 每次都是自己的程式：隱藏、`DisplayAlerts`／`AskToUpdateLinks` 關、`AutomationSecurity = 3`、`EnableEvents` 關；`Open-Book` 以名稱經 InvokeMember 呼叫 `Workbooks.Open`（UpdateLinks 0、ReadOnly、假密碼 `pdfe-no-password`、IgnoreReadOnlyRecommended、Notify／AddToMru 關），不能這樣呼叫時才用 `Open($path, 0, $true)`；`ExportAsFixedFormat(0, $out)` 轉出整本活頁簿；`Close($false)`、`Quit()`。
+  - 錯誤訊息有「password／密碼」就回 `password`，訊息說「請先在 PowerPoint／Excel 裡移除密碼」。
+  - 程式拒絕呼叫（`80010001`／`8001010A`：使用者的 PowerPoint 有對話框開著）時說「請先在 PowerPoint 裡關閉對話框，再開啟一次」。
+  - `stopOffice`（取消、逾時）不結束有視窗的程式：PowerPoint 只有一個，轉換中使用者開的簡報會進到這個隱藏的程式，它就有視窗了，結束它會丟掉使用者的工作。
+  - PowerPoint 腳本結束時要「開始時是隱藏的、現在仍是隱藏的、沒有其他簡報」才 `Quit()`。取消或逾時時 PowerShell 被結束，它的 finally 不會跑：若用的是使用者的 PowerPoint，`DisplayAlerts`／`AutomationSecurity` 會留到它重開（已知限制）。
+  - Excel 的備用 `Open(, 0, , [Type]::Missing, 'pdfe-no-password')` 也帶假密碼。
+- `main.js`：`word:open` 依 `officeKind` 檢查該程式的版本（14 以上），沒有就說「開啟 PowerPoint 檔需要這台電腦裝有 Microsoft PowerPoint」；`pdfArgs` 用 `OFFICE_EXT`；〔開啟〕的篩選多了「PowerPoint 簡報」「Excel 活頁簿」。
+- 畫面：`openWordPath` 改名 `openOfficePath`，`officeApp(p)` 決定字樣（視窗標題「開啟 PowerPoint 檔」、來自網路的詢問、完成提示、逾時、錯誤、拖進不在電腦上的檔案、比對／合併時的提示、直接儲存不能存回的原因）。`S.handle.word` 仍代表「從 Office 檔轉成的」。批次處理略過時說「Word、PowerPoint 或 Excel 檔」。歡迎畫面寫「PDF（或 Word、PowerPoint、Excel 檔）」。
+- 測試：`office-main.mjs`（officeToPdf：種類、兩個腳本的內容、副本、密碼、失敗、取消與逾時關掉對的程式、wordToPdf 照常）、`open-office.mjs`（假的 word:open：沒有程式時的訊息、分頁名稱與頁數、原檔不動、同檔切換分頁、直接儲存的原因、轉換中視窗與取消、密碼、來自網路、郵件附件）。在真的 Windows＋PowerPoint／Excel 上還沒有實測。
+
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
 - 檢視列（v1.0.25）：`#viewbar` 的項目不會被壓縮（`flex-shrink:0`）。`fitViewbar()`（ResizeObserver）在放不下時依序加上 `c1`～`c5`：拿掉「縮放」「檢視」小標籤、縮放按鈕只留圖示、檢視模式只留圖示（「封面單獨」→「封面」）、輔助工具與圖層只留圖示、縮小間距；還是放不下就用滾輪左右捲動（`wheelSideways`，和上方工具列共用）。按鈕文字包在 `<span class="vt">` 裡，新增按鈕時也要這樣包。
@@ -772,6 +790,8 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | signed-edit | 開啟別人簽過的 PDF：第一次修改後提示會讓簽章失效、之後（包括復原後）不再提示、每個分頁各自提示、修改失敗不算；只有 UR3 的不提示；有簽章的加密檔只說有加密保護；處理中按 Ctrl+W／Ctrl+Tab、切換分頁都沒有作用，送來開啟的檔案等修改完成才開、修改留在原分頁；在程式內簽署別人簽過的檔先問「再次簽署」；`/FT` 在上層欄位的簽章檔另存時原樣保留 |
 | insert-pdf | 插入其他 PDF：一般 PDF、PDF 包（封面＋兩個 PDF＋文字檔：分段、預設勾選、依頁碼順序從各自的來源插入）、附有 PDF 的一般檔、XFA 警告、AES／RC4／AES-256 加密來源的文字、需要密碼、PDF 包裡的加密 PDF、壞掉的 .pdf 與需要密碼的 PDF；PDF 包的所有來源只用一個 pdf.js worker |
 | open-url | 從網址開啟：Ctrl+Shift+O 與剪貼簿、a.pdf 新分頁與頁數、轉址＋中文檔名、沒有副檔名、HTML／404／ftp:// 的提示、慢的下載取消與關視窗停止；拖進連結開啟、拖進網頁連結提示 |
+| open-office | 開啟 PowerPoint／Excel 檔（假的 word:open）：沒有程式的訊息、分頁、原檔不動、同檔切換、直接儲存的原因、轉換中與取消、密碼、來自網路、郵件附件 |
+| office-main | word.js 的 officeToPdf：種類、PowerPoint 與 Excel 腳本、副本、有密碼的 zip 格式直接說（權限保護檔、改名的舊檔不算）、程式忙碌的訊息、取消與逾時關掉對的程式（有視窗的不關）|
 | ocr | 文字辨識：PDF 文字一字不差、剪貼簿內容、乾淨掃描（橫書、直書）與低品質掃描的辨識率、強制影像辨識、Esc 關閉 |
 | ocr-clear | 文字辨識讀清楚但不好讀的圖：大標題、海報、粗體商標字、有色底的一行、寬框、有格線的表格、深底白字、兩欄、小字；不多出亂碼 |
 | font-identify-engine | 字型辨識引擎（不連網）：空白字型與缺字判斷（含 Type 1 字型）、取字（信心度、標點、`ilI1|`、只留一次、偏好字母、太小、白紙、鄰字筆畫、鬆的字框、直書粗略字框）、比對排名（DejaVu Serif、Liberation Sans 粗體、文泉驛正黑與等寬版合併、內建思源黑體、超大字、沒有字型有這些字、stop）、本機與 Google 同字形合併、750 個候選的時間與畫面不卡、Google 載入（分批、`text=`、粗體字重、快取、錯名逐一重試、沒網路、逾時）、Google 清單 |
@@ -877,6 +897,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | 4.22.0 | 排列頁面的大圖預覽（見 3.9.47）|
 | 4.23.0 | 多個檔案一起轉存圖片（見 3.9.48）|
 | 4.23.1 | 文字辨識：大字、表格、整行（`ocrPrep`，見 3.9）|
+| 4.24.0 | 開啟 PowerPoint／Excel 檔（`officeToPdf`，見 3.9.49）|
 
 ---
 
