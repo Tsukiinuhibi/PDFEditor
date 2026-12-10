@@ -1,6 +1,6 @@
 # PDF 工作台（PDFEditor）交接文件
 
-這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新：2026-11-16，最新發布版本是 **v4.26.0**。
+這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新：2026-11-16，最新發布版本是 **v4.27.0**。
 
 ---
 
@@ -730,6 +730,18 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 - 批次：`BATCH_JOBS.deskew`（`_扶正`），選項 `#btStraight`／`#btEdges`；批次進度字樣「分析第 N 頁」。
 - 測試：`deskew.mjs`（歪 3° 加左、上黑邊；乾淨的掃描頁與文字頁不動；只有右黑邊的只裁不轉；/Rotate 90 的頁面；圖片位元組不變；黑邊處變白；再做一次說沒有；停止；目前這頁；批次）。`__pdfapp.dskAnalyze(pj)`、`dskBytes(u8)` 給測試用。
 
+### 3.9.53 轉存 Word：保留原本版面（v4.27.0）
+- 使用者問「轉存 Word 能不能一模一樣」，答覆可編輯和一模一樣要取捨後，使用者說「你自行判斷能一模一樣就好」。做法是 Acrobat「保留頁面版面配置」那一類：固定位置的文字方塊＋背景圖。
+- 視窗：`#wdLay`（keep／flow，記在 `pdfeditor.wordlay.v1`，預設 keep）。keep 時藏起〔轉換方式〕（`#wdHowF`）與掃描頁辨識（`#wdOcrF`），一律用程式內建，`flattenForExport(…, {realText:true})`（我們的文字方塊寫成真正的文字），`builtinDocx(…, {layout:true})` → 每頁 `wordLayoutSection(page)`。
+- `wordLayoutSection`：
+  - 背景：pdf.js 以 300 ppi（每邊最多 5000 px）畫頁面，畫的時候把 canvas 的 `fillText`／`strokeText` 換掉：正立、由左到右的字（變換矩陣 a > 0、b、c 幾乎 0）不畫，記下位置與 `fillStyle`（`cssHex`）；轉了方向的字照畫（留在圖裡）。整頁沒有墨就不放背景。pdf.js 用路徑畫的字（Type 3 等）不會經過 fillText，所以也留在圖裡。
+  - 文字：`wordItems` 的片段，附近（基準線 ±0.35 字級、x 範圍內）有被攔下的字才轉成文字（顏色取最多的）；依基準線分行，間距 > 1.2 字級就分成不同的方塊（表格、欄）；片段間距 > 0.18 字級補空格。
+  - `wlBox`：同樣式的片段併成一個 run；用 canvas `measureText` 量這些字在 Word 會用的字型（`wordFonts`）下多長，差距平均到每個字的字元間距（`w:spacing`，限 -0.3～1 字級），讓整行和 PDF 一樣長。方塊頂端 = 基準線 - 0.96 × 字級（`WL_TOP`，用 LibreOffice 量的；行高固定 1.2 × 字級時基準線約在那裡）。
+  - 有看不見文字層的掃描頁：只有背景圖。
+- `docxBytes`：section 有 `layout` 時邊界 0，一個段落裡放背景（`wp:anchor behindDoc="1"`，相對頁面 0,0）與每個文字方塊（`mc:AlternateContent` > `mc:Choice Requires="wps"` > `wps:wsp` 文字方塊，`wrap="none"`、內距 0、`wrapNone`）；文字方塊的段落關掉 autoSpaceDE／DN、snapToGrid（中英之間不自動加空、不對齊格線）。根元素多了 `wps`、`mc` 命名空間。
+- 測試：`word-layout.mjs`：用 LibreOffice（`soffice --headless --convert-to pdf`）排版產生的 .docx，和原 PDF 比：每個字（`pdftotext -bbox`）在 3 pt 以內，頁面像素（50 dpi、3×3 模糊）差異大的不到墨量的 5%。`word.mjs`、`open-word.mjs` 一開始把選擇設成 flow（它們測一般段落）。
+- 還沒在真的 Microsoft Word 上看過；Word 的固定行高基準線位置可能和 LibreOffice 差約 0.3 pt。
+
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
 - 檢視列（v1.0.25）：`#viewbar` 的項目不會被壓縮（`flex-shrink:0`）。`fitViewbar()`（ResizeObserver）在放不下時依序加上 `c1`～`c5`：拿掉「縮放」「檢視」小標籤、縮放按鈕只留圖示、檢視模式只留圖示（「封面單獨」→「封面」）、輔助工具與圖層只留圖示、縮小間距；還是放不下就用滾輪左右捲動（`wheelSideways`，和上方工具列共用）。按鈕文字包在 `<span class="vt">` 裡，新增按鈕時也要這樣包。
@@ -819,6 +831,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | searchable-pdf | 可搜尋 PDF：選單與視窗、一步復原、文字位置與整行、略過有字／空白頁、轉向與歪斜頁、直書、pdftotext 讀得到、不重複加字、重新辨識與頁首頁尾、停止、批次 |
 | ann-list | 註解清單：頁碼順序、標示的字、顏色、回覆、作者／類型／搜尋／時間排序、點選跳頁選取、刪除後更新、匯出 txt／csv（BOM、只匯出篩選的）／摘要 PDF（沒有缺字）|
 | deskew | 扶正掃描頁：歪斜與黑邊的量測、只處理掃描頁、圖片不變、黑邊變白、裁而不轉、轉向的頁面、再做一次、停止、目前這頁、批次 |
+| word-layout | 轉存 Word 保留原本版面：每行一個文字方塊、表格每格分開、樣式與顏色、斜放的字留在背景、頁面大小；LibreOffice 排版後每個字在 3 pt 內、像素相近；記住選擇、一般段落照舊 |
 | office-main | word.js 的 officeToPdf：種類、PowerPoint 與 Excel 腳本、副本、有密碼的 zip 格式直接說（權限保護檔、改名的舊檔不算）、程式忙碌的訊息、取消與逾時關掉對的程式（有視窗的不關）|
 | ocr | 文字辨識：PDF 文字一字不差、剪貼簿內容、乾淨掃描（橫書、直書）與低品質掃描的辨識率、強制影像辨識、Esc 關閉 |
 | ocr-clear | 文字辨識讀清楚但不好讀的圖：大標題、海報、粗體商標字、有色底的一行、寬框、有格線的表格、深底白字、兩欄、小字；不多出亂碼 |
@@ -928,6 +941,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | 4.24.0 | 開啟 PowerPoint／Excel 檔（`officeToPdf`，見 3.9.49）|
 | 4.25.0 | 可搜尋 PDF（看不見的文字層，見 3.9.50）、註解清單（篩選、排序、匯出，見 3.9.51）|
 | 4.26.0 | 扶正掃描頁、去除黑邊（`writeDeskew`，見 3.9.52）|
+| 4.27.0 | 轉存 Word 保留原本版面（`wordLayoutSection`，見 3.9.53）|
 
 ---
 
