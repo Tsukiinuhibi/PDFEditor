@@ -2852,7 +2852,7 @@ async function showProtect(){
    (the first file's by default), a name taken already getting a number (export:plan rename). Each is read as when
    opening (a password asked for), its pages measured with pdf.js in a worker of its own; one that cannot be done is
    listed, the others go on. Nothing open is changed. */
-const BATCH_JOBS = {marks:{name:'加上頁碼／浮水印', suffix:'_頁碼'}, compress:{name:'壓縮（保留文字）', suffix:'_壓縮'}, protect:{name:'加上開啟密碼', suffix:'_加密'}, ocr:{name:'辨識掃描頁（可搜尋 PDF）', suffix:'_可搜尋'}};
+const BATCH_JOBS = {marks:{name:'加上頁碼／浮水印', suffix:'_頁碼'}, compress:{name:'壓縮（保留文字）', suffix:'_壓縮'}, protect:{name:'加上開啟密碼', suffix:'_加密'}, ocr:{name:'辨識掃描頁（可搜尋 PDF）', suffix:'_可搜尋'}, deskew:{name:'扶正掃描頁、去除黑邊', suffix:'_扶正'}};
 let BATCH_OCR = null;   // the reading of the file being done (〔停止〕 stops it at once)
 function hfSummary(o){
   const bits = [];
@@ -2886,6 +2886,20 @@ async function batchOne(job, bytes, name, opt){
       return doc.save();
     } finally { BATCH_OCR = null; if (pdf) await pdf.destroy().catch(() => {}); worker.destroy(); }
   }
+  if (job === 'deskew') {   // 扶正掃描頁: every page; pages that are not scans left alone
+    const worker = new pdfjsLib.PDFWorker(); let pdf = null;
+    try {
+      pdf = await pdfjsLib.getDocument({...PDF_OPTS, data:bytes.slice(), worker}).promise;
+      const doc = await PDFDocument.load(bytes, {ignoreEncryption:true, updateMetadata:false}); if (doc.isEncrypted) throw new Error('有加密保護，無法處理');
+      const seen = []; for (let k = 1; k <= pdf.numPages; k++) seen.push((await pdf.getPage(k)).getViewport({scale:1}));
+      const stop = BATCH_OCR = spdfStop();
+      const r = await dskScanDoc({pdf, doc}, [...seen.keys()], {straight:opt.straight !== false, edges:opt.edges !== false}, opt.step || (() => {}), stop);
+      if (r.stopped) throw Object.assign(new Error('已停止，沒有另存'), {skip:true});
+      if (!r.pages.length) throw Object.assign(new Error(`沒有歪斜或有黑邊的掃描頁${r.notScan ? `（${r.notScan} 頁不是掃描頁）` : ''}，沒有另存`), {skip:true});
+      r.pages.forEach(p => writeDeskew(doc, p.i, p.r, seen[p.i]));
+      return doc.save();
+    } finally { BATCH_OCR = null; if (pdf) await pdf.destroy().catch(() => {}); worker.destroy(); }
+  }
   if (job === 'protect') { const r = await DESK.encryptPdf(await pruneUnused(bytes), {user:opt.pw, owner:opt.pw, allow:{print:true, copy:true, modify:true}}); if (!r || r.error || !r.bytes) throw new Error(r && r.error || '加密失敗'); return new Uint8Array(r.bytes); }
   const seen = await pagesSeen(bytes), doc = await PDFDocument.load(bytes, {ignoreEncryption:true, updateMetadata:false});
   if (doc.isEncrypted) throw new Error('有加密保護，無法處理');
@@ -2900,7 +2914,7 @@ async function batchOne(job, bytes, name, opt){
 }
 async function showBatch(){
   if (!DESK) { toast('批次處理只在電腦版程式裡有'); return; }
-  const st = {items:[], dir:'', job:'marks', q:'print', pw:'', pw2:'', vert:spdfPrefs().vert, quick:spdfPrefs().quick};
+  const st = {items:[], dir:'', job:'marks', q:'print', pw:'', pw2:'', vert:spdfPrefs().vert, quick:spdfPrefs().quick, straight:dskPrefs().straight, edges:dskPrefs().edges};
   for (;;) {
     const body = document.createElement('div'); body.style.cssText = 'width:min(580px,88vw);display:grid;gap:8px';
     const paint = () => {
@@ -2916,9 +2930,11 @@ async function showBatch(){
       if (st.job === 'ocr') o.innerHTML = `<div class="hf-row">文字方向 <select id="btDir"><option value="h">橫書（中文、英文）</option><option value="v"${st.vert ? ' selected' : ''}>直書</option></select>
         辨識方式 <select id="btWay"><option value="careful">仔細（比較準，比較慢）</option><option value="quick"${st.quick ? ' selected' : ''}>快速</option></select></div>
         <div class="note">已經有文字或辨識過的頁面會略過；沒有掃描頁的檔案不另存。</div>`;
+      if (st.job === 'deskew') o.innerHTML = `<div class="hf-row"><label class="set-opt"><input type="checkbox" id="btStraight"${st.straight ? ' checked' : ''}> 扶正歪斜的頁面</label><label class="set-opt"><input type="checkbox" id="btEdges"${st.edges ? ' checked' : ''}> 去除邊緣的黑邊</label></div>
+        <div class="note">只處理掃描頁；沒有歪斜或黑邊的檔案不另存。</div>`;
       if (st.job === 'protect') o.innerHTML = `<div class="hf-row"><input type="password" id="btPw" class="ex-in" placeholder="開啟密碼" value="${esc(st.pw)}" autocomplete="new-password"><input type="password" id="btPw2" class="ex-in" placeholder="再輸入一次" value="${esc(st.pw2)}" autocomplete="new-password"></div>`;
     };
-    body.addEventListener('change', e => { const t = e.target; if (t.id === 'btJob') { st.job = t.value; paint(); } if (t.id === 'btQ') st.q = t.value; if (t.id === 'btDir') st.vert = t.value === 'v'; if (t.id === 'btWay') st.quick = t.value === 'quick'; });
+    body.addEventListener('change', e => { const t = e.target; if (t.id === 'btJob') { st.job = t.value; paint(); } if (t.id === 'btQ') st.q = t.value; if (t.id === 'btDir') st.vert = t.value === 'v'; if (t.id === 'btWay') st.quick = t.value === 'quick'; if (t.id === 'btStraight') st.straight = t.checked; if (t.id === 'btEdges') st.edges = t.checked; });
     body.addEventListener('input', e => { if (e.target.id === 'btPw') st.pw = e.target.value; if (e.target.id === 'btPw2') st.pw2 = e.target.value; });
     body.addEventListener('click', async e => {
       const row = e.target.closest('[data-bt]');
@@ -2936,6 +2952,7 @@ async function showBatch(){
     const v = await openModal({title:'批次處理', body, buttons:[{label:'取消', value:null}, {label:'修改設定', value:'settings', hidden:true}, {label:'開始', primary:true, handler:() => {
       if (!st.items.length) { toast('請先加入檔案', 'err'); return undefined; }
       if (st.job === 'marks' && !hfAny(hfLast())) { toast('請先按〔修改設定…〕設定頁碼、頁首頁尾或浮水印', 'err'); return undefined; }
+      if (st.job === 'deskew' && !st.straight && !st.edges) { toast('請至少勾選一項', 'err'); return undefined; }
       if (st.job === 'protect' && !st.pw) { toast('請輸入開啟密碼', 'err'); return undefined; }
       if (st.job === 'protect' && st.pw !== st.pw2) { toast('兩次輸入的密碼不一樣', 'err'); return undefined; }
       return 'go'; }}],
@@ -2954,7 +2971,7 @@ async function showBatch(){
     const p = st.items[k], name = baseName(p), t = $('#btTxt');
     const head = `正在處理第 <b>${k + 1}</b> 個（共 ${st.items.length} 個）<br><span style="color:var(--ink3);font-size:12px">${esc(name)}</span>`;
     if (t) t.innerHTML = head;
-    st.step = (d, n) => { const x = $('#btTxt'); if (x && !stop) x.innerHTML = `${head}<br><span style="color:var(--ink3);font-size:12px">辨識第 ${Math.min(d + 1, n)} 頁（共 ${n} 頁要辨識）</span>`; };
+    st.step = (d, n) => { const x = $('#btTxt'); if (x && !stop) x.innerHTML = `${head}<br><span style="color:var(--ink3);font-size:12px">${st.job === 'deskew' ? `分析第 ${Math.min(d + 1, n)} 頁（共 ${n} 頁）` : `辨識第 ${Math.min(d + 1, n)} 頁（共 ${n} 頁要辨識）`}</span>`; };
     try {
       const r = await readLocal(p);   // (not quiet: its folder may be written to, the default 存到)
       if (!isPdfBytes(r.data)) throw new Error('不是 PDF 檔');
@@ -6449,6 +6466,7 @@ const actions = {
   splitPdf(){ return showSplit(); },
   compressPdf(){ return showCompress(); },
   ocrPdf(){ return showSearchable(); },
+  deskew(){ return showDeskew(); },
   applyRedact(){ return applyRedact(); },
   mergePdf(){ return showMerge(); },
   aids(){ showAidsMenu(); },
@@ -10012,9 +10030,9 @@ const ACTION_MENUS = {
   savem:[{act:'saveAsNew', ic:'save', label:'另存新檔', long:'另存新檔…（存成新的檔案，原檔不變）'}, {act:'saveOver', ic:'save', label:'儲存', long:'儲存（直接覆蓋原本的檔案，原檔會先備份）'}],
   insert:[{tool:'image', ic:'insImg', label:'插入圖片', long:'插入圖片…（也可以把圖片檔拖到頁面上）'}, {tool:'link', ic:'link', label:'連結', long:'連結（網址、本文件的頁面、電子郵件）'}, {act:'imageUrl', ic:'web', label:'網址圖片', long:'從網址插入圖片…'}],   // (new items at the end: the last action is kept by its place)
   openm:[{act:'open', ic:'open', label:'開啟', long:'開啟檔案…（Ctrl+O）'}, {act:'recent', ic:'open', label:'最近開啟', long:'最近開啟的檔案…'}, {act:'newWindow', ic:'open', label:'新視窗', long:'開新視窗（分頁也可以拉出來成為新視窗，左右並排對照）'}, {act:'imagesToPdf', ic:'insImg', label:'圖片轉PDF', long:'用圖片建立 PDF…'}, {act:'compare', ic:'open', label:'比對版本', long:'和另一個版本比對…'}, {act:'openUrl', ic:'web', label:'從網址', long:'從網址開啟…（Ctrl+Shift+O）'}, {act:'fileInfo', ic:'image', label:'檔案資訊', long:'檔案資訊（開啟花的時間、圖片格式）…'}],
-  output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'batch', ic:'copy', label:'批次處理', long:'批次處理多個檔案（頁碼浮水印、壓縮、加密、辨識掃描頁）…'}, {act:'protectPdf', ic:'shield', label:'加密另存', long:'加密另存（設定開啟密碼、限制列印或複製）…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成可編輯的 Word 檔（.docx）…'}, {act:'compressPdf', ic:'toImage', label:'壓縮另存', long:'另存一份比較小的檔案…'}, {act:'ocrPdf', ic:'ocr', label:'可搜尋PDF', long:'可搜尋 PDF：把掃描頁辨識成文字（存檔後可以搜尋、複製）…'}],
+  output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'batch', ic:'copy', label:'批次處理', long:'批次處理多個檔案（頁碼浮水印、壓縮、加密、辨識或扶正掃描頁）…'}, {act:'protectPdf', ic:'shield', label:'加密另存', long:'加密另存（設定開啟密碼、限制列印或複製）…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成可編輯的 Word 檔（.docx）…'}, {act:'compressPdf', ic:'toImage', label:'壓縮另存', long:'另存一份比較小的檔案…'}, {act:'ocrPdf', ic:'ocr', label:'可搜尋PDF', long:'可搜尋 PDF：把掃描頁辨識成文字（存檔後可以搜尋、複製）…'}],
   pageAdd:[{act:'addPage', ic:'pageAdd', label:'加頁', long:'加入空白頁…'}, {act:'insertPdf', ic:'pageIns', label:'插入PDF', long:'從 PDF 插入頁面…'}, {tool:'cropPage', ic:'crop', label:'裁切頁面', long:'裁切頁面（拖曳框出要保留的範圍）'}, {act:'pageMarks', ic:'text', label:'頁碼浮水印', long:'頁碼、頁首頁尾、浮水印…'}, {act:'splitPdf', ic:'pageDel', label:'分割', long:'分割成多個 PDF…'}, {act:'mergePdf', ic:'pageIns', label:'合併', long:'合併多個 PDF…'}],
-  rotate:[{act:'rotL', ic:'rotL', label:'左轉', long:'向左轉 90°'}, {act:'rotR', ic:'rotR', label:'右轉', long:'向右轉 90°'}],
+  rotate:[{act:'rotL', ic:'rotL', label:'左轉', long:'向左轉 90°'}, {act:'rotR', ic:'rotR', label:'右轉', long:'向右轉 90°'}, {act:'deskew', ic:'rotR', label:'扶正掃描頁', long:'扶正掃描頁、去除黑邊…'}],
   sign:[{tool:'signature', ic:'pen', label:'手寫簽名', long:'手寫簽名'}, {act:'fillForm', ic:'text', label:'填表單', long:'填寫表單欄位…'}, {tool:'digisign', ic:'shield', label:'數位簽章', long:'數位簽章（憑證）'}, {act:'attach', ic:'clip', label:'附加檔案', long:'附加檔案到 PDF 內'}],
 };
 const LAST_ACT = (() => { try { return JSON.parse(localStorage.getItem('pdfeditor.lastact.v1')) || {}; } catch (_) { return {}; } })();
@@ -12219,6 +12237,188 @@ async function makeSearchable(v){
     return w ? {label:`可搜尋 PDF：已辨識 ${w} 頁`} : false;
   });
   if (ok) toast(`${r.stopped ? '已停止：' : ''}已辨識 ${n} 頁，加上看不見的文字${skipped ? `（${skipped}）` : ''}。請〔另存新檔〕，存好的 PDF 在其他程式裡也能搜尋、複製文字`, 'long');
+}
+/* ---------------- 扶正掃描頁、去黑邊 ----------------
+   A scanned page (a picture over most of it, no text that shows) put in askew is turned straight, and the dark bands a
+   scanner leaves at the edges are cut off. Nothing is decoded or compressed again: the page's own drawing is wrapped in
+   /PDFE_DSK MP q <clip paths> W n <turn> cm … Q /PDFE_DSKQ MP (its hidden OCR text turns with the picture; 頁碼浮水印's
+   marks stay where they are). Measured on the page drawn at about 1400 px on its long side. */
+const DSK = {busy:false}, DSK_KEY = 'pdfeditor.deskew.v1';
+const dskPrefs = () => { try { return {straight:true, edges:true, ...JSON.parse(localStorage.getItem(DSK_KEY) || '{}')}; } catch (_) { return {straight:true, edges:true}; } };
+const DSK_LONG = 1400, DSK_MAX = 10, DSK_MIN = 0.1;   // px on the long side; the largest slant looked for and the smallest turned (degrees)
+// gray values (0 black … 255 white) of a canvas
+function grayOf(c){
+  const d = c.getContext('2d', {willReadFrequently:true}).getImageData(0, 0, c.width, c.height).data, n = c.width * c.height, a = new Uint8Array(n);
+  for (let k = 0; k < n; k++) a[k] = (d[4 * k] * 77 + d[4 * k + 1] * 150 + d[4 * k + 2] * 29) >> 8;
+  return {w:c.width, h:c.height, a};
+}
+// the page as seen, drawn without its annotations: {c, s (px per pt), vp1}
+async function dskDraw(pj){
+  const vp1 = pj.getViewport({scale:1}), s = DSK_LONG / Math.max(vp1.width, vp1.height), vp = pj.getViewport({scale:s});
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(vp.width)); c.height = Math.max(1, Math.round(vp.height));
+  const g = c.getContext('2d', {willReadFrequently:true}); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  await pj.render({canvasContext:g, viewport:vp, annotationMode:pdfjsLib.AnnotationMode.DISABLE}).promise;
+  return {c, s, vp1};
+}
+// the dark that reaches in from the edges (a scanner's border): dark pixels joined to the edge, no deeper than band of the page
+function edgeDark(G, band = .2, dark = 90){
+  const {w, h, a} = G, m = new Uint8Array(w * h), bx = Math.round(w * band), by = Math.round(h * band), st = [];
+  const put = (x, y) => { const k = y * w + x; if (!m[k] && a[k] < dark && (x < bx || x >= w - bx || y < by || y >= h - by)) { m[k] = 1; st.push(k); } };
+  for (let x = 0; x < w; x++) { put(x, 0); put(x, h - 1); }
+  for (let y = 0; y < h; y++) { put(0, y); put(w - 1, y); }
+  while (st.length) { const k = st.pop(), x = k % w, y = (k - x) / w; if (x) put(x - 1, y); if (x < w - 1) put(x + 1, y); if (y) put(x, y - 1); if (y < h - 1) put(x, y + 1); }
+  return m;
+}
+// how far the page is turned (degrees, + clockwise as seen), from its lines of text: the angle at which the dark pixels
+// line up best in rows and columns (the sum of squares of their counts). null: too little to tell, or no angle better
+function skewOf(G, skip){
+  const {w, h, a} = G, mx = Math.round(w * .02), my = Math.round(h * .02), xs = [], ys = [];
+  for (let y = my; y < h - my; y++) for (let x = mx; x < w - mx; x++) { const k = y * w + x; if (a[k] < 128 && !skip[k]) { xs.push(x - w / 2); ys.push(y - h / 2); } }
+  if (xs.length < 400 || xs.length > w * h * .5) return null;   // (nearly empty, or mostly dark: a photo)
+  const step = Math.max(1, Math.floor(xs.length / 60000)), R = Math.ceil(Math.hypot(w, h) / 2) + 2, hy = new Float64Array(2 * R + 1), hx = new Float64Array(2 * R + 1);
+  const score = deg => {
+    const t = deg * Math.PI / 180, c = Math.cos(t), s = Math.sin(t); hy.fill(0); hx.fill(0);
+    for (let k = 0; k < xs.length; k += step) { hy[Math.round(ys[k] * c - xs[k] * s) + R]++; hx[Math.round(xs[k] * c + ys[k] * s) + R]++; }
+    let v = 0; for (let k = 0; k < hy.length; k++) v += hy[k] * hy[k] + hx[k] * hx[k];
+    return v;
+  };
+  let best = 0, bv = -1;
+  for (let d = -DSK_MAX; d <= DSK_MAX + 1e-9; d += .5) { const v = score(d); if (v > bv) { bv = v; best = d; } }
+  for (const [span, st] of [[.5, .1], [.1, .02]]) { const c0 = best; for (let d = c0 - span; d <= c0 + span + 1e-9; d += st) { const v = score(d); if (v > bv) { bv = v; best = d; } } }
+  const v0 = score(0);
+  if (Math.abs(best) < DSK_MIN || bv < v0 * 1.04) return 0;   // (straight already, or no angle clearly better)
+  return Math.round(best * 100) / 100;
+}
+// the page drawn turned straight (by -deg about its middle) on white
+function turnCanvas(c, deg){
+  const o = document.createElement('canvas'); o.width = c.width; o.height = c.height;
+  const g = o.getContext('2d', {willReadFrequently:true}); g.fillStyle = '#fff'; g.fillRect(0, 0, o.width, o.height);
+  g.translate(o.width / 2, o.height / 2); g.rotate(-deg * Math.PI / 180); g.translate(-o.width / 2, -o.height / 2); g.drawImage(c, 0, 0);
+  return o;
+}
+// the dark bands at the edges: for each edge, how deep it reaches at each point along it (px); null when there is none.
+// {top:[d per column], bottom, left:[d per row], right}
+function edgeBands(G){
+  const {w, h} = G, m = edgeDark(G), out = {}, min = Math.max(3, Math.round(Math.max(w, h) * .004));
+  const deep = (n, len, at) => { const d = new Float64Array(n); for (let k = 0; k < n; k++) { let z = 0; for (let j = 0; j < len; j++) if (at(k, j)) z = j + 1; d[k] = z; } return d; };
+  const bands = {top:deep(w, Math.round(h * .2), (x, y) => m[y * w + x]), bottom:deep(w, Math.round(h * .2), (x, y) => m[(h - 1 - y) * w + x]),
+    left:deep(h, Math.round(w * .2), (y, x) => m[y * w + x]), right:deep(h, Math.round(w * .2), (y, x) => m[y * w + w - 1 - x])};
+  let any = false;
+  for (const [k, d] of Object.entries(bands)) {
+    let along = 0; for (const v of d) if (v >= min) along++;
+    if (along < d.length * .15) { out[k] = null; continue; }   // (a speck at the edge, or the corner of the band beside it: no band)
+    const r = 4, sm = new Float64Array(d.length);   // a little wider, and 2 px more, so no dark fringe is left
+    for (let k2 = 0; k2 < d.length; k2++) { let v = 0; for (let j = Math.max(0, k2 - r); j <= Math.min(d.length - 1, k2 + r); j++) v = Math.max(v, d[j]); sm[k2] = v ? v + 2 : 0; }
+    out[k] = sm; any = true;
+  }
+  return any ? out : null;
+}
+// what to do to a page: {deg (turned by -deg), edges (edgeBands, in px of the drawing), s, w, h}; null: nothing
+async function dskAnalyze(pj, o = {straight:true, edges:true}){
+  const d = await dskDraw(pj);
+  try {
+    const G = grayOf(d.c);
+    const deg = o.straight ? skewOf(G, edgeDark(G)) || 0 : 0;
+    let edges = null;
+    if (o.edges) { const t = deg ? turnCanvas(d.c, deg) : d.c; edges = edgeBands(deg ? grayOf(t) : G); if (t !== d.c) t.width = t.height = 0; }
+    return deg || edges ? {deg, edges, s:d.s, w:d.c.width, h:d.c.height} : null;
+  } finally { d.c.width = d.c.height = 0; }
+}
+// a scan: no text that shows, and pictures over at least half the page
+async function isScanPage(doc, pj, i){
+  if ((await pageTextKind(doc, pj, i)).kind === 'shown') return false;
+  const vp = pj.getViewport({scale:1}), ops = await pj.getOperatorList({annotationMode:pdfjsLib.AnnotationMode.DISABLE});
+  const boxes = imageBoxesOf(ops, vp.transform, vp.width, vp.height);
+  return boxes.reduce((s, b) => s + b.w * b.h, 0) >= vp.width * vp.height * .5;
+}
+// the change written into page i of doc: r from dskAnalyze, vp1 the page's view at scale 1
+function writeDeskew(doc, i, r, vp1){
+  const page = doc.getPage(i), ctx = doc.context, N = k => PDFName.of(k), f = v => (+v).toFixed(4), P = (x, y) => vp1.convertToPdfPoint(x / r.s, y / r.s);
+  const own = page.node.get(N('Contents')); if (!own) return false;
+  const list = ctx.lookup(own) instanceof PDFArray ? ctx.lookup(own).asArray() : [own];
+  const marked = ref => { const o = ctx.lookup(ref); return !!(o && o.dict && o.dict.get(N('PDFE_HF'))); };   // (頁碼浮水印's own streams stay outside)
+  const first = list.findIndex(x => !marked(x)); if (first < 0) return false;
+  let last = list.length - 1; while (marked(list[last])) last--;
+  let pre = '';
+  if (r.edges) {   // what is kept: inside every band's edge (each a clip path; together they meet)
+    const {w, h} = r, path = pts => pts.map((p, k) => { const q = P(p[0], p[1]); return `${f(q[0])} ${f(q[1])} ${k ? 'l' : 'm'}`; }).join(' ') + ' h W n\n';
+    const line = (d, n, pt) => { const out = []; const st = Math.max(1, Math.floor(n / 300)); for (let k = 0; k < n; k += st) out.push(pt(k, d[k])); out.push(pt(n - 1, d[n - 1])); return out; };
+    const E = r.edges;
+    if (E.top) pre += path([[0, h], ...line(E.top, w, (x, d) => [x, d]), [w, h]]);
+    if (E.bottom) pre += path([[0, 0], ...line(E.bottom, w, (x, d) => [x, h - d]), [w, 0]]);
+    if (E.left) pre += path([[w, 0], ...line(E.left, h, (y, d) => [d, y]), [w, h]]);
+    if (E.right) pre += path([[0, 0], ...line(E.right, h, (y, d) => [w - d, y]), [0, h]]);
+  }
+  if (r.deg) {   // turned about the middle of the page as seen: view → turn → back to page space
+    const V = vp1.transform, t = -r.deg * Math.PI / 180, c = Math.cos(t), s = Math.sin(t), cx = vp1.width / 2, cy = vp1.height / 2;
+    const T = [c, s, -s, c, cx - c * cx + s * cy, cy - s * cx - c * cy];
+    const M = pdfjsLib.Util.transform(invM(V), pdfjsLib.Util.transform(T, V));
+    pre += M.map(f).join(' ') + ' cm\n';
+  }
+  const a = ctx.register(ctx.flateStream(enc8(`/PDFE_DSK MP q\n${pre}`), {PDFE_DSK:true})), b = ctx.register(ctx.flateStream(enc8('\nQ /PDFE_DSKQ MP\n'), {PDFE_DSK:true}));
+  page.node.set(N('Contents'), ctx.obj([...list.slice(0, first), a, ...list.slice(first, last + 1), b, ...list.slice(last + 1)]));
+  return true;
+}
+// the pages `list` of a document looked at: src {pdf, doc}; o {straight, edges}; step(done, total); stop: spdfStop's.
+// Returns {pages:[{i, r}], notScan, stopped}
+async function dskScanDoc(src, list, o, step, stop){
+  const pages = []; let notScan = 0, done = 0;
+  step(0, list.length);
+  for (const i of list) {
+    if (stop.now) return {pages, notScan, stopped:true};
+    const pj = await src.pdf.getPage(i + 1);
+    if (!(await isScanPage(src.doc, pj, i))) notScan++;
+    else { const r = await dskAnalyze(pj, o); if (r) pages.push({i, r}); }
+    step(++done, list.length);
+    await new Promise(res => setTimeout(res, 0));   // (the window keeps answering: 〔停止〕)
+  }
+  return {pages, notScan, stopped:false};
+}
+const dskDone = pages => { const t = pages.filter(p => p.r.deg), e = pages.filter(p => p.r.edges), most = t.reduce((m, p) => Math.max(m, Math.abs(p.r.deg)), 0);
+  return [t.length ? `扶正 ${t.length} 頁（最多 ${most.toFixed(1)}°）` : '', e.length ? `去除黑邊 ${e.length} 頁` : ''].filter(Boolean).join('、'); };
+async function showDeskew(){
+  if (!S.pdf) { toast('請先開啟檔案'); return; }
+  if (DSK.busy) return;
+  const pr = dskPrefs(), n = S.pages.length;
+  const body = document.createElement('div'); body.style.cssText = 'width:min(520px,86vw);display:grid;gap:10px';
+  body.innerHTML = `<div>把歪掉的掃描頁轉正，並去掉掃描時留在邊緣的黑邊。圖片不會重新壓縮，畫質不變。</div>
+    <div class="hf-row">範圍 <label><input type="radio" name="dkr" id="dkAll" checked> 全部 ${n} 頁</label> <label><input type="radio" name="dkr" id="dkCur"> 目前這頁（第 ${S.current + 1} 頁）</label>
+      <label><input type="radio" name="dkr" id="dkSome"> 指定頁</label> <input id="dkPages" class="ex-in" style="width:120px" placeholder="例：1-3, 5"></div>
+    <label class="set-opt"><input type="checkbox" id="dkStraight"${pr.straight ? ' checked' : ''}> 扶正歪斜的頁面（${DSK_MAX}° 以內）</label>
+    <label class="set-opt"><input type="checkbox" id="dkEdges"${pr.edges ? ' checked' : ''}> 去除邊緣的黑邊</label>
+    <div class="note">只處理掃描頁（整頁是圖片、沒有文字的頁面）；有文字的頁面不會變動。可以〔復原〕，完成後請〔另存新檔〕。</div>`;
+  body.querySelector('#dkPages').addEventListener('input', () => { body.querySelector('#dkSome').checked = true; });
+  const v = await openModal({title:'扶正掃描頁', body, buttons:[{label:'取消', value:null}, {label:'開始', primary:true, handler:() => {
+    const q = sel => body.querySelector(sel);
+    if (!q('#dkStraight').checked && !q('#dkEdges').checked) { toast('請至少勾選一項', 'err'); return undefined; }
+    const pick = q('#dkCur').checked ? new Set([S.current]) : q('#dkSome').checked ? parseRange(q('#dkPages').value, n) : new Set([...Array(n).keys()]);
+    if (!pick) { toast('頁碼的格式不對，例如：1-3, 5', 'err'); return undefined; }
+    if (!pick.size) { toast(`頁碼要在 1～${n} 之間`, 'err'); return undefined; }
+    return {list:[...pick].sort((a, b) => a - b), straight:q('#dkStraight').checked, edges:q('#dkEdges').checked};
+  }}]});
+  if (!v) return;
+  try { localStorage.setItem(DSK_KEY, JSON.stringify({straight:v.straight, edges:v.edges})); } catch (_) {}
+  return makeDeskew(v);
+}
+async function makeDeskew(v){
+  const d0 = activeDoc(), ver = S.version, stop = spdfStop();
+  DSK.busy = true; S.exporting = true;
+  openModal({title:'扶正掃描頁：分析中', width:440,
+    body:`<div id="dkTxt">檢查頁面…</div><div class="updbar show" style="background:transparent;padding:10px 0 0"><span class="bar" style="background:#e6e2d9;width:100%;height:8px"><i id="dkBar" style="background:var(--seal)"></i></span></div>`,
+    buttons:[{label:'停止', handler:() => { stop.fire(); const t = $('#dkTxt'); if (t) t.textContent = '正在停止…'; }}]});
+  let r;
+  try {
+    r = await dskScanDoc({pdf:S.pdf, doc:await geoDoc()}, v.list, v, (done, total) => {
+      const t = $('#dkTxt'), b = $('#dkBar'); if (t && !stop.now) t.innerHTML = `正在分析第 <b>${Math.min(done + 1, total)}</b> 頁（共 ${total} 頁）`; if (b) b.style.width = (done / total * 100) + '%'; }, stop);
+  } catch (e) { console.error(e); toast('分析失敗：' + (e.message || e), 'err'); return; }
+  finally { DSK.busy = false; S.exporting = false; closeModal(null); }
+  if (activeDoc() !== d0 || S.version !== ver) { toast('分析時文件有變動，沒有修改；請再做一次', 'err'); return; }
+  const other = r.notScan ? `${r.notScan} 頁不是掃描頁` : '';
+  if (r.stopped) { toast('已停止，沒有修改'); return; }   // (quick to do again: nothing half done)
+  if (!r.pages.length) { toast(`沒有找到歪斜或有黑邊的掃描頁${other ? `（${other}）` : ''}`, 'long'); return; }
+  const what = dskDone(r.pages);
+  const ok = await mutate('扶正掃描頁：' + what, doc => { let w = 0; for (const p of r.pages) if (writeDeskew(doc, p.i, p.r, S.pages[p.i].vp1)) w++; return w ? undefined : false; });
+  if (ok) toast(`已${what}${other ? `（${other}）` : ''}。請〔另存新檔〕`, 'long');
 }
 // the result window, next to the box (and the box stays marked)
 function ocrPanel(i, box){
@@ -16248,7 +16448,8 @@ window.addEventListener('storage', e => {
 });
 window.__pdfapp = {
   OFFICE_EXT, officeApp, saveOverBlock,
-  hfMarkDoc, ocrPdfBusy:() => SPDF.busy, ocrLayerLines, pageTextKind,
+  hfMarkDoc, ocrPdfBusy:() => SPDF.busy, ocrLayerLines, pageTextKind, dskAnalyze:pj => dskAnalyze(pj),
+  dskBytes:async u => { const worker = new pdfjsLib.PDFWorker(), pdf = await pdfjsLib.getDocument({...PDF_OPTS, data:u, worker}).promise; try { const out = []; for (let k = 1; k <= pdf.numPages; k++) out.push(await dskAnalyze(await pdf.getPage(k))); return out; } finally { await pdf.destroy().catch(() => {}); worker.destroy(); } },
   zipPaths,   // (tests) the preview's ZIP paths for several files
   setNoDecrypt:v => { NO_DECRYPT = !!v; },
   mutate:(label, fn) => mutate(label, fn),   // (tests) a change made by the test itself
