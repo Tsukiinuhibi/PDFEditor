@@ -247,6 +247,16 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .annitem{background:var(--surface);border-radius:7px;padding:7px 9px;margin-bottom:7px;cursor:pointer;border-left:3px solid #f2b705;font-size:12px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
 .annitem:hover{background:var(--tint)}
 .annitem .k{color:var(--ink3);font-size:11px;margin-bottom:2px}
+.annitem.reply{margin-left:14px;border-left-style:dotted}
+.annitem.on{box-shadow:0 0 0 2px var(--seal) inset}
+.annitem .mk{color:var(--ink);font-size:12px;margin-bottom:2px;overflow-wrap:anywhere}
+.annitem .tx{overflow-wrap:anywhere;white-space:pre-wrap}
+.annitem .tx.none{color:#8c959f}
+.an-head{position:sticky;top:-10px;margin:-10px -10px 8px;padding:10px 10px 8px;background:var(--panel);z-index:1;display:flex;flex-direction:column;gap:6px;border-bottom:1px solid var(--line2)}
+.an-head input,.an-head select{font:inherit;font-size:12px;border:1px solid var(--line2);border-radius:6px;padding:4px 7px;background:var(--surface);color:var(--ink);min-width:0}
+.an-row{display:flex;gap:6px;align-items:center}
+.an-row select{flex:1}
+.an-count{margin-left:auto;font-size:11px;color:var(--ink3);white-space:nowrap}
 
 .vwrap{flex:1;position:relative;min-width:0}
 .viewer{position:absolute;inset:0;overflow:auto;background:var(--desk);outline:none;scrollbar-gutter:stable}
@@ -3790,7 +3800,13 @@ async function getAllAnns(i){
     const o = {id:a.id, subtype:a.subtype, x, y, w:Math.abs(r[2] - r[0]), h:Math.abs(r[3] - r[1]),
       contents, author, sig:isSig, noap:a.subtype === 'Text' && !a.hasAppearance, flagHidden:!!(a.annotationFlags & 2), mdate:a.modificationDate || a.creationDate || null,
       popupBox:a.popupRef && popups[a.popupRef] ? vbox(popups[a.popupRef]) : null,
-      label: isSig ? '數位簽章欄位' : ((a.subtype === 'Square' && /^塗黑範圍/.test(contents) ? '塗黑範圍' : ANN_LABEL[a.subtype]) + (author ? ' · ' + author : ''))};   // (塗黑: a mark not applied yet)
+      kind: isSig ? '數位簽章欄位' : a.subtype === 'Square' && /^塗黑範圍/.test(contents) ? '塗黑範圍' : ANN_LABEL[a.subtype],   // (塗黑: a mark not applied yet)
+      color:hex(a.color), irt:a.inReplyTo || null};
+    o.label = o.kind + (!isSig && author ? ' · ' + author : '');
+    if (a.quadPoints && a.quadPoints.length >= 8) {   // (a highlight / underline …: the boxes it marks, 8 numbers each)
+      o.quads = [];
+      for (let k = 0; k + 7 < a.quadPoints.length; k += 8) { const q = a.quadPoints.slice(k, k + 8), xs = [q[0], q[2], q[4], q[6]], ys = [q[1], q[3], q[5], q[7]]; o.quads.push(vbox([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)])); }
+    }
     if (a.subtype === 'Ink' && a.inkLists) {
       o.ink = a.inkLists.map(fl => { const pts = []; for (let k = 0; k + 1 < fl.length; k += 2) { const v = pg.vp1.convertToViewportPoint(fl[k], fl[k + 1]); pts.push({x:v[0], y:v[1]}); } return pts; });
       o.inkColor = hex(a.color) || '#000000'; o.inkWidth = (a.borderStyle && a.borderStyle.width) || 1; o.inkOpacity = a.opacity ?? 1;
@@ -12614,22 +12630,188 @@ function makeZip(files){
   return new Blob([...parts, ...central, new Uint8Array(e.buffer)]);
 }
 
+/* 註解清單: every annotation with its page, kind, author, time and colour, the words a highlight marks, a reply under the
+   note it answers; searched, narrowed by kind and author, ordered by page or time; exported as text, a table or a PDF */
+const AN = {q:'', type:'', author:'', sort:'page', rows:null};
+const MARKUP_SUBS = new Set(['Highlight', 'Underline', 'StrikeOut', 'Squiggly']);
+const anTime = d => d ? `${d.getFullYear()}/${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}` : '';
+// all the annotations, in page order with each reply right after what it answers: [{i, a, kind, author, date, marked, text, depth}]
+async function annListRows(){
+  const all = [];
+  for (let i = 0; i < S.pages.length; i++) for (const a of await getAnns(i)) {
+    let marked = '';
+    if (MARKUP_SUBS.has(a.subtype) && a.quads) {
+      const parts = [];
+      for (const q of a.quads) parts.push((await pickTextIn(i, q).catch(() => [])).map(t => t.str).join(''));
+      marked = parts.join(' ').replace(/\s+/g, ' ').trim();
+    }
+    all.push({i, a, kind:a.kind, author:a.author || '', date:pdfDate(a.mdate), marked, text:a.contents || '', depth:0});
+  }
+  const byId = new Map(all.map(r => [r.a.id, r])), kids = new Map();
+  all.forEach(r => { if (r.a.irt && byId.has(r.a.irt) && r.a.irt !== r.a.id) { if (!kids.has(r.a.irt)) kids.set(r.a.irt, []); kids.get(r.a.irt).push(r); } });
+  const out = [], seen = new Set();
+  const put = (r, depth) => { if (seen.has(r)) return; seen.add(r); r.depth = depth; out.push(r);
+    (kids.get(r.a.id) || []).sort((x, y) => (x.date || 0) - (y.date || 0)).forEach(k => put(k, depth + 1)); };
+  all.forEach(r => { if (!(r.a.irt && byId.has(r.a.irt))) put(r, 0); });
+  all.forEach(r => put(r, 0));   // (a loop of replies: still listed)
+  return out;
+}
+// what the list shows now
+function annShown(rows){
+  const q = AN.q.trim().toLowerCase();
+  let out = rows.filter(r => (!AN.type || r.a.subtype === AN.type) && (!AN.author || r.author === AN.author)
+    && (!q || [r.kind, r.author, r.marked, r.text, anTime(r.date)].join('\n').toLowerCase().includes(q)));
+  if (AN.sort === 'time') out = out.slice().sort((x, y) => (y.date || 0) - (x.date || 0)).map(r => ({...r, depth:0}));
+  return out;
+}
 async function buildAnnsPanel(){
   const panel = $('#p-anns'), ver = S.version;
   if (!S.pdf) { panel.innerHTML = '<div class="empty-note">尚未開啟檔案</div>'; return; }
-  panel.innerHTML = '<div class="empty-note">讀取註解中…</div>';
-  const items = [];
-  for (let i = 0; i < S.pages.length; i++) (await getAnns(i)).forEach(a => items.push({i, a}));
+  if (!panel.querySelector('.an-list')) panel.innerHTML = '<div class="empty-note">讀取註解中…</div>';
+  const rows = await annListRows();
   if (ver !== S.version) return;
-  if (!items.length) { panel.innerHTML = '<div class="empty-note">這份文件還沒有註解。<br>使用上方「便利貼」、「文字方塊」或「螢光筆」新增。</div>'; return; }
-  panel.innerHTML = '';
-  items.forEach(({i, a}) => {
-    const d = document.createElement('div'); d.className = 'annitem';
-    if (a.sig) d.style.borderLeftColor = '#1f7a4d';
-    d.innerHTML = `<div class="k">第 ${i + 1} 頁 · ${esc(a.label)}</div><div>${a.contents ? esc(a.contents.slice(0, 120)) : '<span style="color:#8c959f">（無文字）</span>'}</div>`;
-    d.onclick = () => { scrollToPage(i); setTool('select'); if (a.subtype === 'Text') openNoteById(i, a.id); };
-    panel.appendChild(d);
+  AN.rows = rows;
+  if (!rows.length) { panel.innerHTML = '<div class="empty-note">這份文件還沒有註解。<br>使用上方「便利貼」、「文字方塊」或「螢光筆」新增。</div>'; return; }
+  if (!panel.querySelector('.an-list')) {
+    panel.innerHTML = `<div class="an-head"><input id="anQ" type="search" placeholder="搜尋註解內容、作者、標示的文字…">
+      <div class="an-row"><select id="anType" title="只列出這種註解"></select><select id="anAuthor" title="只列出這位作者的註解"></select></div>
+      <div class="an-row"><select id="anSort" title="排列順序"><option value="page">依頁碼</option><option value="time">依時間（新到舊）</option></select>
+      <span class="an-count"></span><button class="mini" data-an="export" title="把清單上的註解匯出成文字檔、表格（Excel）或摘要 PDF">匯出 ▾</button></div></div><div class="an-list"></div>`;
+    const q = panel.querySelector('#anQ'); q.value = AN.q;
+    q.oninput = () => { AN.q = q.value; drawAnnList(); };
+    ['Type', 'Author', 'Sort'].forEach(k => { panel.querySelector('#an' + k).onchange = e => { AN[k.toLowerCase()] = e.target.value; drawAnnList(); }; });
+    panel.querySelector('[data-an="export"]').onclick = e => annExportMenu(e.currentTarget);
+  }
+  // the kinds and authors there are (a choice no longer there: all)
+  const opts = (sel, first, list, key) => { if (!list.some(([v]) => v === AN[key])) AN[key] = '';
+    sel.innerHTML = `<option value="">${first}</option>` + list.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join(''); sel.value = AN[key]; };
+  const types = new Map(); rows.forEach(r => types.has(r.a.subtype) || types.set(r.a.subtype, ANN_LABEL[r.a.subtype] || r.kind));
+  const authors = [...new Set(rows.map(r => r.author).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'zh-Hant'));
+  opts(panel.querySelector('#anType'), '全部類型', [...types], 'type');
+  opts(panel.querySelector('#anAuthor'), '全部作者', authors.map(a => [a, a]), 'author');
+  panel.querySelector('#anSort').value = AN.sort;
+  drawAnnList();
+}
+function drawAnnList(){
+  const panel = $('#p-anns'), list = panel.querySelector('.an-list'); if (!list || !AN.rows) return;
+  const shown = annShown(AN.rows);
+  panel.querySelector('.an-count').textContent = `共 ${AN.rows.length} 筆` + (shown.length < AN.rows.length ? `，顯示 ${shown.length} 筆` : '');
+  list.innerHTML = shown.length ? '' : '<div class="empty-note">沒有符合條件的註解</div>';
+  shown.forEach(r => {
+    const {i, a} = r, d = document.createElement('div');
+    d.className = 'annitem' + (r.depth ? ' reply' : ''); d.dataset.id = a.id;
+    if (r.depth > 1) d.style.marginLeft = Math.min(r.depth, 4) * 14 + 'px';
+    d.style.borderLeftColor = a.sig ? '#1f7a4d' : a.color || '#f2b705';
+    const meta = [`第 ${i + 1} 頁`, r.kind, r.author, anTime(r.date)].filter(Boolean).map(esc).join(' · ');
+    d.innerHTML = `<div class="k">${r.depth ? '↳ ' : ''}${meta}</div>${r.marked ? `<div class="mk">「${esc(r.marked.slice(0, 100))}${r.marked.length > 100 ? '…' : ''}」</div>` : ''}`
+      + (r.text ? `<div class="tx">${esc(r.text.slice(0, 200))}${r.text.length > 200 ? '…' : ''}</div>` : r.marked ? '' : '<div class="tx none">（無文字）</div>');
+    d.onclick = async () => {
+      list.querySelectorAll('.annitem.on').forEach(x => x.classList.remove('on')); d.classList.add('on');
+      scrollToPage(i); setTool('select');
+      await new Promise(res => requestAnimationFrame(res));
+      const b = (await getAnns(i)).find(x => x.id === a.id);
+      if (b && S.els[i] && S.pdf) selectAnnot(i, b);
+      if (a.subtype === 'Text') openNoteById(i, a.id);
+    };
+    list.appendChild(d);
   });
+}
+function annExportMenu(btn){
+  const box = $('#toolMenu');
+  if (box.style.display === 'block' && box.dataset.w === 'annx') { box.style.display = 'none'; return; }
+  box.dataset.w = 'annx';
+  box.innerHTML = [['txt', 'note', '文字檔（.txt）'], ['csv', 'gridI', '表格，Excel 可開（.csv）'], ['pdf', 'open', '摘要 PDF（開在新分頁）']].map(([k, ic, t]) => `<button data-ex="${k}">${icon(ic)}${t}</button>`).join('');
+  const r = btn.getBoundingClientRect(); box.style.display = 'block';
+  box.style.left = Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8)) + 'px'; box.style.top = (r.bottom + 2) + 'px';
+  box.onclick = e => { const b = e.target.closest('[data-ex]'); if (!b) return; box.style.display = 'none'; annExport(b.dataset.ex); };
+}
+// what is narrowed, for the title of an export
+function annFilterNote(){
+  const t = [];
+  if (AN.type) t.push('類型：' + (ANN_LABEL[AN.type] || AN.type));
+  if (AN.author) t.push('作者：' + AN.author);
+  if (AN.q.trim()) t.push('搜尋：' + AN.q.trim());
+  return t.join('，');
+}
+async function annExport(kind){
+  if (!AN.rows || !S.pdf) return;
+  const rows = annShown(AN.rows), base = S.name.replace(/\.pdf$/i, '').replace(/_已編輯(\(\d+\))?$/, ''), note = annFilterNote();
+  if (!rows.length) { toast('清單上沒有註解可以匯出', 'err'); return; }
+  const head = r => [`第 ${r.i + 1} 頁`, r.kind, r.author, anTime(r.date)].filter(Boolean).join(' · ');
+  if (kind === 'txt') {
+    const out = [`註解摘要：${S.name}`, `共 ${rows.length} 筆${note ? '（' + note + '）' : ''}　匯出時間 ${anTime(new Date())}`, ''];
+    rows.forEach(r => {
+      const pad = '    '.repeat(r.depth);
+      out.push(pad + (r.depth ? '↳ 回覆 · ' : '■ ') + head(r));
+      if (r.marked) out.push(pad + '  標示的文字：「' + r.marked + '」');
+      if (r.text) r.text.split(/\r\n|\r|\n/).forEach(l => out.push(pad + '  ' + l));
+      out.push('');
+    });
+    await saveFile(base + '_註解摘要.txt', new Blob([out.join('\r\n')], {type:'text/plain;charset=utf-8'}));
+  } else if (kind === 'csv') {
+    const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const lines = ['頁碼,類型,作者,時間,標示的文字,內容'].concat(rows.map(r => [r.i + 1, r.kind + (r.depth ? '（回覆）' : ''), r.author, anTime(r.date), r.marked, r.text.replace(/\r\n?/g, '\n')].map(q).join(',')));
+    await saveFile(base + '_註解摘要.csv', new Blob(['﻿' + lines.join('\r\n') + '\r\n'], {type:'text/csv;charset=utf-8'}));
+  } else if (kind === 'pdf') {
+    busy(true, '製作註解摘要…');
+    try {
+      const name = S.name, bytes = await annSummaryPdf(rows, name, note, head);
+      await openInNewTab(bytes, base + '_註解摘要.pdf', null);
+      S.dirty = true; updateUI(); renderTabs();
+      toast('已在新分頁開啟註解摘要，需要保留請〔另存新檔〕');
+    } catch (e) { console.warn(e); toast('無法製作註解摘要：' + (e.message || e), 'err'); }
+    finally { busy(false); }
+  }
+}
+// the summary as a PDF: A4, 思源黑體, each annotation with its page, kind, author and time, the words it marks and its text
+async function annSummaryPdf(rows, name, note, head){
+  const doc = await PDFDocument.create(); doc.registerFontkit(fontkit);
+  const title = `註解摘要：${name}`, sub = `共 ${rows.length} 筆${note ? '（' + note + '）' : ''}　匯出時間 ${anTime(new Date())}`;
+  const grouped = AN.sort !== 'time', line = r => (r.depth ? '回覆 · ' : '') + (grouped ? head(r).replace(/^第 \d+ 頁 · /, '') : head(r));   // (by page: the page is the heading)
+  const texts = rows.map(r => line(r) + (r.marked ? '「' + r.marked + '」' : '') + r.text).join('') + title + sub + '0123456789第頁共／';
+  const fi = await realFontInfo('', false), font = await doc.embedFont(fi.bytes, {subset:await subsetIsSound(fi.fk, texts)});
+  const W = 595.28, H = 841.89, M = 50, gray = rgb(.42, .45, .48), ink = rgb(.12, .12, .12);
+  let page = null, y = 0, n = 0;
+  const newPage = () => { page = doc.addPage([W, H]); y = H - M; n++; };
+  const wrap = (str, size, width) => {   // lines that fit width, broken between characters (a long word too)
+    const out = [];
+    for (const para of String(str).split(/\r\n|\r|\n/)) {
+      let line = '';
+      for (const ch of [...para]) {
+        if (line && font.widthOfTextAtSize(line + ch, size) > width) {
+          const sp = line.lastIndexOf(' ');   // (latin text: at a space when there is one)
+          if (/\S/.test(ch) && /[A-Za-z0-9]$/.test(line) && sp > 0 && sp > line.length - 20) { out.push(line.slice(0, sp)); line = line.slice(sp + 1) + ch; }
+          else { out.push(line); line = ch === ' ' ? '' : ch; }
+        } else line += ch;
+      }
+      out.push(line);
+    }
+    return out;
+  };
+  const write = (str, size, color, indent = 0) => {
+    for (const l of wrap(str, size, W - 2 * M - indent)) {
+      if (!page || y - size * 1.45 < M) newPage();
+      y -= size * 1.45;
+      if (l) page.drawText(l, {x:M + indent, y, size, font, color});
+    }
+  };
+  newPage();
+  write(title, 16, ink); y -= 2; write(sub, 9.5, gray); y -= 10;
+  let lastPage = -1;
+  rows.forEach(r => {
+    const ind = Math.min(r.depth, 4) * 16;
+    if (grouped && r.i !== lastPage) { y -= 6; write(`第 ${r.i + 1} 頁`, 12.5, ink); lastPage = r.i; }
+    if (y - 40 < M) newPage();
+    const bar = r.a.color ? r.a.color : '#f2b705', c = [1, 3, 5].map(k => parseInt(bar.slice(k, k + 2), 16) / 255), top = y;
+    write(line(r), 9.5, gray, ind + 8);
+    if (r.marked) write('「' + r.marked + '」', 11, ink, ind + 8);
+    if (r.text) write(r.text, 11, ink, ind + 8);
+    if (y < top) page.drawRectangle({x:M + ind, y:y - 2, width:2.5, height:Math.min(top, H - M) - y + 2, color:rgb(c[0], c[1], c[2])});
+    y -= 9;
+  });
+  doc.getPages().forEach((p, k) => { const s = `${k + 1}／${n}`; p.drawText(s, {x:(W - font.widthOfTextAtSize(s, 9)) / 2, y:M / 2, size:9, font, color:gray}); });
+  doc.setTitle(title); doc.setCreator('PDF 工作台');
+  return doc.save();
 }
 
 // a PDF file's bytes: "%PDF-" within the first 1024 bytes
