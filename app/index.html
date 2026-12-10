@@ -10030,7 +10030,7 @@ const ACTION_MENUS = {
   savem:[{act:'saveAsNew', ic:'save', label:'另存新檔', long:'另存新檔…（存成新的檔案，原檔不變）'}, {act:'saveOver', ic:'save', label:'儲存', long:'儲存（直接覆蓋原本的檔案，原檔會先備份）'}],
   insert:[{tool:'image', ic:'insImg', label:'插入圖片', long:'插入圖片…（也可以把圖片檔拖到頁面上）'}, {tool:'link', ic:'link', label:'連結', long:'連結（網址、本文件的頁面、電子郵件）'}, {act:'imageUrl', ic:'web', label:'網址圖片', long:'從網址插入圖片…'}],   // (new items at the end: the last action is kept by its place)
   openm:[{act:'open', ic:'open', label:'開啟', long:'開啟檔案…（Ctrl+O）'}, {act:'recent', ic:'open', label:'最近開啟', long:'最近開啟的檔案…'}, {act:'newWindow', ic:'open', label:'新視窗', long:'開新視窗（分頁也可以拉出來成為新視窗，左右並排對照）'}, {act:'imagesToPdf', ic:'insImg', label:'圖片轉PDF', long:'用圖片建立 PDF…'}, {act:'compare', ic:'open', label:'比對版本', long:'和另一個版本比對…'}, {act:'openUrl', ic:'web', label:'從網址', long:'從網址開啟…（Ctrl+Shift+O）'}, {act:'fileInfo', ic:'image', label:'檔案資訊', long:'檔案資訊（開啟花的時間、圖片格式）…'}],
-  output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'batch', ic:'copy', label:'批次處理', long:'批次處理多個檔案（頁碼浮水印、壓縮、加密、辨識或扶正掃描頁）…'}, {act:'protectPdf', ic:'shield', label:'加密另存', long:'加密另存（設定開啟密碼、限制列印或複製）…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成可編輯的 Word 檔（.docx）…'}, {act:'compressPdf', ic:'toImage', label:'壓縮另存', long:'另存一份比較小的檔案…'}, {act:'ocrPdf', ic:'ocr', label:'可搜尋PDF', long:'可搜尋 PDF：把掃描頁辨識成文字（存檔後可以搜尋、複製）…'}],
+  output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'batch', ic:'copy', label:'批次處理', long:'批次處理多個檔案（頁碼浮水印、壓縮、加密、辨識或扶正掃描頁）…'}, {act:'protectPdf', ic:'shield', label:'加密另存', long:'加密另存（設定開啟密碼、限制列印或複製）…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成 Word 檔（.docx，可保留原本版面）…'}, {act:'compressPdf', ic:'toImage', label:'壓縮另存', long:'另存一份比較小的檔案…'}, {act:'ocrPdf', ic:'ocr', label:'可搜尋PDF', long:'可搜尋 PDF：把掃描頁辨識成文字（存檔後可以搜尋、複製）…'}],
   pageAdd:[{act:'addPage', ic:'pageAdd', label:'加頁', long:'加入空白頁…'}, {act:'insertPdf', ic:'pageIns', label:'插入PDF', long:'從 PDF 插入頁面…'}, {tool:'cropPage', ic:'crop', label:'裁切頁面', long:'裁切頁面（拖曳框出要保留的範圍）'}, {act:'pageMarks', ic:'text', label:'頁碼浮水印', long:'頁碼、頁首頁尾、浮水印…'}, {act:'splitPdf', ic:'pageDel', label:'分割', long:'分割成多個 PDF…'}, {act:'mergePdf', ic:'pageIns', label:'合併', long:'合併多個 PDF…'}],
   rotate:[{act:'rotL', ic:'rotL', label:'左轉', long:'向左轉 90°'}, {act:'rotR', ic:'rotR', label:'右轉', long:'向右轉 90°'}, {act:'deskew', ic:'rotR', label:'扶正掃描頁', long:'扶正掃描頁、去除黑邊…'}],
   sign:[{tool:'signature', ic:'pen', label:'手寫簽名', long:'手寫簽名'}, {act:'fillForm', ic:'text', label:'填表單', long:'填寫表單欄位…'}, {tool:'digisign', ic:'shield', label:'數位簽章', long:'數位簽章（憑證）'}, {act:'attach', ic:'clip', label:'附加檔案', long:'附加檔案到 PDF 內'}],
@@ -15324,19 +15324,100 @@ async function wordSection(page, tbs = [], {ocr = true, reading = () => {}} = {}
   return {w:vp.width, h:vp.height, margin, blocks};
 }
 
+// 保留原本版面 (轉存 Word): a page that Word shows as the PDF does. What is not upright text (pictures, lines, fills, text
+// turned or vertical, text whose glyphs pdf.js draws as shapes) is one picture behind everything; each line of upright
+// text, split where a wide gap is (columns, table cells), is a text box of its own where it is on the page, in its font,
+// size, colour and style, its character spacing set so the line is as long as in the PDF. A scan whose text cannot be
+// seen (a text layer) stays its picture only. → a section {w, h, layout:{bg, boxes:[{x, top, w, h, line, runs}]}}
+const WL_PPI = 300, WL_TOP = 0.96, WL_LINE = 1.2;   // the picture's resolution; where the baseline is under a box's top (× size: with an exact line of 1.2 × size, Word and LibreOffice put it about there); the line's height (× size)
+const cssHex = s => { if (typeof s !== 'string') return '#000000'; if (/^#[0-9a-f]{6}$/i.test(s)) return s.toLowerCase();
+  const m = /rgba?\(\s*(\d+)\D+(\d+)\D+(\d+)/i.exec(s); return m ? '#' + [m[1], m[2], m[3]].map(v => pad2((+v).toString(16))).join('') : '#000000'; };
+const WL_MEASURE = (() => { let g = null; return (text, font, ea, size, bold, italic) => {
+  if (!g) g = document.createElement('canvas').getContext('2d');
+  g.font = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${size}px ${[font, ea].filter(Boolean).map(f => `"${f}"`).join(', ') || 'serif'}, sans-serif`;
+  return g.measureText(text).width; }; })();
+async function wordLayoutSection(page){
+  const vp = page.getViewport({scale:1}), wi = await wordItems(page, vp), tg = textGlyphs(wi.ops);
+  const pics = imageBoxesOf(wi.ops, vp.transform, vp.width, vp.height), big = pics.find(b => b.w * b.h >= vp.width * vp.height * 0.6);
+  const scan = !!big && tg.hidden > 0 && tg.hidden >= tg.shown;
+  // the picture behind: drawn with the upright text left out (each glyph's place and colour noted instead)
+  const k = Math.min(WL_PPI / 72, 5000 / Math.max(vp.width, vp.height)), v2 = page.getViewport({scale:k});
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(v2.width)); c.height = Math.max(1, Math.round(v2.height));
+  const g = c.getContext('2d', {willReadFrequently:true}); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  const glyphs = [];
+  if (!scan) {
+    const ft = g.fillText.bind(g), st = g.strokeText.bind(g);
+    const upright = () => { const m = g.getTransform(); return m.a > 0 && Math.abs(m.b) < m.a * 0.05 && Math.abs(m.c) < Math.abs(m.d) * 0.05; };
+    g.fillText = (t, x, y, ...r) => { if (!upright()) return ft(t, x, y, ...r); const p = g.getTransform().transformPoint(new DOMPoint(x, y)); glyphs.push({x:p.x / k, y:p.y / k, color:cssHex(g.fillStyle)}); };
+    g.strokeText = (t, x, y, ...r) => { if (!upright()) return st(t, x, y, ...r); };
+  }
+  await page.render({canvasContext:g, viewport:v2, annotationMode:pdfjsLib.AnnotationMode.DISABLE}).promise;
+  let bg = null;
+  { const d = g.getImageData(0, 0, c.width, c.height).data; let ink = false; for (let j = 0; j < d.length; j += 16) if (d[j] < 250 || d[j + 1] < 250 || d[j + 2] < 250) { ink = true; break; }
+    if (ink) bg = {png:await new Promise(r => c.toBlob(b => b.arrayBuffer().then(a => r(new Uint8Array(a))), 'image/png')), w:vp.width, h:vp.height}; }
+  c.width = c.height = 0;
+  if (scan) return {w:vp.width, h:vp.height, layout:{bg, boxes:[]}};
+  // the text pieces whose glyphs were left out of the picture (the others are in it), each with its colour
+  const items = [];
+  for (const it of wi.items) {
+    const near = glyphs.filter(q => Math.abs(q.y - it.base) < it.fs * 0.35 && q.x >= it.x - it.fs * 0.2 && q.x <= it.x + it.w + 0.5);
+    if (!near.length) continue;
+    const cnt = new Map(); near.forEach(q => cnt.set(q.color, (cnt.get(q.color) || 0) + 1));
+    items.push({...it, color:[...cnt].sort((a, b) => b[1] - a[1])[0][0]});
+  }
+  // lines (by baseline), then pieces of a line apart by a wide gap
+  items.sort((a, b) => a.base - b.base || a.x - b.x);
+  const lines = [];
+  for (const it of items) { const l = lines.find(l => Math.abs(l.base - it.base) < Math.min(l.fs, it.fs) * 0.3); if (l) { l.items.push(it); l.fs = Math.max(l.fs, it.fs); } else lines.push({base:it.base, fs:it.fs, items:[it]}); }
+  const boxes = [];
+  for (const l of lines) {
+    l.items.sort((a, b) => a.x - b.x);
+    let seg = null;
+    const close = () => { if (seg) boxes.push(wlBox(seg, vp)); seg = null; };
+    for (const it of l.items) {
+      if (seg && it.x - seg.x1 > Math.max(seg.fs, it.fs) * 1.2) close();
+      if (!seg) seg = {x0:it.x, x1:it.x + it.w, base:l.base, fs:it.fs, parts:[]};
+      else { const gap = it.x - seg.x1, last = seg.parts[seg.parts.length - 1];
+        if (gap > Math.min(seg.fs, it.fs) * 0.18 && !/\s$/.test(last.str) && !/^\s/.test(it.str)) seg.parts.push({...it, str:' '}); }
+      seg.parts.push(it); seg.x1 = Math.max(seg.x1, it.x + it.w); seg.fs = Math.max(seg.fs, it.fs);
+    }
+    close();
+  }
+  return {w:vp.width, h:vp.height, layout:{bg, boxes}};
+}
+// a piece of a line → a text box: its runs (pieces of one style joined), spacing so it is as long as in the PDF
+function wlBox(seg, vp){
+  const runs = [];
+  for (const p of seg.parts) {
+    const [font, ea] = wordFonts(p.name), size = Math.round(p.fs * 2) / 2, r = runs[runs.length - 1];
+    if (r && r.font === font && r.ea === ea && r.size === size && r.bold === p.bold && r.italic === p.italic && r.color === p.color) r.text += p.str;
+    else runs.push({text:p.str, font, ea, size, bold:p.bold, italic:p.italic, color:p.color});
+  }
+  runs.forEach(r => { r.text = r.text.replace(/\s+/g, ' '); });
+  const want = seg.x1 - seg.x0, n = runs.reduce((s, r) => s + [...r.text].length, 0);
+  const got = runs.reduce((s, r) => s + WL_MEASURE(r.text, r.font, r.ea, r.size, r.bold, r.italic), 0);
+  const sp = n > 1 && Math.abs(want - got) > 0.5 ? Math.max(-seg.fs * 0.3, Math.min(seg.fs, (want - got) / n)) : 0;
+  if (sp) runs.forEach(r => { r.spacing = sp; });
+  const top = seg.base - seg.fs * WL_TOP, w = Math.min(vp.width - seg.x0, Math.max(want, got) * 1.1 + seg.fs * 2);
+  return {x:seg.x0, top, w:Math.max(w, seg.fs), h:seg.fs * WL_LINE * 1.15, line:seg.fs * WL_LINE, runs};
+}
+
 // .docx writing: OOXML parts in a zip (makeZip, the parts deflated, the pictures stored)
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 // sections [{w, h, margin:{t, r, b, l}, blocks:[{type:'p', align, before, indent, firstLine, line, runs:[{text, size, bold, italic, underline, sup, color, font, ea}]}
-//   | {type:'img', png, w, h, before, indent}]}] (points) → a .docx (a Blob): one section per page, page breaks between
+//   | {type:'img', png, w, h, before, indent}]}] (points) → a .docx (a Blob): one section per page, page breaks between.
+//   A section with layout {bg:{png, w, h} | null, boxes:[{x, top, w, h, line, runs}]} (保留原本版面) has no margins and one
+//   paragraph holding the picture behind and the text boxes, each placed on the page
 function docxBytes(sections, meta = {}){
   const xe = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;'}[c])).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/g, '');
-  const tw = pt => Math.round(pt * 20), emu = pt => Math.round(pt * 12700), media = [], body = []; let pic = 0;
+  const tw = pt => Math.round(pt * 20), emu = pt => Math.round(pt * 12700), media = [], body = []; let pic = 0, did = 1000, z = 0;
   const run = r => {
     const pr = [];
     // (in the schema's order: rFonts, b, i, color, sz, u, vertAlign — Word is lenient, stricter readers are not)
     if (r.font || r.ea) pr.push(`<w:rFonts${r.font ? ` w:ascii="${xe(r.font)}" w:hAnsi="${xe(r.font)}"` : ''}${r.ea ? ` w:eastAsia="${xe(r.ea)}"` : ''}/>`);
     if (r.bold) pr.push('<w:b/><w:bCs/>'); if (r.italic) pr.push('<w:i/><w:iCs/>');
     if (/^#[0-9a-f]{6}$/i.test(r.color || '') && !/^#0{6}$/.test(r.color)) pr.push(`<w:color w:val="${r.color.slice(1).toUpperCase()}"/>`);
+    if (r.spacing) pr.push(`<w:spacing w:val="${Math.round(r.spacing * 20)}"/>`);
     if (r.size) { const hp = Math.max(2, Math.round(r.size * 2)); pr.push(`<w:sz w:val="${hp}"/><w:szCs w:val="${hp}"/>`); }
     if (r.underline) pr.push('<w:u w:val="single"/>'); if (r.sup) pr.push('<w:vertAlign w:val="superscript"/>');
     return `<w:r>${pr.length ? `<w:rPr>${pr.join('')}</w:rPr>` : ''}<w:t xml:space="preserve">${xe(r.text)}</w:t></w:r>`;
@@ -15346,8 +15427,27 @@ function docxBytes(sections, meta = {}){
     + `${b.align && b.align !== 'left' ? `<w:jc w:val="${b.align}"/>` : ''}${extra}</w:pPr>`;   // (spacing, ind, jc, sectPr: the schema's order)
   const sect = sc => { const m = sc.margin || {t:72, r:72, b:72, l:72};
     return `<w:sectPr><w:type w:val="nextPage"/><w:pgSz w:w="${tw(sc.w)}" w:h="${tw(sc.h)}"${sc.w > sc.h ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${tw(m.t)}" w:right="${tw(m.r)}" w:bottom="${tw(m.b)}" w:left="${tw(m.l)}" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr>`; };
+  // something placed on the page (x, y, w, h in points from its top-left), in front of the text or behind it
+  const anchor = (x, y, w, h, behind, graphic, name) => `<wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${++z}" behindDoc="${behind ? 1 : 0}" locked="0" layoutInCell="1" allowOverlap="1">`
+    + `<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>${emu(x)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>${emu(y)}</wp:posOffset></wp:positionV>`
+    + `<wp:extent cx="${emu(w)}" cy="${emu(h)}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${++did}" name="${name} ${did}"/><wp:cNvGraphicFramePr/>${graphic}</wp:anchor>`;
+  const picture = (n, w, h) => `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${n}" name="image${n}.png"/><pic:cNvPicPr/></pic:nvPicPr>`
+    + `<pic:blipFill><a:blip r:embed="rIdImg${n}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
+  const textBox = b => `<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${emu(b.w)}" cy="${emu(b.h)}"/></a:xfrm>`
+    + `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></wps:spPr><wps:txbx><w:txbxContent><w:p><w:pPr><w:autoSpaceDE w:val="0"/><w:autoSpaceDN w:val="0"/><w:snapToGrid w:val="0"/>`
+    + `<w:spacing w:before="0" w:after="0" w:line="${tw(b.line)}" w:lineRule="exact"/></w:pPr>${b.runs.map(run).join('')}</w:p></w:txbxContent></wps:txbx>`
+    + `<wps:bodyPr rot="0" vert="horz" wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t" anchorCtr="0" upright="1"><a:noAutofit/></wps:bodyPr></wps:wsp></a:graphicData></a:graphic>`;
   sections.forEach((sc, k) => {
-    const last = k === sections.length - 1, blocks = sc.blocks.length ? sc.blocks : [{type:'p', runs:[]}];
+    const last = k === sections.length - 1;
+    if (sc.layout) {
+      const L = sc.layout, end = !last ? sect({...sc, margin:{t:0, r:0, b:0, l:0}}) : '', parts = [];
+      if (L.bg) { pic++; media.push({name:`word/media/image${pic}.png`, data:L.bg.png}); parts.push(`<w:r><w:drawing>${anchor(0, 0, L.bg.w, L.bg.h, true, picture(pic, L.bg.w, L.bg.h), '頁面')}</w:drawing></w:r>`); }
+      L.boxes.forEach(b => parts.push(`<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing>${anchor(b.x, b.top, b.w, b.h, false, textBox(b), '文字')}</w:drawing></mc:Choice></mc:AlternateContent></w:r>`));
+      body.push(`<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>${end}</w:pPr>${parts.join('')}</w:p>`);
+      if (last) body.push(sect({...sc, margin:{t:0, r:0, b:0, l:0}}));
+      return;
+    }
+    const blocks = sc.blocks.length ? sc.blocks : [{type:'p', runs:[]}];
     blocks.forEach((b, j) => {
       const end = !last && j === blocks.length - 1 ? sect(sc) : '';
       if (b.type !== 'img') { body.push(`<w:p>${ppr(b, end)}${(b.runs || []).map(run).join('')}</w:p>`); return; }
@@ -15362,7 +15462,8 @@ function docxBytes(sections, meta = {}){
   });
   const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', REL = 'http://schemas.openxmlformats.org/package/2006/relationships', OD = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="' + OD + '" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '
-    + 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
+    + 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" '
+    + 'xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
   const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   const enc = new TextEncoder(), xmlPart = (name, text) => ({name, data:enc.encode(text), deflate:true});
   return makeZip([
@@ -15390,7 +15491,7 @@ function docxBytes(sections, meta = {}){
   ]);
 }
 // the copy (flattenForExport) → a .docx, page by page (step(k, n, note) before each); job.cancel stops it between pages
-async function builtinDocx({bytes, boxes}, {job, step, ocr = true}){
+async function builtinDocx({bytes, boxes}, {job, step, ocr = true, layout = false}){
   const pdf = await pdfjsLib.getDocument({...PDF_OPTS, data:bytes}).promise;
   try {
     const sections = [];
@@ -15398,12 +15499,13 @@ async function builtinDocx({bytes, boxes}, {job, step, ocr = true}){
       if (job.cancel) throw new Error('cancel');
       step(k, pdf.numPages);
       const page = await pdf.getPage(k);
-      sections.push(await wordSection(page, boxes[k - 1] || [], {ocr, reading:() => step(k, pdf.numPages, '（掃描頁，文字辨識中…）')})); page.cleanup();
+      sections.push(layout ? await wordLayoutSection(page) : await wordSection(page, boxes[k - 1] || [], {ocr, reading:() => step(k, pdf.numPages, '（掃描頁，文字辨識中…）')})); page.cleanup();
     }
     if (job.cancel) throw new Error('cancel');
     return docxBytes(sections, {title:S.name.replace(/\.pdf$/i, ''), creator:AUTHOR || ''});
   } finally { pdf.destroy(); }
 }
+const WORDLAY_KEY = 'pdfeditor.wordlay.v1';   // 保留原本版面 (keep) or 一般段落 (flow), the last chosen
 let WORDJOB = null;   // the conversion under way: {cancel, word, byWord}
 const wordCancelText = j => j.byWord ? (j.word ? '取消中…（正在停止 Word）' : '取消中…') : '取消中…（等目前這一頁做完）';
 const lockedDocx = name => `這個檔案正被其他程式（例如 Word）開著，或不能寫入：${name}。請先關閉它，或換一個檔名。`;
@@ -15416,7 +15518,9 @@ async function openWordDialog(){
   const body = document.createElement('div'); body.style.width = 'min(500px, 82vw)';
   body.innerHTML = `<div class="field"><label>頁面</label><div style="display:flex;gap:8px;align-items:center"><select id="wdScope"><option value="all">全部 ${n} 頁</option><option value="range">指定範圍</option></select>
       <input type="text" id="wdRange" placeholder="例如 1-3, 5, 8-" style="width:170px;display:none" spellcheck="false" autocomplete="off"></div></div>
-    <div class="field"><label>轉換方式</label><select id="wdHow"><option value="word"${hasWord ? '' : ' disabled'}>用 Microsoft Word 轉換（最接近原本的版面）</option><option value="builtin">程式內建轉換</option></select>
+    <div class="field"><label>版面</label><select id="wdLay"><option value="keep">保留原本版面（看起來和 PDF 一樣）</option><option value="flow">轉成一般段落（方便大幅修改）</option></select>
+      <div class="wd-note" id="wdLayNote"></div></div>
+    <div class="field" id="wdHowF"><label>轉換方式</label><select id="wdHow"><option value="word"${hasWord ? '' : ' disabled'}>用 Microsoft Word 轉換（最接近原本的版面）</option><option value="builtin">程式內建轉換</option></select>
       <div class="wd-note" id="wdNote">${hasWord ? 'Word 會在背景開啟並轉換，完成後自動關閉。' : '這台電腦沒有 Word，使用程式內建轉換：文字、段落、字級、粗體斜體；表格與多欄等複雜版面較弱。'}</div></div>
     <label class="chk" id="wdOcrF"><input type="checkbox" id="wdOcr" checked> 掃描頁先做文字辨識（可以編輯文字，比較慢）</label>
     <div class="url-st" id="wdSt"></div><div class="pr-err" id="wdErr"></div>`;
@@ -15428,6 +15532,9 @@ async function openWordDialog(){
     const ok = !!chosen(); setErr(ok || !$b('#wdRange').value.trim() ? '' : `頁碼要在 1～${n} 之間，例如 1-3, 5`);
     const g = $('#wdGo'); if (g && !WORDJOB && !done) g.disabled = !ok;
     if (!WORDJOB) $b('#wdOcr').disabled = $b('#wdHow').value === 'word';   // (Word reads scanned pages itself)
+    const keep = $b('#wdLay').value === 'keep';   // (保留原本版面: always this program's own, scans stay pictures)
+    $b('#wdHowF').style.display = $b('#wdOcrF').style.display = keep ? 'none' : '';
+    $b('#wdLayNote').textContent = keep ? '每一行文字放在原本的位置，圖片、線條、色塊也在原位，打開來和 PDF 一樣。文字可以修改，但不會自動重新排版，適合小修改；掃描頁保持原本的圖片。' : '文字依段落重新排列，方便大幅修改；表格、多欄等複雜版面可能和原本不同。';
   };
   const run = async () => {
     if (done) { if (DESK && done.path) DESK.openPath(done.path); return null; }
@@ -15441,12 +15548,13 @@ async function openWordDialog(){
       where = await DESK.chooseSave(dir ? dir + (S.handle.path.includes('\\') ? '\\' : '/') + fn : fn, {avoid:orig ? [orig] : []});
       if (!where) return undefined;   // no place chosen: the window stays
     }
-    const byWord = $b('#wdHow').value === 'word' && hasWord, job = WORDJOB = {cancel:false, word:null, byWord}, inputs = [...body.querySelectorAll('select,input')];
+    const keep = $b('#wdLay').value === 'keep'; try { localStorage.setItem(WORDLAY_KEY, keep ? 'keep' : 'flow'); } catch (_) {}
+    const byWord = !keep && $b('#wdHow').value === 'word' && hasWord, job = WORDJOB = {cancel:false, word:null, byWord}, inputs = [...body.querySelectorAll('select,input')];
     setErr(''); $('#wdGo').disabled = true; inputs.forEach(x => { x.disabled = true; });
     S.exporting = true;   // Esc and a click outside leave the window open while it works: 〔取消〕 is the way to stop it
     try {
       setSt('準備中…');
-      const flat = await flattenForExport(pages, {realText:byWord}); if (job.cancel) throw new Error('cancel');
+      const flat = await flattenForExport(pages, {realText:byWord || keep}); if (job.cancel) throw new Error('cancel');
       const name = where ? where.split(/[\\/]/).pop() : fn;
       let late = false;   // 取消 came after Word had finished: the .docx is there all the same
       if (byWord) {   // Word converts the flattened copy in the background and writes the .docx itself
@@ -15459,7 +15567,7 @@ async function openWordDialog(){
         }
         late = job.cancel;
       } else {
-        const out = await builtinDocx(flat, {job, ocr:$b('#wdOcr').checked, step:(k, m, note = '') => { if (!job.cancel) setSt(`轉換中：第 ${k}／${m} 頁${note}`); }});
+        const out = await builtinDocx(flat, {job, layout:keep, ocr:$b('#wdOcr').checked, step:(k, m, note = '') => { if (!job.cancel) setSt(`轉換中：第 ${k}／${m} 頁${note}`); }});
         if (job.cancel) throw new Error('cancel');
         if (DESK) {
           setSt('存檔中…');
@@ -15492,7 +15600,7 @@ async function openWordDialog(){
       return undefined;
     }},
     {label:'轉存', id:'wdGo', primary:true, handler:run},
-  ], onOpen:() => { $b('#wdHow').value = hasWord ? 'word' : 'builtin'; body.addEventListener('input', check); body.addEventListener('change', check); check(); }});
+  ], onOpen:() => { $b('#wdHow').value = hasWord ? 'word' : 'builtin'; let lay = 'keep'; try { lay = localStorage.getItem(WORDLAY_KEY) === 'flow' ? 'flow' : 'keep'; } catch (_) {} $b('#wdLay').value = lay; body.addEventListener('input', check); body.addEventListener('change', check); check(); }});
   if (WORDJOB) { WORDJOB.cancel = true; if (WORDJOB.word) DESK.word.cancel(WORDJOB.word); }   // closed (Esc) during a conversion: it stops
 }
 

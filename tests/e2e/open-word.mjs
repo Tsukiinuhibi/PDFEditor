@@ -16,6 +16,7 @@ const win = await app.firstWindow(); win.on('pageerror', e => console.log('PAGEE
 await win.waitForFunction(() => !!(window.__pdfapp && window.__pdfapp.S.pages.length), null, {timeout:30000});
 await win.waitForTimeout(1500);
 const Ev = win.evaluate.bind(win);
+await Ev(() => localStorage.setItem('pdfeditor.wordlay.v1', 'flow'));   // (these are about 一般段落: 保留原本版面 is word-layout.mjs)
 const send = p => app.evaluate(({BrowserWindow}, p) => BrowserWindow.getAllWindows()[0].webContents.send('open-path', p), p);
 const toasts = () => Ev(() => [...document.querySelectorAll('.toast')].map(t => t.textContent));
 const tabs = () => Ev(() => [...document.querySelectorAll('.dtab .nm')].map(t => t.textContent));

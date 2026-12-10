@@ -73,6 +73,7 @@ const win = await app.firstWindow(); win.on('pageerror', e => console.log('PAGEE
 await win.waitForTimeout(3000);
 await win.waitForFunction(() => !!(window.__pdfapp && window.__pdfapp.S.pages.length), null, {timeout:30000});
 const Ev = win.evaluate.bind(win);
+await Ev(() => localStorage.setItem('pdfeditor.wordlay.v1', 'flow'));   // (these are about 一般段落: 保留原本版面 is word-layout.mjs)
 const openOther = await Ev(p => window.desktop.openPath(p), path.join(TMP, 'other.exe'));
 // the save dialog: answered with a file in TMP
 const answerSave = out => app.evaluate(({ipcMain}, out) => { ipcMain.removeHandler('file:choose-save'); ipcMain.handle('file:choose-save', () => out); }, out);
