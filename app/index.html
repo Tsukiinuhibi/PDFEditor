@@ -2842,7 +2842,8 @@ async function showProtect(){
    (the first file's by default), a name taken already getting a number (export:plan rename). Each is read as when
    opening (a password asked for), its pages measured with pdf.js in a worker of its own; one that cannot be done is
    listed, the others go on. Nothing open is changed. */
-const BATCH_JOBS = {marks:{name:'加上頁碼／浮水印', suffix:'_頁碼'}, compress:{name:'壓縮（保留文字）', suffix:'_壓縮'}, protect:{name:'加上開啟密碼', suffix:'_加密'}};
+const BATCH_JOBS = {marks:{name:'加上頁碼／浮水印', suffix:'_頁碼'}, compress:{name:'壓縮（保留文字）', suffix:'_壓縮'}, protect:{name:'加上開啟密碼', suffix:'_加密'}, ocr:{name:'辨識掃描頁（可搜尋 PDF）', suffix:'_可搜尋'}};
+let BATCH_OCR = null;   // the reading of the file being done (〔停止〕 stops it at once)
 function hfSummary(o){
   const bits = [];
   if (o.numOn) bits.push(`頁碼「${(o.numFmt || '{頁碼}').replace(/\{頁碼\}/g, '1').replace(/\{總頁數\}/g, 'N')}」`);
@@ -2861,6 +2862,20 @@ async function pagesSeen(bytes){
   } finally { if (pdf) await pdf.destroy().catch(() => {}); worker.destroy(); }
 }
 async function batchOne(job, bytes, name, opt){
+  if (job === 'ocr') {   // 可搜尋 PDF: every page; pages with text, or read before, left alone
+    const worker = new pdfjsLib.PDFWorker(); let pdf = null;
+    try {
+      pdf = await pdfjsLib.getDocument({...PDF_OPTS, data:bytes.slice(), worker}).promise;
+      const doc = await PDFDocument.load(bytes, {ignoreEncryption:true, updateMetadata:false}); if (doc.isEncrypted) throw new Error('有加密保護，無法處理');
+      const seen = []; for (let k = 1; k <= pdf.numPages; k++) seen.push({vp1:(await pdf.getPage(k)).getViewport({scale:1})});
+      const stop = BATCH_OCR = spdfStop();
+      const r = await ocrScanDoc({pdf, doc}, [...seen.keys()], {vert:!!opt.vert, quick:!!opt.quick, redo:false}, opt.step || (() => {}), stop);
+      if (r.stopped) throw Object.assign(new Error('已停止，沒有另存'), {skip:true});
+      if (!r.pages.length) { const t = spdfSkipText(r.skip); throw Object.assign(new Error(`沒有需要辨識的掃描頁${t ? `（${t}）` : ''}，沒有另存`), {skip:true}); }
+      const font = await ocrLayerFont(doc); r.pages.forEach(p => writeOcrLayer(doc, p.i, seen[p.i], p.lines, font, p));
+      return doc.save();
+    } finally { BATCH_OCR = null; if (pdf) await pdf.destroy().catch(() => {}); worker.destroy(); }
+  }
   if (job === 'protect') { const r = await DESK.encryptPdf(await pruneUnused(bytes), {user:opt.pw, owner:opt.pw, allow:{print:true, copy:true, modify:true}}); if (!r || r.error || !r.bytes) throw new Error(r && r.error || '加密失敗'); return new Uint8Array(r.bytes); }
   const seen = await pagesSeen(bytes), doc = await PDFDocument.load(bytes, {ignoreEncryption:true, updateMetadata:false});
   if (doc.isEncrypted) throw new Error('有加密保護，無法處理');
@@ -2875,7 +2890,7 @@ async function batchOne(job, bytes, name, opt){
 }
 async function showBatch(){
   if (!DESK) { toast('批次處理只在電腦版程式裡有'); return; }
-  const st = {items:[], dir:'', job:'marks', q:'print', pw:'', pw2:''};
+  const st = {items:[], dir:'', job:'marks', q:'print', pw:'', pw2:'', vert:spdfPrefs().vert, quick:spdfPrefs().quick};
   for (;;) {
     const body = document.createElement('div'); body.style.cssText = 'width:min(580px,88vw);display:grid;gap:8px';
     const paint = () => {
@@ -2888,9 +2903,12 @@ async function showBatch(){
       const o = body.querySelector('#btOpts');
       if (st.job === 'marks') o.innerHTML = `<div class="hf-row"><span style="flex:1">${esc(hfSummary(hfLast()))}</span><button class="btn" data-hf>修改設定…</button></div>`;
       if (st.job === 'compress') o.innerHTML = `<div class="hf-row">品質 <select id="btQ">${Object.entries(COMPRESS).map(([k, v]) => `<option value="${k}"${k === st.q ? ' selected' : ''}>${v.name}</option>`).join('')}</select></div>`;
+      if (st.job === 'ocr') o.innerHTML = `<div class="hf-row">文字方向 <select id="btDir"><option value="h">橫書（中文、英文）</option><option value="v"${st.vert ? ' selected' : ''}>直書</option></select>
+        辨識方式 <select id="btWay"><option value="careful">仔細（比較準，比較慢）</option><option value="quick"${st.quick ? ' selected' : ''}>快速</option></select></div>
+        <div class="note">已經有文字或辨識過的頁面會略過；沒有掃描頁的檔案不另存。</div>`;
       if (st.job === 'protect') o.innerHTML = `<div class="hf-row"><input type="password" id="btPw" class="ex-in" placeholder="開啟密碼" value="${esc(st.pw)}" autocomplete="new-password"><input type="password" id="btPw2" class="ex-in" placeholder="再輸入一次" value="${esc(st.pw2)}" autocomplete="new-password"></div>`;
     };
-    body.addEventListener('change', e => { const t = e.target; if (t.id === 'btJob') { st.job = t.value; paint(); } if (t.id === 'btQ') st.q = t.value; });
+    body.addEventListener('change', e => { const t = e.target; if (t.id === 'btJob') { st.job = t.value; paint(); } if (t.id === 'btQ') st.q = t.value; if (t.id === 'btDir') st.vert = t.value === 'v'; if (t.id === 'btWay') st.quick = t.value === 'quick'; });
     body.addEventListener('input', e => { if (e.target.id === 'btPw') st.pw = e.target.value; if (e.target.id === 'btPw2') st.pw2 = e.target.value; });
     body.addEventListener('click', async e => {
       const row = e.target.closest('[data-bt]');
@@ -2920,11 +2938,13 @@ async function showBatch(){
   // progress in a window of its own, with 停止 (after the file being done); a password not given: the others needing one
   // are not asked for again
   let stop = false, noAsk = false;
-  openModal({title:'批次處理中', body:'<div id="btTxt" style="min-width:320px">準備中…</div>', buttons:[{label:'停止', handler:() => { stop = true; const t = $('#btTxt'); if (t) t.textContent = '正在停止…'; }}]});
+  openModal({title:'批次處理中', body:'<div id="btTxt" style="min-width:320px">準備中…</div>', buttons:[{label:'停止', handler:() => { stop = true; if (BATCH_OCR) BATCH_OCR.fire(); const t = $('#btTxt'); if (t) t.textContent = '正在停止…'; }}]});
   const zh = e => { const m = String(e && e.message || e); return /[\u3400-\u9fff]/.test(m) ? m : '讀不到，或檔案格式有問題'; };
   for (let k = 0; k < st.items.length && !stop; k++) {
     const p = st.items[k], name = baseName(p), t = $('#btTxt');
-    if (t) t.innerHTML = `正在處理第 <b>${k + 1}</b> 個（共 ${st.items.length} 個）<br><span style="color:var(--ink3);font-size:12px">${esc(name)}</span>`;
+    const head = `正在處理第 <b>${k + 1}</b> 個（共 ${st.items.length} 個）<br><span style="color:var(--ink3);font-size:12px">${esc(name)}</span>`;
+    if (t) t.innerHTML = head;
+    st.step = (d, n) => { const x = $('#btTxt'); if (x && !stop) x.innerHTML = `${head}<br><span style="color:var(--ink3);font-size:12px">辨識第 ${Math.min(d + 1, n)} 頁（共 ${n} 頁要辨識）</span>`; };
     try {
       const r = await readLocal(p);   // (not quiet: its folder may be written to, the default 存到)
       if (!isPdfBytes(r.data)) throw new Error('不是 PDF 檔');
@@ -6412,6 +6432,7 @@ const actions = {
   pageMarks(){ return showPageMarks(); },
   splitPdf(){ return showSplit(); },
   compressPdf(){ return showCompress(); },
+  ocrPdf(){ return showSearchable(); },
   applyRedact(){ return applyRedact(); },
   mergePdf(){ return showMerge(); },
   aids(){ showAidsMenu(); },
@@ -9975,7 +9996,7 @@ const ACTION_MENUS = {
   savem:[{act:'saveAsNew', ic:'save', label:'另存新檔', long:'另存新檔…（存成新的檔案，原檔不變）'}, {act:'saveOver', ic:'save', label:'儲存', long:'儲存（直接覆蓋原本的檔案，原檔會先備份）'}],
   insert:[{tool:'image', ic:'insImg', label:'插入圖片', long:'插入圖片…（也可以把圖片檔拖到頁面上）'}, {tool:'link', ic:'link', label:'連結', long:'連結（網址、本文件的頁面、電子郵件）'}, {act:'imageUrl', ic:'web', label:'網址圖片', long:'從網址插入圖片…'}],   // (new items at the end: the last action is kept by its place)
   openm:[{act:'open', ic:'open', label:'開啟', long:'開啟檔案…（Ctrl+O）'}, {act:'recent', ic:'open', label:'最近開啟', long:'最近開啟的檔案…'}, {act:'newWindow', ic:'open', label:'新視窗', long:'開新視窗（分頁也可以拉出來成為新視窗，左右並排對照）'}, {act:'imagesToPdf', ic:'insImg', label:'圖片轉PDF', long:'用圖片建立 PDF…'}, {act:'compare', ic:'open', label:'比對版本', long:'和另一個版本比對…'}, {act:'openUrl', ic:'web', label:'從網址', long:'從網址開啟…（Ctrl+Shift+O）'}, {act:'fileInfo', ic:'image', label:'檔案資訊', long:'檔案資訊（開啟花的時間、圖片格式）…'}],
-  output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'batch', ic:'copy', label:'批次處理', long:'批次處理多個檔案（頁碼浮水印、壓縮、加密）…'}, {act:'protectPdf', ic:'shield', label:'加密另存', long:'加密另存（設定開啟密碼、限制列印或複製）…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成可編輯的 Word 檔（.docx）…'}, {act:'compressPdf', ic:'toImage', label:'壓縮另存', long:'另存一份比較小的檔案…'}],
+  output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'batch', ic:'copy', label:'批次處理', long:'批次處理多個檔案（頁碼浮水印、壓縮、加密、辨識掃描頁）…'}, {act:'protectPdf', ic:'shield', label:'加密另存', long:'加密另存（設定開啟密碼、限制列印或複製）…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成可編輯的 Word 檔（.docx）…'}, {act:'compressPdf', ic:'toImage', label:'壓縮另存', long:'另存一份比較小的檔案…'}, {act:'ocrPdf', ic:'ocr', label:'可搜尋PDF', long:'可搜尋 PDF：把掃描頁辨識成文字（存檔後可以搜尋、複製）…'}],
   pageAdd:[{act:'addPage', ic:'pageAdd', label:'加頁', long:'加入空白頁…'}, {act:'insertPdf', ic:'pageIns', label:'插入PDF', long:'從 PDF 插入頁面…'}, {tool:'cropPage', ic:'crop', label:'裁切頁面', long:'裁切頁面（拖曳框出要保留的範圍）'}, {act:'pageMarks', ic:'text', label:'頁碼浮水印', long:'頁碼、頁首頁尾、浮水印…'}, {act:'splitPdf', ic:'pageDel', label:'分割', long:'分割成多個 PDF…'}, {act:'mergePdf', ic:'pageIns', label:'合併', long:'合併多個 PDF…'}],
   rotate:[{act:'rotL', ic:'rotL', label:'左轉', long:'向左轉 90°'}, {act:'rotR', ic:'rotR', label:'右轉', long:'向右轉 90°'}],
   sign:[{tool:'signature', ic:'pen', label:'手寫簽名', long:'手寫簽名'}, {act:'fillForm', ic:'text', label:'填表單', long:'填寫表單欄位…'}, {tool:'digisign', ic:'shield', label:'數位簽章', long:'數位簽章（憑證）'}, {act:'attach', ic:'clip', label:'附加檔案', long:'附加檔案到 PDF 內'}],
@@ -11764,16 +11785,24 @@ async function readRegion(i, box, {image = false, dir = null, turn = null} = {})
 async function ocrPasses(img, vert, job, onProgress){
   // tried on clean scans: English first reads mixed lines best; automatic layout (3) is the only mode that reads vertical columns
   const w = await ocrWorker(vert ? 'chi_tra_vert' : 'eng+chi_tra'); if (job !== OCR.job) return null;
+  return ocrRead(w, img, vert, {stale:() => job !== OCR.job,
+    onPass:(k, total) => { OCR.progress = m => { if (job === OCR.job && m.status === 'recognizing text' && onProgress) onProgress((k + m.progress) / total); }; }});
+}
+// the readings of ocrPasses with a worker of the caller's (w: languages for vert already loaded); stale() → true: a newer
+// job took over (null back); onPass(k, total) before each reading; quick: the picture as it is only, read once (可搜尋 PDF's
+// 快速). The result also has data (Tesseract's blocks) and junk (its lines of junk), and pic: the picture after ocrPrep
+// (its words' boxes are in its pixels; ocrPrep's 48 px margin around the box scaled by (pic − 96) / (img − 48))
+async function ocrRead(w, img, vert, {stale = () => false, onPass = null, quick = false} = {}){
   img = ocrPrep(img);
-  const passes = [['', img, '3'], ['（已去雜點）', denoiseCanvas(img), '3']], total = vert ? 2 : 3;
+  const passes = quick ? [['', img, '3']] : [['', img, '3'], ['（已去雜點）', denoiseCanvas(img), '3']], total = passes.length + (vert || quick ? 0 : 1);
   let best = null;
   const read = async (k, note, pic, psm) => {
-    OCR.progress = m => { if (job === OCR.job && m.status === 'recognizing text' && onProgress) onProgress((k + m.progress) / total); };
+    if (onPass) onPass(k, total);
     await w.setParameters({tessedit_pageseg_mode:psm, preserve_interword_spaces:'1'});
-    const {data} = await w.recognize(pic, {}, {text:true, blocks:true}); if (job !== OCR.job) return null;
+    const {data} = await w.recognize(pic, {}, {text:true, blocks:true}); if (stale()) return null;
     const junk = ocrJunk(data); let text = data.text || '';
     for (const l of junk) text = text.replace(l.text, '');
-    return {text, conf:data.confidence || 0, note, img:pic, symbols:ocrSymbols(data, vert, junk), weight:ocrWeight(data, junk)};
+    return {text, conf:data.confidence || 0, note, img:pic, symbols:ocrSymbols(data, vert, junk), weight:ocrWeight(data, junk), data, junk};
   };
   for (let k = 0; k < passes.length; k++) {
     const r = await read(k, ...passes[k]); if (!r) return null;
@@ -11782,7 +11811,7 @@ async function ocrPasses(img, vert, job, onProgress){
   // automatic layout leaves out a heading it takes for a picture, or the first words of a line on a coloured band;
   // the picture read as one block of lines (6) wins when it reads clearly more characters with confidence. Not for
   // vertical text (only automatic layout reads columns), and a tie keeps automatic layout (it keeps columns apart)
-  if (!vert) {
+  if (!vert && !quick) {
     const r = await read(2, best.note, best.img, '6'); if (!r) return null;
     if (r.weight > best.weight * 1.03 + .3) best = r;
   }
@@ -11809,9 +11838,9 @@ function ocrJunk(data){
 // - characters much taller than about 36 px (headings, posters, logos at 300 dpi) are not read at all, so such a
 //   picture is made smaller (measured: heavy logo type reads at 36 px, not at 50);
 // - the white margin is made 48 px (with 24, automatic layout sometimes leaves out the first words of a line)
-const OCR_MARGIN = 24, OCR_TALL = 80, OCR_TO = 36;
+const OCR_MARGIN = 24, OCR_TALL = 80, OCR_TO = 36, OCR_PREP_M = 48;
 function ocrPrep(img){
-  const m = OCR_MARGIN, iw = img.width - 2 * m, ih = img.height - 2 * m, M = 48;
+  const m = OCR_MARGIN, iw = img.width - 2 * m, ih = img.height - 2 * m, M = OCR_PREP_M;
   let src = img, f = 1;
   if (iw > 0 && ih > 0) {
     const mask = inkMask(img, m), h = inkHeight(mask), rules = ruleRects(mask, h);
@@ -11913,6 +11942,267 @@ function ocrSymbols(data, vert = false, junk = null){
     }
   }
   return out;
+}
+/* ====================================================================
+   可搜尋 PDF (輸出 ▾ → 可搜尋 PDF; 批次處理 → 辨識掃描頁): scanned pages read by OCR (ocrRead, as 文字辨識 reads) and
+   each word written on the page as text nobody sees (3 Tr) in a font with no glyphs (PDFEGlyphLess: every code is the
+   blank glyph of fonts/blank.ttf; the codes are the characters' UTF-16 units and /ToUnicode maps them back), so the page
+   looks and prints as before while other programs search, select and copy the words. A word sits on its line's
+   baseline (slant and all), as tall as the line and as wide as Tesseract's box for it (Tz), with a space after it when
+   the next word is not Chinese; vertical text (直書) runs down its column. The words are marked /PDFE_OCR BMC … EMC.
+   Pages whose text shows are left alone; the marks of 頁碼浮水印 do not count as text (their own words are not
+   written again). Pages already holding only hidden text are left alone, or with 重新辨識 their hidden text is taken
+   off first (ours cut out, another program's removed). Annotations are left out of the picture read (their text is
+   theirs, and they move). 停止 lets the workers go at once and keeps the pages already read.
+   ==================================================================== */
+const SPDF = {busy:false}, SPDF_KEY = 'pdfeditor.ocrpdf.v1';
+const spdfPrefs = () => { try { return {vert:false, quick:false, ...JSON.parse(localStorage.getItem(SPDF_KEY) || '{}')}; } catch (_) { return {vert:false, quick:false}; } };
+// an OCR worker of its own (Tesseract runs one page at a time in each)
+function ocrNewWorker(langs){
+  const u = p => new URL(p, location.href).href;
+  return Tesseract.createWorker(langs, 1, {workerPath:u('../node_modules/tesseract.js/dist/worker.min.js'), corePath:u('../node_modules/tesseract.js-core'),
+    langPath:u('ocr/lang'), gzip:true, cacheMethod:'none', workerBlobURL:false});
+}
+// what text a page has: {kind:'none'|'hidden'|'shown', keep:[boxes, PDF units, of the 頁碼浮水印 words on it]}. Text
+// pdf.js finds that is not in the page's own content (in a form XObject) counts as shown
+async function pageTextKind(doc, pj, i){
+  const tc = await pj.getTextContent();
+  if (!tc.items.some(t => t.str && t.str.trim())) return {kind:'none', keep:[]};
+  const page = doc.getPage(i), bytes = pageContentBytes(doc, page); if (!bytes) return {kind:'shown', keep:[]};
+  const all = locateTextOps(doc, page, bytes); if (!all.length) return {kind:'shown', keep:[]};
+  const own = indexOfBytes(bytes, enc8('PDFE_HF')) >= 0 && hfCut(bytes), runs = own ? locateTextOps(doc, page, own) : all;
+  const hid = r => r.tr === 3 || r.tr === 7, keep = own ? all.filter(r => !hid(r)).map(runBox) : [];
+  if (!runs.length) return {kind:'none', keep};
+  return {kind:runs.every(hid) ? 'hidden' : 'shown', keep};
+}
+// a page drawn for OCR as ocrImage draws a box: about 300 dpi (at most 4000 px a side), with its 24 px white margin;
+// annotations left out
+async function scanImage(pj){
+  const vp1 = pj.getViewport({scale:1}), s = Math.max(1, Math.min(300 / 72, 4000 / Math.max(vp1.width, vp1.height))), vp = pj.getViewport({scale:s});
+  const m = OCR_MARGIN, c = document.createElement('canvas'); c.width = Math.max(1, Math.round(vp.width)) + 2 * m; c.height = Math.max(1, Math.round(vp.height)) + 2 * m;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  await pj.render({canvasContext:g, viewport:vp, transform:[1, 0, 0, 1, m, m], annotationMode:pdfjsLib.AnnotationMode.DISABLE}).promise;
+  return c;
+}
+// the lines of a reading (ocrRead's) as hidden text to write, on the page as seen (W × H pt): {x, y (where the baseline
+// starts), d (along it), n (up), fs, len (along d to the end of the last word), words:[{text, t (where it starts along
+// d), e (where it ends)}]}. A horizontal line keeps its slant; a vertical one (直書) runs down its column
+function ocrLayerLines(best, vert, W, H){
+  const pic = best.img, M = OCR_PREP_M, kx = W / Math.max(1, pic.width - 2 * M), ky = H / Math.max(1, pic.height - 2 * M);
+  const X = px => (px - M) * kx, Y = py => (py - M) * ky, out = [], cjk = ch => !!ch && CJK_RE.test(ch);
+  let prev = '';
+  // Tesseract reads the punctuation after a Chinese character half-width: full-width again
+  const tidy = s => { let t = ''; for (const ch of s) { t += OCR_FULL[ch] && ch !== '(' && ch !== ')' && cjk(prev) ? OCR_FULL[ch] : ch; prev = ch; } return t; };
+  for (const b of best.data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) {
+    if (best.junk && best.junk.has(l)) continue;
+    const ws = (l.words || []).filter(w => w.text && w.text.trim() && w.bbox); if (!ws.length) continue;
+    const lb = l.bbox; prev = '';
+    let line;
+    if (vert) {
+      const fs = Math.max(1, X(lb.x1) - X(lb.x0)), y0 = Y(Math.min(...ws.map(w => w.bbox.y0)));
+      line = {x:X(lb.x0) + fs * .2, y:y0, d:{x:0, y:1}, n:{x:1, y:0}, fs, words:ws.map(w => ({text:tidy(w.text.replace(/\s/g, '')), t:Y(w.bbox.y0) - y0, e:Y(w.bbox.y1) - y0}))};
+    } else {
+      const bl = l.baseline, fs = Math.max(1, Y(lb.y1) - Y(lb.y0));
+      let a = 0, base = null;
+      if (bl && bl.x1 > bl.x0 && bl.y0 > lb.y0 && bl.y0 <= lb.y1 + 2) {
+        a = Math.atan2(Y(bl.y1) - Y(bl.y0), X(bl.x1) - X(bl.x0));
+        if (Math.abs(a) > .2) a = 0;
+        else if (Math.abs(a) < .01) { const ym = (Y(bl.y0) + Y(bl.y1)) / 2; a = 0; base = () => ym; }   // (under about 0.6°: level, its middle height)
+        else base = x => Y(bl.y0) + (x - X(bl.x0)) * Math.tan(a);
+      }
+      if (!base) base = () => Y(lb.y1) - fs * .2;
+      const x0 = X(ws[0].bbox.x0), c = Math.cos(a);
+      line = {x:x0, y:base(x0), d:{x:c, y:Math.sin(a)}, n:{x:Math.sin(a), y:-c}, fs, words:ws.map((w, k) => {
+        // a space after a word when neither it nor the next is Chinese (none between Chinese characters)
+        const nx = ws[k + 1], txt = w.text.replace(/\s/g, ''), gap = !!nx && !cjk([...txt].pop()) && !cjk([...nx.text.trim()][0]);
+        const text = tidy(txt) + (gap ? ' ' : ''); if (gap) prev = ' ';
+        return {text, t:(X(w.bbox.x0) - x0) / c, e:(Math.max(X(w.bbox.x1), gap ? X(nx.bbox.x0) : 0) - x0) / c};
+      })};
+    }
+    line.len = Math.max(...line.words.map(w => w.e)); out.push(line);
+  }
+  return out;
+}
+// a line's words with any on text the page has already (keep: boxes in PDF units, 頁碼浮水印's) left out; P: page as
+// seen → PDF
+function ocrLineKeep(line, keep, P){
+  if (!keep.length) return line;
+  const at = (t, u) => P(line.x + line.d.x * t + line.n.x * u * line.fs, line.y + line.d.y * t + line.n.y * u * line.fs);
+  const words = line.words.filter(w => {
+    const q = [at(w.t, -.2), at(w.t, .8), at(w.e, -.2), at(w.e, .8)];
+    const box = {x0:Math.min(...q.map(p => p[0])), x1:Math.max(...q.map(p => p[0])), y0:Math.min(...q.map(p => p[1])), y1:Math.max(...q.map(p => p[1]))};
+    return !keep.some(U => boxShare(box, U) >= .5);
+  });
+  return words.length ? {...line, words, len:Math.max(...words.map(w => w.e))} : null;
+}
+// PDFEGlyphLess in doc (one a document)
+const OCR_FONT = new WeakMap();
+let BLANK_TTF = null;
+async function ocrLayerFont(doc){
+  if (OCR_FONT.has(doc)) return OCR_FONT.get(doc);
+  if (!BLANK_TTF) BLANK_TTF = fetch('fonts/blank.ttf').then(r => { if (!r.ok) throw new Error('blank.ttf'); return r.arrayBuffer(); }).then(b => new Uint8Array(b)).catch(e => { BLANK_TTF = null; throw e; });
+  const ttf = await BLANK_TTF, ctx = doc.context;
+  const map = new Uint8Array(131072); for (let k = 1; k < map.length; k += 2) map[k] = 1;   // every code → glyph 1 (blank)
+  let cm = '/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n';
+  for (let h = 0; h < 256; h += 100) {   // each code is its own UTF-16 unit (a range may not cross its first byte)
+    const n = Math.min(100, 256 - h); cm += `${n} beginbfrange\n`;
+    for (let k = h; k < h + n; k++) { const x = k.toString(16).padStart(2, '0').toUpperCase(); cm += `<${x}00> <${x}FF> <${x}00>\n`; }
+    cm += 'endbfrange\n';
+  }
+  cm += 'endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n';
+  const desc = ctx.register(ctx.obj({Type:'FontDescriptor', FontName:'PDFEGlyphLess', Flags:4, FontBBox:[0, -200, 1000, 800], ItalicAngle:0, Ascent:800, Descent:-200, CapHeight:700, StemV:80,
+    FontFile2:ctx.register(ctx.flateStream(ttf, {Length1:ttf.length}))}));
+  const cid = ctx.register(ctx.obj({Type:'Font', Subtype:'CIDFontType2', BaseFont:'PDFEGlyphLess', CIDSystemInfo:{Registry:PDFString.of('Adobe'), Ordering:PDFString.of('Identity'), Supplement:0},
+    FontDescriptor:desc, DW:1000, CIDToGIDMap:ctx.register(ctx.flateStream(map))}));
+  const ref = ctx.register(ctx.obj({Type:'Font', Subtype:'Type0', BaseFont:'PDFEGlyphLess', Encoding:'Identity-H', DescendantFonts:[cid], ToUnicode:ctx.register(ctx.flateStream(enc8(cm)))}));
+  OCR_FONT.set(doc, ref);
+  return ref;
+}
+// the marked content /tag BMC … EMC cut out of a page's content (null: none there)
+function cutMarked(bytes, tag){
+  const ops = csTokens(bytes), cut = [];
+  for (let k = 0; k < ops.length; k++) {
+    const o = ops[k]; if (!(o.op === 'BMC' && o.args && o.args[0] && o.args[0].name === tag)) continue;
+    let d = 1, j = k + 1; for (; j < ops.length && d; j++) { if (ops[j].op === 'BMC' || ops[j].op === 'BDC') d++; else if (ops[j].op === 'EMC') d--; }
+    if (d) break;
+    cut.push([o.s, ops[j - 1].e]); k = j - 1;
+  }
+  if (!cut.length) return null;
+  const parts = []; let at = 0;
+  for (const [a, b] of cut) { parts.push(bytes.subarray(at, a), enc8(' ')); at = b; }
+  parts.push(bytes.subarray(at));
+  return concatBytes(parts);
+}
+// the lines written on page i of doc as hidden text (seen: the page as seen {vp1}; font: ocrLayerFont's; again: its
+// hidden text off first). A line has one text matrix (pdf.js breaks a slanted line into one line a word when each word
+// has its own). Its words joined without a space (Chinese) make one run, moved to where its first word starts: on a
+// level or upright line each run's glyphs are as wide as the run spread over its characters (Tz); on a slanted one
+// (pdf.js breaks it where Tz changes) every glyph is as wide as the line spread over all of them
+function writeOcrLayer(doc, i, seen, lines, font, {again = false} = {}){
+  const page = doc.getPage(i), ctx = doc.context;
+  if (again) {
+    const bytes = pageContentBytes(doc, page), cut = bytes && cutMarked(bytes, 'PDFE_OCR');
+    if (cut) page.node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream(cut)));
+    removePageText(doc, i, null, {invisibleOnly:true, pick:() => true});   // (another program's)
+  }
+  const P = (x, y) => seen.vp1.convertToPdfPoint(x, y), f = v => (+v).toFixed(2), f4 = v => (+v).toFixed(4);
+  const name = hfRes(doc, page, 'Font', 'PDFE_OCRF', font);
+  let s = '/PDFE_OCR BMC BT 3 Tr\n', n = 0;
+  for (const l of lines) {
+    const units = l.words.reduce((t, w) => t + w.text.length, 0); if (!units || !(l.len > 0)) continue;
+    const o0 = P(l.x, l.y), a = P(l.x + l.d.x, l.y + l.d.y), b = P(l.x + l.n.x, l.y + l.n.y);
+    const runs = []; for (const w of l.words) { const r = runs[runs.length - 1]; if (r && !/ $/.test(r.text)) { r.text += w.text; r.e = w.e; } else runs.push({...w}); }
+    const level = Math.abs(l.d.x) < 1e-9 || Math.abs(l.d.y) < 1e-9, all = l.len / units;   // (a glyph's advance on a slanted line)
+    let pen = 0, ops = `${name} ${f(l.fs)} Tf ${[a[0] - o0[0], a[1] - o0[1], b[0] - o0[0], b[1] - o0[1]].map(f4).join(' ')} ${f(o0[0])} ${f(o0[1])} Tm`, arr = '';
+    if (!level) ops += ` ${f(100 * all / l.fs)} Tz`;
+    for (const r of runs) {
+      const adv = level ? Math.max(.01, r.e - r.t) / r.text.length : all, off = (r.t - pen) / adv * 1000;
+      let hex = ''; for (let k = 0; k < r.text.length; k++) hex += r.text.charCodeAt(k).toString(16).padStart(4, '0');
+      const piece = `${Math.abs(off) >= 1 ? f(-off) + ' ' : ''}<${hex.toUpperCase()}>`;
+      if (level) ops += ` ${f(100 * adv / l.fs)} Tz [${piece}] TJ`; else arr += piece + ' ';
+      pen = r.t + r.text.length * adv;
+    }
+    s += ops + (level ? '' : ` [${arr.trim()}] TJ`) + '\n';
+    n++;
+  }
+  if (n) appendPageContent(doc, i, s + 'ET EMC');
+  return n;
+}
+// stop for a reading: fire() stops it; p settles then
+function spdfStop(){ let fire; const p = new Promise(r => { fire = r; }); const st = {now:false, p, fire:() => { st.now = true; fire(null); }}; return st; }
+// the pages `list` of a document read: src {pdf (pdf.js), doc (pdf-lib, only read)}; o {vert, quick, redo}; step(done,
+// total): progress; stop: spdfStop's. Returns {pages:[{i, lines, again}], skip:{text, read, blank, empty}, stopped}
+async function ocrScanDoc(src, list, o, step, stop){
+  const skip = {text:0, read:0, blank:0, empty:0}, todo = [], pages = [];
+  for (const i of list) {
+    if (stop.now) return {pages, skip, stopped:true};
+    const pj = await src.pdf.getPage(i + 1), k = await pageTextKind(src.doc, pj, i);
+    if (k.kind === 'shown') skip.text++; else if (k.kind === 'hidden' && !o.redo) skip.read++; else todo.push({i, pj, again:k.kind === 'hidden', keep:k.keep});
+  }
+  if (!todo.length) return {pages, skip, stopped:false};
+  step(0, todo.length);
+  // two pages at a time on four cores or more (each worker one page)
+  const lanes = Math.max(1, Math.min(2, todo.length, Math.floor((navigator.hardwareConcurrency || 2) / 2))), queue = todo.slice(), ends = [];
+  let done = 0;
+  // a worker is let go only once what it was doing has ended (let go in the middle of a reading, Tesseract still posts to it)
+  const lane = async () => {
+    const made = ocrNewWorker(o.vert ? ['chi_tra_vert'] : ['eng', 'chi_tra']); let busy = made;
+    ends.push(() => busy.catch(() => {}).then(() => made).then(x => x.terminate(), () => {}).catch(() => {}));
+    const w = await Promise.race([made, stop.p]); if (!w) return;
+    while (queue.length && !stop.now) {
+      const t = queue.shift(), img = await scanImage(t.pj);
+      try {
+        if (blankImage(img)) skip.blank++;
+        else {
+          busy = ocrRead(w, img, o.vert, {stale:() => stop.now, quick:o.quick});
+          const best = await Promise.race([busy, stop.p]);
+          if (!best) return;
+          const vp = t.pj.getViewport({scale:1}), P = (x, y) => vp.convertToPdfPoint(x, y), read = ocrLayerLines(best, o.vert, vp.width, vp.height);
+          const lines = read.map(l => ocrLineKeep(l, t.keep, P)).filter(Boolean);
+          if (lines.length) pages.push({i:t.i, lines, again:t.again}); else if (read.length) skip.blank++; else skip.empty++;   // (only 頁碼浮水印's words read: a blank page)
+          if (best.img !== img) best.img.width = best.img.height = 0;
+        }
+      } finally { img.width = img.height = 0; }   // (ocrRead works on its own copy, ocrPrep's)
+      if (!stop.now) step(++done, todo.length);
+    }
+  };
+  try { await Promise.all(Array.from({length:lanes}, lane)); }
+  catch (e) { if (!stop.now) throw e; }
+  finally { ends.forEach(f => f()); }
+  pages.sort((a, b) => a.i - b.i);
+  return {pages, skip, stopped:stop.now};
+}
+const spdfSkipText = s => [s.text ? `${s.text} 頁已經有文字` : '', s.read ? `${s.read} 頁已經辨識過` : '', s.blank ? `${s.blank} 頁是空白頁` : '', s.empty ? `${s.empty} 頁沒有讀出文字` : ''].filter(Boolean).join('、');
+async function showSearchable(){
+  if (!S.pdf) { toast('請先開啟檔案'); return; }
+  if (SPDF.busy) return;
+  const pr = spdfPrefs(), n = S.pages.length;
+  const body = document.createElement('div'); body.style.cssText = 'width:min(540px,86vw);display:grid;gap:10px';
+  body.innerHTML = `<div>把掃描的頁面辨識成文字，放在頁面上看不見的一層：頁面看起來、印出來都和原本一樣，另存之後在其他程式裡也能搜尋、選取、複製文字。</div>
+    <div class="hf-row">範圍 <label><input type="radio" name="spr" id="spAll" checked> 全部 ${n} 頁</label> <label><input type="radio" name="spr" id="spCur"> 目前這頁（第 ${S.current + 1} 頁）</label>
+      <label><input type="radio" name="spr" id="spSome"> 指定頁</label> <input id="spPages" class="ex-in" style="width:120px" placeholder="例：1-3, 5"></div>
+    <div class="hf-row">文字方向 <select id="spDir"><option value="h">橫書（中文、英文）</option><option value="v">直書</option></select>
+      辨識方式 <select id="spWay"><option value="careful">仔細（比較準，比較慢）</option><option value="quick">快速</option></select></div>
+    <label class="set-opt"><input type="checkbox" id="spRedo"> 已經辨識過的頁面（已經有看不見的文字）重新辨識</label>
+    <div class="note">已經有文字的頁面會略過。辨識都在這台電腦上進行，不會上傳；完成後請〔另存新檔〕。</div>`;
+  body.querySelector('#spDir').value = pr.vert ? 'v' : 'h'; body.querySelector('#spWay').value = pr.quick ? 'quick' : 'careful';
+  body.querySelector('#spPages').addEventListener('input', () => { body.querySelector('#spSome').checked = true; });
+  const v = await openModal({title:'可搜尋 PDF', body, buttons:[{label:'取消', value:null}, {label:'開始辨識', primary:true, handler:() => {
+    const q = sel => body.querySelector(sel);
+    const pick = q('#spCur').checked ? new Set([S.current]) : q('#spSome').checked ? parseRange(q('#spPages').value, n) : new Set([...Array(n).keys()]);
+    if (!pick) { toast('頁碼的格式不對，例如：1-3, 5', 'err'); return undefined; }
+    if (!pick.size) { toast(`頁碼要在 1～${n} 之間`, 'err'); return undefined; }
+    return {list:[...pick].sort((a, b) => a - b), vert:q('#spDir').value === 'v', quick:q('#spWay').value === 'quick', redo:q('#spRedo').checked};
+  }}]});
+  if (!v) return;
+  try { localStorage.setItem(SPDF_KEY, JSON.stringify({vert:v.vert, quick:v.quick})); } catch (_) {}
+  return makeSearchable(v);
+}
+async function makeSearchable(v){
+  const d0 = activeDoc(), ver = S.version, stop = spdfStop();
+  SPDF.busy = true; S.exporting = true;   // (Esc and a click outside leave the window: 〔停止〕 is the way out)
+  openModal({title:'可搜尋 PDF：辨識中', width:440,
+    body:`<div id="spTxt">檢查頁面…</div><div class="updbar show" style="background:transparent;padding:10px 0 0"><span class="bar" style="background:#e6e2d9;width:100%;height:8px"><i id="spBar" style="background:var(--seal)"></i></span></div>`,
+    buttons:[{label:'停止', handler:() => { stop.fire(); const t = $('#spTxt'); if (t) t.textContent = '正在停止…'; }}]});
+  let r;
+  try {
+    r = await ocrScanDoc({pdf:S.pdf, doc:await geoDoc()}, v.list, v, (done, total) => {
+      const t = $('#spTxt'), b = $('#spBar'); if (t && !stop.now) t.innerHTML = `正在辨識第 <b>${Math.min(done + 1, total)}</b> 頁（共 ${total} 頁要辨識）`; if (b) b.style.width = (done / total * 100) + '%'; }, stop);
+  } catch (e) { console.error(e); toast('辨識失敗：' + (e.message || e), 'err'); return; }
+  finally { SPDF.busy = false; S.exporting = false; closeModal(null); }
+  if (activeDoc() !== d0 || S.version !== ver) { toast('辨識時文件有變動，沒有加入文字；請再辨識一次', 'err'); return; }
+  const skipped = spdfSkipText(r.skip);
+  if (!r.pages.length) {
+    toast(r.stopped ? '已停止，沒有加入文字' : r.skip.read && !r.skip.blank && !r.skip.empty ? `選的頁面都已經辨識過了${r.skip.text ? `（${skipped}）` : ''}；要再辨識一次，請勾選「重新辨識」` : `沒有需要辨識的掃描頁${skipped ? `（${skipped}）` : ''}`, 'long');
+    return;
+  }
+  const n = r.pages.length;
+  const ok = await mutate(`可搜尋 PDF：已辨識 ${n} 頁`, async doc => {
+    const font = await ocrLayerFont(doc); let w = 0;
+    for (const p of r.pages) if (writeOcrLayer(doc, p.i, S.pages[p.i], p.lines, font, p)) w++;
+    return w ? {label:`可搜尋 PDF：已辨識 ${w} 頁`} : false;
+  });
+  if (ok) toast(`${r.stopped ? '已停止：' : ''}已辨識 ${n} 頁，加上看不見的文字${skipped ? `（${skipped}）` : ''}。請〔另存新檔〕，存好的 PDF 在其他程式裡也能搜尋、複製文字`, 'long');
 }
 // the result window, next to the box (and the box stays marked)
 function ocrPanel(i, box){
@@ -15776,6 +16066,7 @@ window.addEventListener('storage', e => {
 });
 window.__pdfapp = {
   OFFICE_EXT, officeApp, saveOverBlock,
+  hfMarkDoc, ocrPdfBusy:() => SPDF.busy, ocrLayerLines, pageTextKind,
   zipPaths,   // (tests) the preview's ZIP paths for several files
   setNoDecrypt:v => { NO_DECRYPT = !!v; },
   mutate:(label, fn) => mutate(label, fn),   // (tests) a change made by the test itself
