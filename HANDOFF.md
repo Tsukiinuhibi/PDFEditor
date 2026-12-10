@@ -1,6 +1,6 @@
 # PDF 工作台（PDFEditor）交接文件
 
-這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新：2026-11-16，最新發布版本是 **v4.24.0**。
+這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新：2026-11-16，最新發布版本是 **v4.25.0**。
 
 ---
 
@@ -705,6 +705,20 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 - 畫面：`openWordPath` 改名 `openOfficePath`，`officeApp(p)` 決定字樣（視窗標題「開啟 PowerPoint 檔」、來自網路的詢問、完成提示、逾時、錯誤、拖進不在電腦上的檔案、比對／合併時的提示、直接儲存不能存回的原因）。`S.handle.word` 仍代表「從 Office 檔轉成的」。批次處理略過時說「Word、PowerPoint 或 Excel 檔」。歡迎畫面寫「PDF（或 Word、PowerPoint、Excel 檔）」。
 - 測試：`office-main.mjs`（officeToPdf：種類、兩個腳本的內容、副本、密碼、失敗、取消與逾時關掉對的程式、wordToPdf 照常）、`open-office.mjs`（假的 word:open：沒有程式時的訊息、分頁名稱與頁數、原檔不動、同檔切換分頁、直接儲存的原因、轉換中視窗與取消、密碼、來自網路、郵件附件）。在真的 Windows＋PowerPoint／Excel 上還沒有實測。
 
+### 3.9.50 可搜尋 PDF（v4.25.0）
+- 使用者選了建議清單的第 1 項「掃描檔存成可搜尋 PDF」。〔輸出 ▾〕→〔可搜尋PDF〕（`actions.ocrPdf` → `showSearchable()` → `makeSearchable(v)`），一個 `mutate`（一步復原）。
+- 辨識：`ocrRead(w, img, vert, {stale, onPass, quick})`（原本 `ocrPasses` 裡的多輪辨識抽出來；quick 只讀原圖一次）。`scanImage(pj)` 用 300 dpi（每邊最多 4000 px）、留 24 px 邊、不畫註解。`ocrScanDoc(src, list, o, step, stop)`：先用 `pageTextKind` 分類（`none`／`hidden`（已有看不見的文字）／`shown`；頁首頁尾 PDFE_HF 的字不算，但它的位置 `keep` 會讓壓在上面的辨識字被丟掉，`ocrLineKeep`），最多 2 條（核心數一半）Tesseract worker；worker 要等手上的辨識結束才 terminate（不然 postMessage null）。
+- 文字層：`ocrLayerFont(doc)` 是 Type0／Identity-H、CIDFontType2（`app/fonts/blank.ttf`，CIDToGIDMap 全指到 glyph 1）、ToUnicode 256 段 bfrange；字碼就是 UTF-16。`writeOcrLayer`：`/PDFE_OCR BMC … EMC`、`3 Tr`、資源名 `PDFE_OCRF`。pdf.js 的斷行規則決定了寫法：每行一個 `Tm`（每字各自小角度的 Tm 會每字斷行）、中文字併成一段、水平或垂直的行每段自己的 `Tz`，斜的行（|角度| ≥ 0.01 rad）整行一個 `Tz` 加 TJ 位移；小於 0.01 rad 當作水平，大於 0.2 rad 的行丟掉。`ocrLayerLines` 把半形標點在中文後改全形，只有兩邊都不是中文時才補空格。重新辨識先 `cutMarked(…, 'PDFE_OCR')`，再用 `removePageText(…, {invisibleOnly:true})` 拿掉別的程式留下的看不見文字。
+- 批次：`BATCH_JOBS.ocr`（`_可搜尋`），選項 `#btDir`／`#btWay` 預設讀 `spdfPrefs()`（`pdfeditor.ocrpdf.v1`），沒有掃描頁就略過不存。
+- 測試：`searchable-pdf.mjs`。
+
+### 3.9.51 註解清單（v4.25.0）
+- 使用者選了建議清單的第 2 項。側欄〔註解〕：`buildAnnsPanel()` 只在第一次建標頭（`#anQ` 搜尋、`#anType`、`#anAuthor`、`#anSort`（page／time）、`.an-count`「共 N 筆，顯示 M 筆」、`[data-an="export"]`），之後只換選項與清單（輸入框不失焦）；篩選狀態在 `AN`。
+- `getAllAnns` 多了 `kind`（不含作者的類型名）、`color`、`irt`（回覆對象 id）、`quads`（標示範圍，畫面座標）。`annListRows()`：頁碼順序，回覆接在被回覆的後面（`depth`），螢光筆等用 `pickTextIn` 取標示的字。依時間排序時是平的清單、新到舊。
+- 點一筆：`scrollToPage`、`setTool('select')`、下一幀 `selectAnnot`；便利貼再 `openNoteById`。清單用 `getAnns`（隱藏或鎖定圖層的不列）。
+- 匯出（`annExportMenu` 在 `#toolMenu`，`data-ex`）：txt（`<檔名>_註解摘要.txt`）、csv（BOM、CRLF、全部欄位加引號，回覆的類型寫「（回覆）」）、pdf（`annSummaryPdf`：A4、思源黑體子集、依頁分組、色條，`openInNewTab` 後標成未存）。都只匯出清單目前顯示的。PDF 裡不要用思源黑體沒有的符號（例如 ↳）。
+- 測試：`ann-list.mjs`。
+
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
 - 檢視列（v1.0.25）：`#viewbar` 的項目不會被壓縮（`flex-shrink:0`）。`fitViewbar()`（ResizeObserver）在放不下時依序加上 `c1`～`c5`：拿掉「縮放」「檢視」小標籤、縮放按鈕只留圖示、檢視模式只留圖示（「封面單獨」→「封面」）、輔助工具與圖層只留圖示、縮小間距；還是放不下就用滾輪左右捲動（`wheelSideways`，和上方工具列共用）。按鈕文字包在 `<span class="vt">` 裡，新增按鈕時也要這樣包。
@@ -791,6 +805,8 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | insert-pdf | 插入其他 PDF：一般 PDF、PDF 包（封面＋兩個 PDF＋文字檔：分段、預設勾選、依頁碼順序從各自的來源插入）、附有 PDF 的一般檔、XFA 警告、AES／RC4／AES-256 加密來源的文字、需要密碼、PDF 包裡的加密 PDF、壞掉的 .pdf 與需要密碼的 PDF；PDF 包的所有來源只用一個 pdf.js worker |
 | open-url | 從網址開啟：Ctrl+Shift+O 與剪貼簿、a.pdf 新分頁與頁數、轉址＋中文檔名、沒有副檔名、HTML／404／ftp:// 的提示、慢的下載取消與關視窗停止；拖進連結開啟、拖進網頁連結提示 |
 | open-office | 開啟 PowerPoint／Excel 檔（假的 word:open）：沒有程式的訊息、分頁、原檔不動、同檔切換、直接儲存的原因、轉換中與取消、密碼、來自網路、郵件附件 |
+| searchable-pdf | 可搜尋 PDF：選單與視窗、一步復原、文字位置與整行、略過有字／空白頁、轉向與歪斜頁、直書、pdftotext 讀得到、不重複加字、重新辨識與頁首頁尾、停止、批次 |
+| ann-list | 註解清單：頁碼順序、標示的字、顏色、回覆、作者／類型／搜尋／時間排序、點選跳頁選取、刪除後更新、匯出 txt／csv（BOM、只匯出篩選的）／摘要 PDF（沒有缺字）|
 | office-main | word.js 的 officeToPdf：種類、PowerPoint 與 Excel 腳本、副本、有密碼的 zip 格式直接說（權限保護檔、改名的舊檔不算）、程式忙碌的訊息、取消與逾時關掉對的程式（有視窗的不關）|
 | ocr | 文字辨識：PDF 文字一字不差、剪貼簿內容、乾淨掃描（橫書、直書）與低品質掃描的辨識率、強制影像辨識、Esc 關閉 |
 | ocr-clear | 文字辨識讀清楚但不好讀的圖：大標題、海報、粗體商標字、有色底的一行、寬框、有格線的表格、深底白字、兩欄、小字；不多出亂碼 |
@@ -898,6 +914,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | 4.23.0 | 多個檔案一起轉存圖片（見 3.9.48）|
 | 4.23.1 | 文字辨識：大字、表格、整行（`ocrPrep`，見 3.9）|
 | 4.24.0 | 開啟 PowerPoint／Excel 檔（`officeToPdf`，見 3.9.49）|
+| 4.25.0 | 可搜尋 PDF（看不見的文字層，見 3.9.50）、註解清單（篩選、排序、匯出，見 3.9.51）|
 
 ---
 
