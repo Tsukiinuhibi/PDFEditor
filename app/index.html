@@ -7415,6 +7415,23 @@ async function editTextBox(i, a){
   } catch (_) {}
   const lines = rt ? rt.lines : (a.contents || '').split('\n').map(t => t ? [{text:t, ...TB_DEF, color:'#1f2328', size:12}] : []);
   openTextEditor(i, a.x, a.y, {id:a.id, lines, box:rt ? rt.box : {boxBg:'', border:false}, veilBox:a});
+  veilWithUnder(i, a.id, a);
+}
+// the veil over a text box being edited again shows what lies under the box on the page (drawn without it: a box with no
+// fill on a picture or a colour keeps showing them), not a white patch. Until that is drawn the white veil stands in.
+function veilWithUnder(i, id, b){
+  const t = TBE; if (!t || !t.veil || t.i !== i) return;
+  const e = prepUnder(i, [id]); if (!e) return;
+  const apply = u => {
+    if (!u || TBE !== t || !t.veil.isConnected) return;
+    const pg = S.pages[i], k = u.c.width / pg.w, x = Math.max(0, Math.floor(b.x * k)), y = Math.max(0, Math.floor(b.y * k));
+    const w = Math.max(1, Math.min(u.c.width - x, Math.ceil((b.x + b.w) * k) - x)), h = Math.max(1, Math.min(u.c.height - y, Math.ceil((b.y + b.h) * k) - y));
+    const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(u.c, x, y, w, h, 0, 0, w, h);
+    c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
+    Object.assign(t.veil.style, {background:'transparent', left:x / k / pg.w * 100 + '%', top:y / k / pg.h * 100 + '%', width:w / k / pg.w * 100 + '%', height:h / k / pg.h * 100 + '%'});
+    t.veil.innerHTML = ''; t.veil.appendChild(c);
+  };
+  if (e.val) apply(e.val); else e.p.then(apply);
 }
 let tbCommittedAt = 0;
 document.addEventListener('pointerdown', e => { if (TBE && !TBE.el.contains(e.target) && !e.target.closest('#hint,#cpMenu,#ctx,#eyedrop,#fontMenu,#mask') && !(e.button === 2 && viewer.contains(e.target))) { if (e.button === 0) tbCommittedAt = performance.now(); commitTextEditor(); } }, true);

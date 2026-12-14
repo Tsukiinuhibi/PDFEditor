@@ -1,6 +1,6 @@
 # PDF 工作台（PDFEditor）交接文件
 
-這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新：2026-12-14，最新發布版本是 **v4.28.0**。
+這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新：2026-12-14，最新發布版本是 **v4.28.1**。
 
 ---
 
@@ -750,6 +750,12 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 - 分頁右鍵（`showTabMenu`）：有 `handle.path`（不是復原的）就有「加入我的最愛／從我的最愛移除」。
 - 測試：`favorites.mjs` **不用 Electron**：在 Playwright 的 Chromium 開 `app/index.html`，`window.desktop` 換成替身（假磁碟 `__FS`、開檔對話框回傳 `__pick`、`readFile` 給 sample.pdf）。找不到 Chromium 會說 skipped（可設 `PW_CHROMIUM`）。這版是在沒辦法下載 Electron 的環境做的，Electron 的全套測試沒有跑。
 
+### 3.9.55 重新編輯文字方塊不再變全白（v4.28.1）
+- 使用者回報：雙擊文字方塊改字，方塊變一整塊白（照片上沒有底色、白色字的方塊）。原因：`openTextEditor` 用 `.tbveil`（預設 `background:#fff`）蓋住舊的樣子，連底下的照片一起蓋掉。
+- 修正：`editTextBox` 開好編輯器後呼叫 `veilWithUnder(i, id, box)`：用移動物件時的 `prepUnder`（pdf.js 以 ENABLE_STORAGE、這個註解標成 deleted 重畫整頁，和頁面 canvas 同解析度）裁出方塊那一塊放進 veil，veil 改透明。還沒畫好前先用白色 veil（通常雙擊前第一下已選取，`prepUnder` 已先畫好）。
+- 頁面上我們寫進內容的文字（`editOwnText`／`editPageText`）照舊用取樣的底色。
+- 測試：`textbox-reedit-veil.mjs`（Chromium＋替身，`_browser.mjs` 是共用的替身；藍色色塊上的白字方塊，重新編輯時 veil 是底下的藍色、沒有舊字）。
+
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
 - 檢視列（v1.0.25）：`#viewbar` 的項目不會被壓縮（`flex-shrink:0`）。`fitViewbar()`（ResizeObserver）在放不下時依序加上 `c1`～`c5`：拿掉「縮放」「檢視」小標籤、縮放按鈕只留圖示、檢視模式只留圖示（「封面單獨」→「封面」）、輔助工具與圖層只留圖示、縮小間距；還是放不下就用滾輪左右捲動（`wheelSideways`，和上方工具列共用）。按鈕文字包在 `<span class="vt">` 裡，新增按鈕時也要這樣包。
@@ -840,6 +846,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | ann-list | 註解清單：頁碼順序、標示的字、顏色、回覆、作者／類型／搜尋／時間排序、點選跳頁選取、刪除後更新、匯出 txt／csv（BOM、只匯出篩選的）／摘要 PDF（沒有缺字）|
 | deskew | 扶正掃描頁：歪斜與黑邊的量測、只處理掃描頁、圖片不變、黑邊變白、裁而不轉、轉向的頁面、再做一次、停止、目前這頁、批次 |
 | favorites | 我的最愛、常用文件：歡迎畫面三區、☆／★、次數排序且不含我的最愛、開啟選單、分頁右鍵、加入檔案、改名／排序／Esc／空白名稱、找不到變灰與重新找檔案／移除、匯出設定只帶我的最愛、清除紀錄（Chromium＋替身，不用 Electron）|
+| textbox-reedit-veil | 重新編輯文字方塊時遮住舊樣子的是底下的頁面（不是白色）：色塊上的白字方塊照樣看得到（Chromium＋替身）|
 | word-layout | 轉存 Word 保留原本版面：每行一個文字方塊、表格每格分開、樣式與顏色、斜放的字留在背景、頁面大小；LibreOffice 排版後每個字在 3 pt 內、像素相近；記住選擇、一般段落照舊 |
 | office-main | word.js 的 officeToPdf：種類、PowerPoint 與 Excel 腳本、副本、有密碼的 zip 格式直接說（權限保護檔、改名的舊檔不算）、程式忙碌的訊息、取消與逾時關掉對的程式（有視窗的不關）|
 | ocr | 文字辨識：PDF 文字一字不差、剪貼簿內容、乾淨掃描（橫書、直書）與低品質掃描的辨識率、強制影像辨識、Esc 關閉 |
@@ -952,6 +959,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | 4.26.0 | 扶正掃描頁、去除黑邊（`writeDeskew`，見 3.9.52）|
 | 4.27.0 | 轉存 Word 保留原本版面（`wordLayoutSection`，見 3.9.53）|
 | 4.28.0 | 我的最愛、常用文件（見 3.9.54）|
+| 4.28.1 | 重新編輯文字方塊不再變全白（見 3.9.55）|
 
 ---
 
