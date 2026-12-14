@@ -1,6 +1,6 @@
 # PDF 工作台（PDFEditor）交接文件
 
-這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新：2026-11-16，最新發布版本是 **v4.27.0**。
+這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新：2026-12-14，最新發布版本是 **v4.28.0**。
 
 ---
 
@@ -585,7 +585,7 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 - 測試：`parallel-render.mjs`（切開畫與一次畫逐像素比對、混合模式不切、編輯後再切、縮圖直接縮小、圖片位置）、`page-cache.mjs`。
 
 ### 3.9.40 使用者要的七項功能（v4.16.0）
-- **最近開啟的檔案**（`recentFiles`、`addRecent`、`showRecent`、`paintRecentWelcome`）：從磁碟開啟的 PDF 與 Word（`openFile` 有 `handle.path` 時記下），最多 15 筆，在〔開啟 ▾〕→〔最近開啟〕與歡迎畫面；點了先 `file:exists`，不在就提示並移除。存 `pdfeditor.recent.v1`，在 `SETTINGS_SKIP`（不匯出）。
+- **最近開啟的檔案**（`recentFiles`、`addRecent`、`showRecent`、`paintRecentWelcome`）：從磁碟開啟的 PDF 與 Word（`openFile` 有 `handle.path` 時記下），最多 15 筆，在〔開啟 ▾〕→〔最近開啟〕與歡迎畫面；點了先 `file:exists`，不在就提示並移除。存 `pdfeditor.recent.v1`，在 `SETTINGS_SKIP`（不匯出）。歡迎畫面上面另有我的最愛與常用文件（3.9.54）。
 - **自動備份未存檔的修改**（`backupDoc`、`backupTick`、`offerRecovery`；main.js `recovery:*`）：每 15 秒看一次，有未存修改且備份比修改舊的文件（一般 20 秒、50 MB 以上 2 分鐘一次）用 POST 串流寫到 `userData/recovery/<執行代號>-<文件 id>.pdf/.json`（`app://bundle/__backup/<token>`）。另存、關分頁、正常結束（main `will-quit` 刪這次執行的）就刪；畫面當掉（`render-process-gone`）會保留。下次啟動列出之前留下的，〔恢復〕開成未存檔的分頁（handle 指向原檔，另存時建議同一資料夾、不能覆蓋原檔），〔全部捨棄〕刪掉。注意：這不是「自動存檔」——原檔一律不寫。main 為每個 id 記丟棄次數（`rcGen`）：丟棄前要的寫入，寫到一半或寫完都會再刪（回 409）；暫存檔名含 token；`recovery:list` 順便清掉之前執行留下的 `.tmp` 和缺 `.json`／`.pdf` 的另一半；`recovery:begin` 重設 `recoveryKeep`（當掉後重新載入是新的執行）。恢復時先替新分頁備份再刪舊備份。
 - **頁碼、頁首頁尾、浮水印**（`showPageMarks`、`applyPageMarks`，〔加頁 ▾〕）：每頁加獨立的內容串流（標 `PDFE_HF`），頁面原本的內容包在 q…Q 裡；再套用先拿掉舊的（`hfStrip`），〔移除全部〕全部拿掉。內容裡也有標記：記號是 `/PDFE_HF BMC … EMC`，包住原內容的是 `/PDFE_HFq MP q` … `Q /PDFE_HFQ MP`，所以其他編輯把串流合成一個之後（`appendPageContent`、隱藏文字等）`hfCut` 照樣切得掉。字型、透明度用固定名字 `PDFE_HFF`／`PDFE_HFG` 直接放進頁面的 Resources（`hfRes`；不用 pdf-lib 的 `newFontDictionary`：它每次都會再包一層 q…Q，名字還會加亂碼），拿掉時一起刪。位置依看到的頁面（旋轉頁也正），思源黑體只嵌入用到的字；{頁碼} {總頁數} {日期} {檔名}；範圍：全部／指定／單數／雙數、第一頁不加。浮水印可設字級、顏色、透明度（ExtGState ca）、角度、放在內容下方。設定記在 `pdfeditor.pagemarks.v1`。
 - **分割與合併**（`showSplit`、`showMerge`，〔加頁 ▾〕）：分割每 N 頁／每頁／範圍（`splitRanges`：「1-3, 4-6, 7-」），檔名「原名_第1-3頁.pdf」，用 `export:plan`（rename）不覆蓋任何檔；資料夾預設原檔所在處。合併：開著的分頁與〔加入檔案…〕（Word 檔要先開成分頁；有密碼的、不是 PDF 的拒絕；仍加密的——簽署過的「限制編輯」檔——分割、合併、壓縮都拒絕），↑↓ 調順序，結果開成新分頁「合併.pdf」（未存）。
@@ -742,6 +742,14 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 - 測試：`word-layout.mjs`：用 LibreOffice（`soffice --headless --convert-to pdf`）排版產生的 .docx，和原 PDF 比：每個字（`pdftotext -bbox`）在 3 pt 以內，頁面像素（50 dpi、3×3 模糊）差異大的不到墨量的 5%。`word.mjs`、`open-word.mjs` 一開始把選擇設成 flow（它們測一般段落）。
 - 還沒在真的 Microsoft Word 上看過；Word 的固定行高基準線位置可能和 LibreOffice 差約 0.3 pt。
 
+### 3.9.54 我的最愛、常用文件（v4.28.0）
+- 使用者要「常用文件跟我的最愛，可以自訂快速連結的檔案，點了直接打開」，位置照我建議的：歡迎畫面（我的最愛 → 常用文件 → 最近開啟）、〔開啟 ▾〕→〔我的最愛〕〔常用文件〕、分頁右鍵選單。
+- 我的最愛：`favFiles`／`saveFavs`／`addFav`／`dropFav`／`toggleFav`，存 `pdfeditor.favs.v1`（`[{path, name}]`，`name` 空＝用檔名，最多 50），**會匯出**（不在 `SETTINGS_SKIP`）。`showFavorites`：✎ 改名（就地換成 input，Enter／離開存、Esc 不改，空白＝回檔名）、↑↓、★ 移除、〔＋ 加入檔案…〕（`addFavFiles` 用 `DESK.openDialog`）。
+- 常用文件：`addRecent` 也呼叫 `countUse`，次數記在 `pdfeditor.usage.v1`（`{key: {path, n, t}}`，Windows 路徑 key 小寫，最多 100 筆），在 `SETTINGS_SKIP`。`freqFiles`：n ≥ 2、不含我的最愛，次數多的在前；歡迎畫面列前 5 個（`FREQ_WEL`），`showFrequent` 列全部（〔清除紀錄〕）。
+- 列表共用 `recentRows(list, kind)`（kind：recent／freq／fav → `data-recent`／`data-freq`／`data-fav`，每行前面有 ☆／★ `.rf-star`）與 `recentClick(e, lists, before, after)`。`openRecent(p, kind)`：檔案不在時 recent／freq 照舊提示並移除；fav 用 `favGone` 問「從我的最愛移除／重新找檔案…」，重新找的保留位置與名稱。`markGone` 非同步把不在的我的最愛標灰（`.rf-gone`）；視窗回到前景（`focus`）且歡迎畫面顯示時重畫一次。
+- 分頁右鍵（`showTabMenu`）：有 `handle.path`（不是復原的）就有「加入我的最愛／從我的最愛移除」。
+- 測試：`favorites.mjs` **不用 Electron**：在 Playwright 的 Chromium 開 `app/index.html`，`window.desktop` 換成替身（假磁碟 `__FS`、開檔對話框回傳 `__pick`、`readFile` 給 sample.pdf）。找不到 Chromium 會說 skipped（可設 `PW_CHROMIUM`）。這版是在沒辦法下載 Electron 的環境做的，Electron 的全套測試沒有跑。
+
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
 - 檢視列（v1.0.25）：`#viewbar` 的項目不會被壓縮（`flex-shrink:0`）。`fitViewbar()`（ResizeObserver）在放不下時依序加上 `c1`～`c5`：拿掉「縮放」「檢視」小標籤、縮放按鈕只留圖示、檢視模式只留圖示（「封面單獨」→「封面」）、輔助工具與圖層只留圖示、縮小間距；還是放不下就用滾輪左右捲動（`wheelSideways`，和上方工具列共用）。按鈕文字包在 `<span class="vt">` 裡，新增按鈕時也要這樣包。
@@ -831,6 +839,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | searchable-pdf | 可搜尋 PDF：選單與視窗、一步復原、文字位置與整行、略過有字／空白頁、轉向與歪斜頁、直書、pdftotext 讀得到、不重複加字、重新辨識與頁首頁尾、停止、批次 |
 | ann-list | 註解清單：頁碼順序、標示的字、顏色、回覆、作者／類型／搜尋／時間排序、點選跳頁選取、刪除後更新、匯出 txt／csv（BOM、只匯出篩選的）／摘要 PDF（沒有缺字）|
 | deskew | 扶正掃描頁：歪斜與黑邊的量測、只處理掃描頁、圖片不變、黑邊變白、裁而不轉、轉向的頁面、再做一次、停止、目前這頁、批次 |
+| favorites | 我的最愛、常用文件：歡迎畫面三區、☆／★、次數排序且不含我的最愛、開啟選單、分頁右鍵、加入檔案、改名／排序／Esc／空白名稱、找不到變灰與重新找檔案／移除、匯出設定只帶我的最愛、清除紀錄（Chromium＋替身，不用 Electron）|
 | word-layout | 轉存 Word 保留原本版面：每行一個文字方塊、表格每格分開、樣式與顏色、斜放的字留在背景、頁面大小；LibreOffice 排版後每個字在 3 pt 內、像素相近；記住選擇、一般段落照舊 |
 | office-main | word.js 的 officeToPdf：種類、PowerPoint 與 Excel 腳本、副本、有密碼的 zip 格式直接說（權限保護檔、改名的舊檔不算）、程式忙碌的訊息、取消與逾時關掉對的程式（有視窗的不關）|
 | ocr | 文字辨識：PDF 文字一字不差、剪貼簿內容、乾淨掃描（橫書、直書）與低品質掃描的辨識率、強制影像辨識、Esc 關閉 |
@@ -942,6 +951,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | 4.25.0 | 可搜尋 PDF（看不見的文字層，見 3.9.50）、註解清單（篩選、排序、匯出，見 3.9.51）|
 | 4.26.0 | 扶正掃描頁、去除黑邊（`writeDeskew`，見 3.9.52）|
 | 4.27.0 | 轉存 Word 保留原本版面（`wordLayoutSection`，見 3.9.53）|
+| 4.28.0 | 我的最愛、常用文件（見 3.9.54）|
 
 ---
 

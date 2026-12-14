@@ -607,6 +607,18 @@ svg.dsvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;ov
 .rf-t{font-size:11px;opacity:.65;white-space:nowrap}
 .rf-x{border:0;background:none;color:inherit;opacity:.5;cursor:pointer;font-size:15px;padding:2px 8px}
 .rf-x:hover{opacity:1}
+.rf-x:disabled{opacity:.2;cursor:default}
+.recent-wel{max-height:48vh;overflow:auto}
+.rf-hb{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:2px}
+.recent-wel .rf-h:not(:first-child){margin-top:10px}
+.rf-lk{border:0;background:none;color:var(--seal-ink,inherit);font:inherit;font-size:12px;cursor:pointer;padding:2px 6px;border-radius:4px}
+.rf-lk:hover{background:rgba(127,127,127,.15)}
+.rf-none{font-size:12px;opacity:.55;padding:2px 8px 4px}
+.rf-star{border:0;background:none;color:inherit;opacity:.35;cursor:pointer;font-size:15px;padding:2px 0 2px 6px;line-height:1}
+.rf-star.on{color:#e0a100;opacity:1}
+.rf-row:hover .rf-star{opacity:.8}.rf-row:hover .rf-star.on{opacity:1}
+.rf-gone .rf-open{opacity:.45}.rf-gone .rf-open b{text-decoration:line-through}
+.rf-name{flex:1;min-width:0;font:inherit;padding:5px 8px;margin:2px 0}
 .hf-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .hf-row label{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 .page canvas.pc{position:absolute;inset:0;width:100%;height:100%;display:block}
@@ -1710,12 +1722,13 @@ function moveTabTo(from, to){
   active = docs.indexOf(cur); renderTabs();
 }
 function showTabMenu(e, d){
-  const can = !!(DESK && DESK.win);
-  ctx.innerHTML = `<div class="hd">${esc(docField(d, 'name'))}</div>${can ? `<button data-tw="move">${icon('open')}移到新視窗</button><button data-tw="tile">${icon('vTwo')}在新視窗左右並排</button><hr>` : ''}<button data-tw="close">${icon('trash')}關閉分頁</button>`;
+  const can = !!(DESK && DESK.win), h = docField(d, 'handle'), fp = DESK && h && h.path && !h.recovered ? h.path : '';
+  ctx.innerHTML = `<div class="hd">${esc(docField(d, 'name'))}</div>${fp ? `<button data-tw="fav">${isFav(fp) ? '☆ 從我的最愛移除' : '★ 加入我的最愛'}</button><hr>` : ''}${can ? `<button data-tw="move">${icon('open')}移到新視窗</button><button data-tw="tile">${icon('vTwo')}在新視窗左右並排</button><hr>` : ''}<button data-tw="close">${icon('trash')}關閉分頁</button>`;
   ctx.dataset.for = 'tm'; ctx.style.display = 'block'; ctxShownAt = performance.now();
   ctx.style.left = Math.max(8, Math.min(e.clientX, innerWidth - ctx.offsetWidth - 8)) + 'px'; ctx.style.top = Math.max(8, Math.min(e.clientY, innerHeight - ctx.offsetHeight - 8)) + 'px';
   ctx.onclick = ev => {
     const b = ev.target.closest('[data-tw]'); if (!b) return; hideCtx();
+    if (b.dataset.tw === 'fav') { toggleFav(fp); return; }
     if (b.dataset.tw === 'close') { const k = docs.indexOf(d); if (k >= 0) closeTab(k); }
     else moveTabToWindow(d, {tile:b.dataset.tw === 'tile'});
   };
@@ -2017,14 +2030,14 @@ async function showFileInfo(){
     {label:'關閉', value:null, primary:true}]});
 }
 /* 最近開啟的檔案: files opened from the disk (PDF, Word, PowerPoint, Excel), newest first, at most 15 — in 開啟 ▾ → 最近開啟 and on the
-   welcome screen. Kept on this computer only (localStorage; not in an exported settings file: SETTINGS_SKIP). */
+   welcome screen (under 我的最愛 and 常用文件, below). Kept on this computer only (localStorage; not in an exported settings file: SETTINGS_SKIP). */
 const RECENT_KEY = 'pdfeditor.recent.v1', RECENT_MAX = 15;
 function recentFiles(){
   try { const r = JSON.parse(localStorage.getItem(RECENT_KEY)); return Array.isArray(r) ? r.filter(x => x && typeof x.path === 'string' && x.path) : []; } catch (_) { return []; }
 }
 function saveRecent(list){ try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, RECENT_MAX))); } catch (_) {} paintRecentWelcome(); }
 const baseName = p => String(p).split(/[\\/]/).pop(), folderOf = p => String(p).replace(/[\\/][^\\/]*$/, '');
-function addRecent(p){ saveRecent([{path:p, name:baseName(p), t:Date.now()}, ...recentFiles().filter(x => !samePath(x.path, p))]); }
+function addRecent(p){ countUse(p); saveRecent([{path:p, name:baseName(p), t:Date.now()}, ...recentFiles().filter(x => !samePath(x.path, p))]); }
 function dropRecent(p){ saveRecent(recentFiles().filter(x => !samePath(x.path, p))); }
 function whenText(t){
   const d = new Date(t), now = new Date(), pad = n => String(n).padStart(2, '0'), hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -2032,35 +2045,172 @@ function whenText(t){
   const y = new Date(now); y.setDate(now.getDate() - 1); if (d.toDateString() === y.toDateString()) return '昨天 ' + hm;
   return `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
 }
-// the rows of a list (data-recent: its place in the list): a click opens it, × takes it off the list
-function recentRows(list){
-  return list.map((r, k) => `<div class="rf-row" data-recent="${k}"><button class="rf-open" title="${esc(r.path)}"><b>${esc(r.name)}</b><span class="rf-dir">${esc(folderOf(r.path))}</span></button><span class="rf-t">${esc(whenText(r.t))}</span><button class="rf-x" title="從清單移除">×</button></div>`).join('');
+// the rows of a list (data-recent / data-freq / data-fav: its place in the list): a click opens it, ☆ puts it in 我的最愛 (★ takes it
+// out), × takes it off the list
+function recentRows(list, kind = 'recent'){
+  const favs = favFiles();
+  return list.map((r, k) => {
+    const fav = kind === 'fav' || favs.some(f => samePath(f.path, r.path)), side = kind === 'freq' ? `開過 ${r.n} 次` : kind === 'recent' ? whenText(r.t) : '';
+    return `<div class="rf-row" data-${kind}="${k}"><button class="rf-star${fav ? ' on' : ''}" title="${fav ? '從我的最愛移除' : '加入我的最愛'}">${fav ? '★' : '☆'}</button>`
+      + `<button class="rf-open" title="${esc(r.path)}"><b>${esc(kind === 'fav' ? favLabel(r) : r.name)}</b><span class="rf-dir">${esc(folderOf(r.path))}</span></button>`
+      + (side ? `<span class="rf-t">${esc(side)}</span>` : '') + (kind === 'fav' ? '' : `<button class="rf-x" title="從清單移除">×</button>`) + '</div>';
+  }).join('');
 }
-function recentClick(e, list, before){
-  const row = e.target.closest('[data-recent]'); if (!row) return;
-  const r = list[+row.dataset.recent]; if (!r) return;
-  if (e.target.closest('.rf-x')) { dropRecent(r.path); row.style.display = 'none'; return; }
-  if (e.target.closest('.rf-open')) { if (before) before(); openRecent(r.path); }
+// lists: {recent, freq, fav} (the lists the rows were made from); after: what to do once a row was changed (paint again)
+function recentClick(e, lists, before, after){
+  const row = e.target.closest('[data-recent],[data-freq],[data-fav]'); if (!row) return;
+  const kind = row.dataset.recent != null ? 'recent' : row.dataset.freq != null ? 'freq' : 'fav', r = (lists[kind] || [])[+row.dataset[kind]]; if (!r) return;
+  if (e.target.closest('.rf-star')) { toggleFav(r.path); if (after) after(); return; }
+  if (e.target.closest('.rf-x')) { if (kind === 'freq') dropUse(r.path); else dropRecent(r.path); row.style.display = 'none'; if (after) after(); return; }
+  if (e.target.closest('.rf-open')) { if (before) before(); openRecent(r.path, kind); }
 }
-async function openRecent(p){
-  if (DESK && DESK.fileExists && !(await DESK.fileExists(p))) { dropRecent(p); toast('找不到這個檔案（可能已被移動或刪除），已從最近開啟的清單移除：' + baseName(p), 'err'); return; }
+async function openRecent(p, kind = 'recent'){
+  if (DESK && DESK.fileExists && !(await DESK.fileExists(p))) {
+    if (kind === 'fav') { await favGone(p); return; }
+    dropRecent(p); dropUse(p);
+    toast(`找不到這個檔案（可能已被移動或刪除），已從${kind === 'freq' ? '常用文件' : '最近開啟'}的清單移除：` + baseName(p), 'err'); return;
+  }
   queueOpenPath(p);
+}
+// a file in 我的最愛 no longer there: take it off, or find it again (it keeps its place and its name)
+async function favGone(p){
+  const f = favFiles().find(x => samePath(x.path, p)); if (!f) return;
+  const v = await openModal({title:'找不到這個檔案', body:`<div style="max-width:480px">「${esc(favLabel(f))}」不在原本的位置了（可能已被移動、改名或刪除）：<div class="rf-dir" style="margin-top:6px;word-break:break-all">${esc(p)}</div></div>`,
+    buttons:[{label:'從我的最愛移除', value:'drop'}, {label:'重新找檔案…', value:'find', primary:true}, {label:'取消', value:null}]});
+  if (v === 'drop') { dropFav(p); toast('已從我的最愛移除：' + favLabel(f)); return; }
+  if (v !== 'find') return;
+  const list = await DESK.openDialog(), np = Array.isArray(list) ? list[0] : list; if (!np) return;
+  const all = favFiles(), k = all.findIndex(x => samePath(x.path, p)); if (k < 0) return;
+  if (all.some((x, j) => j !== k && samePath(x.path, np))) all.splice(k, 1); else all[k] = {path:np, name:f.name};
+  saveFavs(all); dropRecent(p); queueOpenPath(np);
+}
+// files the person picks go into 我的最愛 (also ones never opened here)
+async function addFavFiles(){
+  if (!DESK) return 0;
+  const list = await DESK.openDialog(); let n = 0, dup = 0;
+  for (const p of (Array.isArray(list) ? list : list ? [list] : [])) { if (isFav(p)) dup++; else if (addFav(p)) n++; }
+  if (n || dup) toast(n ? `已加入我的最愛：${n} 個檔案` + (dup ? `（${dup} 個本來就在裡面）` : '') : '選的檔案本來就在我的最愛裡');
+  return n;
+}
+// files in 我的最愛 no longer there are shown grey (checked once each time the list is painted)
+function markGone(box, list){
+  if (!DESK || !DESK.fileExists) return;
+  list.forEach((f, k) => DESK.fileExists(f.path).then(ok => { const row = box.querySelector(`[data-fav="${k}"]`); if (row && !ok) { row.classList.add('rf-gone'); row.querySelector('.rf-open').title = '找不到這個檔案：' + f.path; } }, () => {}));
 }
 function paintRecentWelcome(){
   const box = $('#recentWel'); if (!box) return;
-  const list = DESK ? recentFiles().slice(0, 6) : [];
-  box.innerHTML = list.length ? `<div class="rf-h">最近開啟</div>${recentRows(list)}` : '';
-  box.onclick = e => recentClick(e, list);
+  if (!DESK) { box.innerHTML = ''; return; }
+  const lists = {fav:favFiles(), freq:freqFiles().slice(0, FREQ_WEL), recent:recentFiles().slice(0, 6)};
+  const any = lists.fav.length || lists.freq.length || lists.recent.length;
+  box.innerHTML = !any ? '' : `<div class="rf-h rf-hb"><span>★ 我的最愛</span><span><button class="rf-lk" data-fa="add" title="選電腦上的檔案加入我的最愛">＋ 加入檔案…</button>${lists.fav.length ? '<button class="rf-lk" data-fa="manage" title="改名稱、調整順序、移除">管理…</button>' : ''}</span></div>`
+    + (lists.fav.length ? recentRows(lists.fav, 'fav') : '<div class="rf-none">點檔案旁邊的 ☆ 就能加入，之後在這裡點一下就打開</div>')
+    + (lists.freq.length ? `<div class="rf-h">常用文件</div>${recentRows(lists.freq, 'freq')}` : '')
+    + (lists.recent.length ? `<div class="rf-h">最近開啟</div>${recentRows(lists.recent)}` : '');
+  markGone(box, lists.fav);
+  box.onclick = async e => {
+    const a = e.target.closest('[data-fa]');
+    if (a) { if (a.dataset.fa === 'add') await addFavFiles(); else showFavorites(); return; }
+    recentClick(e, lists, null, paintRecentWelcome);
+  };
 }
 async function showRecent(){
   if (!DESK) { toast('最近開啟的檔案只在電腦版程式裡有'); return; }
   const list = recentFiles(), body = document.createElement('div'), none = '<div class="empty-note">還沒有開啟過檔案</div>';
   body.style.cssText = 'width:min(560px,80vw);max-height:60vh;overflow:auto';
-  body.innerHTML = list.length ? recentRows(list) : none;
-  body.onclick = e => recentClick(e, list, () => closeModal(null));
+  const paint = () => { body.innerHTML = list.length ? recentRows(list) : none; };
+  paint();
+  body.onclick = e => recentClick(e, {recent:list}, () => closeModal(null), () => { if (e.target.closest('.rf-star')) paint(); });
   await openModal({title:'最近開啟的檔案', body, buttons:[
-    {label:'清除全部', handler:() => { saveRecent([]); body.innerHTML = none; return undefined; }},
+    {label:'清除全部', handler:() => { saveRecent([]); list.length = 0; body.innerHTML = none; return undefined; }},
     {label:'關閉', value:null, primary:true}]});
+}
+async function showFrequent(){
+  if (!DESK) { toast('常用文件只在電腦版程式裡有'); return; }
+  const body = document.createElement('div'), none = '<div class="empty-note">還沒有常用的檔案（開過兩次以上的檔案會列在這裡，最常開的在最上面；已經在我的最愛裡的不重複列出）</div>';
+  body.style.cssText = 'width:min(560px,80vw);max-height:60vh;overflow:auto';
+  let list = [];
+  const paint = () => { list = freqFiles(); body.innerHTML = list.length ? recentRows(list, 'freq') : none; };
+  paint();
+  body.onclick = e => recentClick(e, {freq:list}, () => closeModal(null), paint);
+  await openModal({title:'常用文件', body, buttons:[
+    {label:'清除紀錄', handler:() => { saveUsage({}); paint(); paintRecentWelcome(); return undefined; }},
+    {label:'關閉', value:null, primary:true}]});
+}
+// 我的最愛: open one, give it a name of its own (✎), move it up or down, take it off; ＋ 加入檔案…
+async function showFavorites(){
+  if (!DESK) { toast('我的最愛只在電腦版程式裡有'); return; }
+  const body = document.createElement('div');
+  body.style.cssText = 'width:min(600px,84vw);max-height:60vh;overflow:auto';
+  let list = [];
+  const paint = () => {
+    list = favFiles();
+    body.innerHTML = list.length ? list.map((f, k) => `<div class="rf-row" data-fav="${k}"><button class="rf-star on" title="從我的最愛移除">★</button>`
+      + `<button class="rf-open" title="${esc(f.path)}"><b>${esc(favLabel(f))}</b><span class="rf-dir">${esc(f.name ? baseName(f.path) + '　·　' : '')}${esc(folderOf(f.path))}</span></button>`
+      + `<button class="rf-x" data-ren title="改顯示的名稱">✎</button><button class="rf-x" data-up title="往上"${k ? '' : ' disabled'}>↑</button><button class="rf-x" data-down title="往下"${k < list.length - 1 ? '' : ' disabled'}>↓</button></div>`).join('')
+      : '<div class="empty-note">我的最愛還沒有檔案。按「＋ 加入檔案…」選電腦上的檔案，或在最近開啟、常用文件、分頁上按右鍵加入。</div>';
+    markGone(body, list);
+  };
+  const move = (k, d) => { const all = favFiles(); if (k + d < 0 || k + d >= all.length) return; [all[k], all[k + d]] = [all[k + d], all[k]]; saveFavs(all); paint(); };
+  const rename = (row, k) => {
+    const f = list[k], open = row.querySelector('.rf-open'); if (!f || !open) return;
+    const inp = document.createElement('input'); inp.type = 'text'; inp.className = 'rf-name'; inp.value = favLabel(f); inp.placeholder = baseName(f.path); inp.spellcheck = false;
+    open.replaceWith(inp); inp.focus(); inp.select();
+    let done = false;
+    const end = keep => { if (done) return; done = true;
+      if (keep) { const all = favFiles(), j = all.findIndex(x => samePath(x.path, f.path)), v = inp.value.trim(); if (j >= 0) { all[j] = {path:f.path, name:v && v !== baseName(f.path) ? v.slice(0, 120) : ''}; saveFavs(all); } }
+      paint(); };
+    inp.addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); ev.stopPropagation(); end(true); } else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); end(false); } });
+    inp.addEventListener('blur', () => end(true));
+  };
+  body.onclick = e => {
+    const row = e.target.closest('[data-fav]'), k = row ? +row.dataset.fav : -1, f = list[k]; if (!f) return;
+    if (e.target.closest('[data-ren]')) { rename(row, k); return; }
+    if (e.target.closest('[data-up]')) { move(k, -1); return; }
+    if (e.target.closest('[data-down]')) { move(k, 1); return; }
+    if (e.target.closest('.rf-star')) { dropFav(f.path); toast('已從我的最愛移除：' + favLabel(f)); paint(); return; }
+    if (e.target.closest('.rf-open')) { closeModal(null); openRecent(f.path, 'fav'); }
+  };
+  paint();
+  await openModal({title:'我的最愛', body, buttons:[
+    {label:'＋ 加入檔案…', handler:async () => { await addFavFiles(); paint(); return undefined; }},
+    {label:'關閉', value:null, primary:true}]});
+}
+/* 我的最愛 (files the person picked; shown on the welcome screen and in 開啟 ▾ → 我的最愛; a name of their own, their order; in an
+   exported settings file) and 常用文件 (how often each file was opened from the disk, the most opened first; this computer only).
+   A click opens the file; one no longer there asks whether to take it off or find it again. */
+const FAV_KEY = 'pdfeditor.favs.v1', FAV_MAX = 50, USE_KEY = 'pdfeditor.usage.v1', USE_MAX = 100, FREQ_WEL = 5;
+function favFiles(){
+  try { const r = JSON.parse(localStorage.getItem(FAV_KEY)); return Array.isArray(r) ? r.filter(x => x && typeof x.path === 'string' && x.path).map(x => ({path:x.path, name:typeof x.name === 'string' && x.name.trim() ? x.name : ''})) : []; } catch (_) { return []; }
+}
+function saveFavs(list){ try { localStorage.setItem(FAV_KEY, JSON.stringify(list.slice(0, FAV_MAX))); } catch (_) {} paintRecentWelcome(); }
+const isFav = p => favFiles().some(x => samePath(x.path, p));
+const favLabel = f => f.name || baseName(f.path);
+function addFav(p, name = ''){
+  if (!p) return false;
+  const list = favFiles(); if (list.some(x => samePath(x.path, p))) return false;
+  if (list.length >= FAV_MAX) { toast(`我的最愛最多 ${FAV_MAX} 個檔案`, 'err'); return false; }
+  saveFavs([...list, {path:p, name}]); return true;
+}
+function dropFav(p){ saveFavs(favFiles().filter(x => !samePath(x.path, p))); }
+function toggleFav(p){
+  if (isFav(p)) { dropFav(p); toast('已從我的最愛移除：' + baseName(p)); return false; }
+  if (addFav(p)) toast('已加入我的最愛：' + baseName(p)); return true;
+}
+function usageMap(){
+  try { const r = JSON.parse(localStorage.getItem(USE_KEY)); return r && typeof r === 'object' && !Array.isArray(r) ? r : {}; } catch (_) { return {}; }
+}
+function saveUsage(m){
+  const keep = Object.entries(m).filter(([k, v]) => k && v && v.n > 0).sort((a, b) => (b[1].n - a[1].n) || (b[1].t - a[1].t)).slice(0, USE_MAX);
+  try { localStorage.setItem(USE_KEY, JSON.stringify(Object.fromEntries(keep))); } catch (_) {}
+}
+const useKey = p => /^[a-z]:|^\\\\/i.test(p) ? String(p).toLowerCase() : String(p);   // (Windows paths: any letter case is the same file)
+function countUse(p){ const m = usageMap(), k = useKey(p), o = m[k] || {n:0}; m[k] = {path:p, n:o.n + 1, t:Date.now()}; saveUsage(m); }
+function dropUse(p){ const m = usageMap(); delete m[useKey(p)]; saveUsage(m); }
+// the files opened at least twice, the most opened first (ones in 我的最愛 left out: they are listed there)
+function freqFiles(){
+  const favs = favFiles();
+  return Object.values(usageMap()).filter(v => v && typeof v.path === 'string' && v.n >= 2 && !favs.some(f => samePath(f.path, v.path)))
+    .sort((a, b) => (b.n - a.n) || (b.t - a.t)).map(v => ({path:v.path, name:baseName(v.path), n:v.n, t:v.t}));
 }
 /* 自動備份未存檔的修改 (main.js recovery:*): every BK_TICK each document with changes not saved yet whose backup is older
    than its changes is backed up in the program's folder (a large file at most every BK_BIG_MS) — never next to the file.
@@ -6462,6 +6612,8 @@ const actions = {
   settings(){ return openSettings(); },
   fileInfo(){ return showFileInfo(); },
   recent(){ return showRecent(); },
+  favorites(){ return showFavorites(); },
+  frequent(){ return showFrequent(); },
   pageMarks(){ return showPageMarks(); },
   splitPdf(){ return showSplit(); },
   compressPdf(){ return showCompress(); },
@@ -10029,7 +10181,7 @@ document.addEventListener('pointerdown', e => { const m = $('#toolMenu'); if (m.
 const ACTION_MENUS = {
   savem:[{act:'saveAsNew', ic:'save', label:'另存新檔', long:'另存新檔…（存成新的檔案，原檔不變）'}, {act:'saveOver', ic:'save', label:'儲存', long:'儲存（直接覆蓋原本的檔案，原檔會先備份）'}],
   insert:[{tool:'image', ic:'insImg', label:'插入圖片', long:'插入圖片…（也可以把圖片檔拖到頁面上）'}, {tool:'link', ic:'link', label:'連結', long:'連結（網址、本文件的頁面、電子郵件）'}, {act:'imageUrl', ic:'web', label:'網址圖片', long:'從網址插入圖片…'}],   // (new items at the end: the last action is kept by its place)
-  openm:[{act:'open', ic:'open', label:'開啟', long:'開啟檔案…（Ctrl+O）'}, {act:'recent', ic:'open', label:'最近開啟', long:'最近開啟的檔案…'}, {act:'newWindow', ic:'open', label:'新視窗', long:'開新視窗（分頁也可以拉出來成為新視窗，左右並排對照）'}, {act:'imagesToPdf', ic:'insImg', label:'圖片轉PDF', long:'用圖片建立 PDF…'}, {act:'compare', ic:'open', label:'比對版本', long:'和另一個版本比對…'}, {act:'openUrl', ic:'web', label:'從網址', long:'從網址開啟…（Ctrl+Shift+O）'}, {act:'fileInfo', ic:'image', label:'檔案資訊', long:'檔案資訊（開啟花的時間、圖片格式）…'}],
+  openm:[{act:'open', ic:'open', label:'開啟', long:'開啟檔案…（Ctrl+O）'}, {act:'favorites', ic:'open', label:'我的最愛', long:'我的最愛（自己選的檔案，點一下就打開）…'}, {act:'frequent', ic:'open', label:'常用文件', long:'常用文件（最常開的檔案）…'}, {act:'recent', ic:'open', label:'最近開啟', long:'最近開啟的檔案…'}, {act:'newWindow', ic:'open', label:'新視窗', long:'開新視窗（分頁也可以拉出來成為新視窗，左右並排對照）'}, {act:'imagesToPdf', ic:'insImg', label:'圖片轉PDF', long:'用圖片建立 PDF…'}, {act:'compare', ic:'open', label:'比對版本', long:'和另一個版本比對…'}, {act:'openUrl', ic:'web', label:'從網址', long:'從網址開啟…（Ctrl+Shift+O）'}, {act:'fileInfo', ic:'image', label:'檔案資訊', long:'檔案資訊（開啟花的時間、圖片格式）…'}],
   output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'batch', ic:'copy', label:'批次處理', long:'批次處理多個檔案（頁碼浮水印、壓縮、加密、辨識或扶正掃描頁）…'}, {act:'protectPdf', ic:'shield', label:'加密另存', long:'加密另存（設定開啟密碼、限制列印或複製）…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成 Word 檔（.docx，可保留原本版面）…'}, {act:'compressPdf', ic:'toImage', label:'壓縮另存', long:'另存一份比較小的檔案…'}, {act:'ocrPdf', ic:'ocr', label:'可搜尋PDF', long:'可搜尋 PDF：把掃描頁辨識成文字（存檔後可以搜尋、複製）…'}],
   pageAdd:[{act:'addPage', ic:'pageAdd', label:'加頁', long:'加入空白頁…'}, {act:'insertPdf', ic:'pageIns', label:'插入PDF', long:'從 PDF 插入頁面…'}, {tool:'cropPage', ic:'crop', label:'裁切頁面', long:'裁切頁面（拖曳框出要保留的範圍）'}, {act:'pageMarks', ic:'text', label:'頁碼浮水印', long:'頁碼、頁首頁尾、浮水印…'}, {act:'splitPdf', ic:'pageDel', label:'分割', long:'分割成多個 PDF…'}, {act:'mergePdf', ic:'pageIns', label:'合併', long:'合併多個 PDF…'}],
   rotate:[{act:'rotL', ic:'rotL', label:'左轉', long:'向左轉 90°'}, {act:'rotR', ic:'rotR', label:'右轉', long:'向右轉 90°'}, {act:'deskew', ic:'rotR', label:'扶正掃描頁', long:'扶正掃描頁、去除黑邊…'}],
@@ -15956,6 +16108,8 @@ window.addEventListener('drop', e => {
 window.addEventListener('beforeunload', e => { if (anyDirty()) { e.preventDefault(); e.returnValue = ''; } });
 $$('[data-need]').forEach(b => b.disabled = true);
 paintRecentWelcome();   // (the welcome screen at start: the recent files)
+// back to the program: the welcome screen's lists checked again (a file in 我的最愛 moved or deleted meanwhile is shown grey)
+window.addEventListener('focus', () => { const w = $('#welcome'); if (w && w.style.display !== 'none' && !$('#mask').classList.contains('show')) paintRecentWelcome(); });
 if (DESK && DESK.recovery) { DESK.recovery.begin(BK_RUN); setInterval(() => backupTick(), BK_TICK);
   setTimeout(async () => { const info = DESK.win ? await DESK.win.info().catch(() => ({primary:true})) : {primary:true}; if (info.primary) offerRecovery(); }, 1200); }   // (only the first window offers)
 updateUI();
@@ -16135,7 +16289,7 @@ function applyRibbon(){ $('#ribbon').classList.toggle('icons-only', !!RIBBON.ico
 let SET = null;   // the open settings window
 /* 設定檔: the program's settings — the localStorage keys starting with pdfeditor. — saved to a .json file as they are
    stored, and read back (importSettings) */
-const SETTINGS_SKIP = new Set(['pdfeditor.fontcat.v3', 'pdfeditor.fontcat.v2', 'pdfeditor.seenversion.v1', 'pdfeditor.recent.v1']);   // (and the recent files: this computer's paths)   // this computer's font list cache; which version's notes were seen
+const SETTINGS_SKIP = new Set(['pdfeditor.fontcat.v3', 'pdfeditor.fontcat.v2', 'pdfeditor.seenversion.v1', 'pdfeditor.recent.v1', 'pdfeditor.usage.v1']);   // (and the recent files: this computer's paths)   // this computer's font list cache; which version's notes were seen
 function settingsSnapshot(){
   const settings = {}; let read = true;
   try {
@@ -16645,7 +16799,7 @@ window.__pdfapp = {
       groups:[...p.querySelectorAll('.fi-img .fi-grp')].map(g => ({title:(g.querySelector('.fi-h') || {}).textContent || '', rows:[...g.querySelectorAll('.fi-row')].map(row)}))}; },
   fontIdGoogle:(fn, {timeout = 8000, deadline = 12000} = {}) => { FONTID.fetchCss = fn || null; FONTID.timeout = timeout; FONTID.deadline = deadline; },
   fontIdRecent:() => FONTID.recent.map(r => ({...r})),
-  slowOpenAfter:ms => { SLOW_OPEN = ms; }, menuItems:m => (ACTION_MENUS[m] || []).map(x => x.label), backupNow:() => backupTick(true), recentFiles, pageCacheAfter:ms => { PAGE_CACHE_MS = ms; }, closeTab:i => closeTab(i), activeIndex:() => active, splitMin:n => { SPLIT_MIN = n; RW.split.clear(); }, splitPlan:i => splitPlan(i).then(p => p && p.parts.length), readWay:() => READ_WAY, rangeBytes:() => RANGE_BYTES, appendContent:(i, t) => mutate("", doc => appendPageContent(doc, i, t)), styleOf:t => ({...STYLES[t]}), setStyle:(t, v) => { Object.assign(STYLES[t], v); saveStyles(); }, noSnap:() => { VIEW.snap = false; }, toolMenu:m => TOOL_MENUS[m] || [], boxAnnot:async (i, id, nb) => { const a = (await getAnns(i)).find(x => x.id === id); if (a) await commitAnnotBox(i, a, {x:a.x, y:a.y, w:a.w, h:a.h}, nb); }, goPage:i => scrollToPage(i), breakGeo:() => { GEO_DOC = {bytes:S.bytes, p:Promise.reject(new Error('test'))}; GEO_DOC.p.catch(() => {}); },
+  slowOpenAfter:ms => { SLOW_OPEN = ms; }, menuItems:m => (ACTION_MENUS[m] || []).map(x => x.label), backupNow:() => backupTick(true), recentFiles, favFiles, freqFiles, pageCacheAfter:ms => { PAGE_CACHE_MS = ms; }, closeTab:i => closeTab(i), activeIndex:() => active, splitMin:n => { SPLIT_MIN = n; RW.split.clear(); }, splitPlan:i => splitPlan(i).then(p => p && p.parts.length), readWay:() => READ_WAY, rangeBytes:() => RANGE_BYTES, appendContent:(i, t) => mutate("", doc => appendPageContent(doc, i, t)), styleOf:t => ({...STYLES[t]}), setStyle:(t, v) => { Object.assign(STYLES[t], v); saveStyles(); }, noSnap:() => { VIEW.snap = false; }, toolMenu:m => TOOL_MENUS[m] || [], boxAnnot:async (i, id, nb) => { const a = (await getAnns(i)).find(x => x.id === id); if (a) await commitAnnotBox(i, a, {x:a.x, y:a.y, w:a.w, h:a.h}, nb); }, goPage:i => scrollToPage(i), breakGeo:() => { GEO_DOC = {bytes:S.bytes, p:Promise.reject(new Error('test'))}; GEO_DOC.p.catch(() => {}); },
   rw:{stats:() => ({...RW.stats, worker:RW.ok && !!RW.w}), fail:why => rwFail(why || 'test'), probe:rwProbe}, detectImages,
   S, setTool, renderForExport, renderRegion, setTheme, setPageColor, actions, scrollToPage, makeSample, pageChars:i => pageChars(i), getAnns, TBE:() => TBE && {i:TBE.i, html:TBE.el.innerHTML}, sel:() => AS && {id:AS.a.id, sub:AS.a.subtype, box:AS.box, rot:AS.rot || 0}, annRot, recolorShape, pdfeBlocks, applyTextFormat, textItems:i => pageTextItems(i), readRegion, ocrText:() => OCR.panel && OCR.panel.querySelector('.ocr-tx').value, ocrBox:() => OCR.box, tidyOcr, denoiseCanvas, ocrPrep, inkHeight:(img, m) => inkHeight(inkMask(img, m)), ocrImage,
   fontCat:() => ({ok:FONTCAT.ok, fams:FONTCAT.fams.map(f => ({...f}))}), fontLoad:loadFontCatalog,
