@@ -35,7 +35,7 @@ await Ev(() => { window.__pick = ['C:\\docs\\輕量.pdf']; window.__pdfapp.actio
 const set = (sel, v) => Ev(([sel, v]) => { const el = document.querySelector(sel); if (el.type === 'radio' || el.type === 'checkbox') el.checked = !!v; else el.value = v; el.dispatchEvent(new Event('change', {bubbles:true})); }, [sel, v]);
 const press = label => Ev(l => [...document.querySelectorAll('#modal .mf button')].find(b => b.textContent.trim() === l).click(), label);
 const modal = () => Ev(() => document.querySelector('#mask').classList.contains('show') ? {title:document.querySelector('#modal .mh').textContent, text:document.querySelector('#modal .mb').textContent} : null);
-const saved = async () => { const s = await Ev(() => window.__saved || null); return s && {name:s.name, bytes:new Uint8Array(s.data)}; };
+const saved = async () => { const s = await Ev(() => window.__saved ? {name:window.__saved.name, data:Array.from(window.__saved.data)} : null); return s && {name:s.name, bytes:new Uint8Array(s.data)}; };
 const pdfjs = await import('../../node_modules/pdfjs-dist/legacy/build/pdf.mjs');
 const textOf = async b => { const d = await pdfjs.getDocument({data:b.slice(), verbosity:0}).promise; return (await (await d.getPage(1)).getTextContent()).items.map(t => t.str).join(' '); };
 const info = async b => { const d = await PDFDocument.load(b), p = d.getPage(0).node, xo = p.Resources().lookup(N('XObject')), im = xo.lookup(N(xo.keys()[0].asString().slice(1)));

@@ -2907,10 +2907,12 @@ async function compressFlat(preset, step){
    are). 保留文字: pictures larger than the chosen quality needs made smaller (compressKeep), or none (只做無損的輕量化);
    每頁轉成一張圖: smallest, text no longer selectable. 輕量化 (slimDoc): page thumbnails and other programs' private
    data taken out, streams stored without compression deflated, objects nothing uses dropped (pruneUnused) — what the
-   pages show stays exactly the same. How much smaller is shown before it is saved. The choices are remembered. */
+   pages show stays exactly the same. 壓到指定大小以下 (MB): the best quality that fits (compressToTarget). How much smaller
+   is shown before it is saved. The choices are remembered. */
 const COMPRESS_KEY = 'pdfeditor.compress.v1';
 function compressPrefs(){
-  try { const v = JSON.parse(localStorage.getItem(COMPRESS_KEY)) || {}; return {flat:!!v.flat, q:COMPRESS[v.q] || v.q === 'none' ? v.q : 'print', slim:v.slim !== false}; } catch (_) { return {flat:false, q:'print', slim:true}; }
+  const d = {flat:false, q:'print', slim:true, tgt:false, mb:25};
+  try { const v = JSON.parse(localStorage.getItem(COMPRESS_KEY)) || {}; return {flat:!!v.flat, q:COMPRESS[v.q] || v.q === 'none' ? v.q : 'print', slim:v.slim !== false, tgt:!!v.tgt, mb:v.mb > 0 ? +v.mb : 25}; } catch (_) { return d; }
 }
 const deflateBytes = async bytes => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
 // lossless: page thumbnails (/Thumb) and other programs' private data (/PieceInfo, e.g. Illustrator's copy of the artwork)
@@ -2928,49 +2930,98 @@ async function slimDoc(doc){
   }
   return n;
 }
+// one compressed copy (bytes): flat — each page one picture at preset; else the document with its pictures made smaller to
+// preset (null: pictures left as they are) and, slim, 輕量化
+async function compressOnce(flat, preset, slim, step){
+  if (flat) return (await compressFlat(preset, step)).save({useObjectStreams:true});
+  const src = await PDFDocument.load(S.bytes, {ignoreEncryption:true, updateMetadata:false});
+  if (src.isEncrypted) throw Object.assign(new Error(LOCKED_MSG), {locked:true});
+  if (preset) await compressKeep(src, preset, step);
+  if (slim && !S.signed) { step('輕量化…'); await slimDoc(src); }
+  step('整理檔案…'); let bytes = await src.save({useObjectStreams:true}); if (slim) bytes = await pruneUnused(bytes);
+  return bytes;
+}
+// 壓到指定大小以下: the best quality whose copy is limit bytes or less. 保留文字 first tries the pictures as they are (only
+// 輕量化), then pictures from 300 dpi / JPEG 85% down to 60 dpi / 40%; 每頁轉成一張圖 from 150 dpi / 75% down to 40 dpi /
+// 35%. The strongest is tried first (out of reach: that one comes back with missed), then the level is halved, up to nine
+// tries, stopping once a copy is within 3% under the limit (as close to it as it gets: an upload limit used to the full).
+// Returns {bytes, preset, missed}
+const compressLevel = (flat, l) => flat ? {dpi:Math.round(150 - 110 * l), q:+(.75 - .4 * l).toFixed(2)} : {dpi:Math.round(300 - 240 * l), q:+(.85 - .45 * l).toFixed(2)};
+async function compressToTarget(flat, slim, limit, step){
+  let n = 0;
+  const run = async p => { n++; return compressOnce(flat, p, slim, t => step(`第 ${n} 次嘗試：${t}`)); };
+  if (!flat) { const b = await run(null); if (b.length <= limit) return {bytes:b, preset:null}; }
+  const strong = compressLevel(flat, 1), bs = await run(strong);
+  if (bs.length > limit) return {bytes:bs, preset:strong, missed:true};
+  let lo = 0, hi = 1, best = {bytes:bs, preset:strong};
+  for (let k = 0; k < 9 && best.bytes.length < limit * .97; k++) {
+    const mid = (lo + hi) / 2, p = compressLevel(flat, mid), b = await run(p);
+    if (b.length <= limit) { best = {bytes:b, preset:p}; hi = mid; } else lo = mid;
+  }
+  return best;
+}
 async function showCompress(){
   if (!(await readyToSave())) return;
   if (S.signed && !(await confirmDlg('這份文件有數位簽章', '壓縮另存會重寫整個檔案，新檔裡的數位簽章會失效（原檔不受影響）。仍要壓縮另存？', '仍要壓縮'))) return;
-  const pr = compressPrefs(), body = document.createElement('div'); body.style.cssText = 'width:min(540px,86vw);display:grid;gap:10px';
+  const pr = compressPrefs(), body = document.createElement('div'); body.style.cssText = 'width:min(560px,86vw);display:grid;gap:10px';
   body.innerHTML = `<div>「${esc(S.name)}」目前 ${fmtBytes(S.bytes.length)}。另存一份比較小的檔案（目前的文件和原檔都不會改變）：</div>
     <label class="set-opt"><input type="radio" name="cpm" id="cpKeep"${pr.flat ? '' : ' checked'}> 保留文字：只把過大的圖片縮小（建議）</label>
     <label class="set-opt"><input type="radio" name="cpm" id="cpFlat"${pr.flat ? ' checked' : ''}> 每頁轉成一張圖：檔案最小，但文字不能再選取或搜尋</label>
-    <label>圖片品質 <select id="cpQ"><option value="none">不縮小圖片（畫質完全不變）</option>${Object.entries(COMPRESS).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('')}</select></label>
+    <label class="set-opt"><input type="checkbox" id="cpTgt"${pr.tgt ? ' checked' : ''}> 壓到指定大小以下：<input id="cpMB" type="number" min="0.1" step="0.1" value="${pr.mb}" style="width:84px" class="ex-in"> MB（自動選畫質，盡量貼近這個大小）</label>
+    <label id="cpQRow">圖片品質 <select id="cpQ"><option value="none">不縮小圖片（畫質完全不變）</option>${Object.entries(COMPRESS).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('')}</select></label>
     <label class="set-opt"><input type="checkbox" id="cpSlim"${pr.slim ? ' checked' : ''}> 輕量化：移除頁面縮圖、其他軟體留下的編輯資料和用不到的內容（看起來完全一樣）</label>
     <div class="note" id="cpNote"></div>`;
   const q = sel => body.querySelector(sel), sync = () => {
-    const flat = q('#cpFlat').checked, none = q('#cpQ').querySelector('option[value="none"]');
+    const flat = q('#cpFlat').checked, tgt = q('#cpTgt').checked, none = q('#cpQ').querySelector('option[value="none"]');
     none.disabled = flat; if (flat && q('#cpQ').value === 'none') q('#cpQ').value = 'print';
+    q('#cpQ').disabled = tgt; q('#cpQRow').style.opacity = tgt ? .5 : ''; q('#cpMB').disabled = !tgt;
     q('#cpSlim').disabled = flat;
-    q('#cpNote').textContent = flat ? '每頁會重新畫成一張圖片，書籤以外的連結、表單、註解都會變成圖片的一部分。' : q('#cpQ').value === 'none' ? '圖片不動，只做不影響畫面的輕量化；掃描檔或圖片多的檔案，選一般列印會小很多。' : '頁面上的文字、線條保持清晰，可以選取與搜尋；只有圖片會縮小成適合的解析度。';
+    q('#cpNote').textContent = tgt ? '程式會先只做輕量化，不夠小再逐步縮小圖片，找出壓到這個大小以下、畫質最好的版本（大檔案要試幾次，會花一點時間）。1 MB 以 1,000,000 位元組計算（上傳平台常用的算法，比 Windows 顯示的算法嚴格），上傳時不會超過。'
+      : flat ? '每頁會重新畫成一張圖片，書籤以外的連結、表單、註解都會變成圖片的一部分。' : q('#cpQ').value === 'none' ? '圖片不動，只做不影響畫面的輕量化；掃描檔或圖片多的檔案，選一般列印會小很多。' : '頁面上的文字、線條保持清晰，可以選取與搜尋；只有圖片會縮小成適合的解析度。';
   };
   q('#cpQ').value = pr.flat && pr.q === 'none' ? 'print' : pr.q;
-  body.addEventListener('change', sync); sync();
-  const v = await openModal({title:'壓縮另存', body, buttons:[{label:'取消', value:null}, {label:'壓縮另存', primary:true, handler:() => ({flat:q('#cpFlat').checked, q:q('#cpQ').value, slim:q('#cpSlim').checked})}]});
+  body.addEventListener('change', sync); body.addEventListener('input', e => { if (e.target.id === 'cpMB') { q('#cpTgt').checked = true; sync(); } }); sync();
+  const v = await openModal({title:'壓縮另存', body, buttons:[{label:'取消', value:null}, {label:'壓縮另存', primary:true, handler:() => {
+    const r = {flat:q('#cpFlat').checked, q:q('#cpQ').value, slim:q('#cpSlim').checked, tgt:q('#cpTgt').checked, mb:+q('#cpMB').value};
+    if (r.tgt && !(r.mb > 0)) { toast('請輸入要壓到幾 MB 以下（大於 0 的數字）', 'err'); return undefined; }
+    if (!r.tgt) r.mb = compressPrefs().mb;
+    return r; }}]});
   if (!v) return;
   try { localStorage.setItem(COMPRESS_KEY, JSON.stringify(v)); } catch (_) {}
-  if (!v.flat && v.q === 'none' && !v.slim) { toast('沒有選要做的壓縮：請選圖片品質，或勾選輕量化', 'err'); return; }
-  const preset = COMPRESS[v.q] || COMPRESS.print, before = S.bytes.length, base = S.name.replace(/\.pdf$/i, ''), ver = S.version, d0 = activeDoc();
-  busy(true, '壓縮中…');
-  let bytes;
-  try {
-    const step = t => busy(true, t);
-    if (v.flat) bytes = await (await compressFlat(preset, step)).save({useObjectStreams:true});
-    else {
-      const src = await PDFDocument.load(S.bytes, {ignoreEncryption:true, updateMetadata:false}); if (src.isEncrypted) { busy(false); toast(LOCKED_MSG, 'err'); return; }
-      if (COMPRESS[v.q]) await compressKeep(src, preset, step);
-      if (v.slim && !S.signed) { step('輕量化…'); await slimDoc(src); }
-      step('整理檔案…'); bytes = await src.save({useObjectStreams:true}); if (v.slim) bytes = await pruneUnused(bytes);
+  if (!v.tgt && !v.flat && v.q === 'none' && !v.slim) { toast('沒有選要做的壓縮：請選圖片品質，或勾選輕量化', 'err'); return; }
+  const before = S.bytes.length, base = S.name.replace(/\.pdf$/i, ''), ver = S.version, d0 = activeDoc(), limit = Math.floor(v.mb * 1e6);   // (upload limits: 1 MB = 1,000,000 bytes, the stricter way)
+  const mb6 = n => n >= 1e5 ? (Math.floor(n / 1e4) / 100).toFixed(2) + ' MB' : (Math.ceil(n / 100) / 10).toFixed(1) + ' KB';   // (sizes against the target: 1,000,000 bytes a MB, 1,000 a KB)
+  if (v.tgt && before <= limit) { toast(`「${S.name}」是 ${mb6(before)}，本來就在 ${v.mb} MB 以下，不需要壓縮`, 'long'); return; }
+  let flat = v.flat, bytes, used = null, missed = false;
+  for (;;) {
+    busy(true, '壓縮中…');
+    try {
+      const step = t => busy(true, t);
+      if (v.tgt) ({bytes, preset:used, missed} = await compressToTarget(flat, v.slim, limit, step));
+      else bytes = await compressOnce(flat, flat ? COMPRESS[v.q] || COMPRESS.print : COMPRESS[v.q] || null, v.slim, step);
+    } catch (e) { busy(false); toast(e && e.locked ? LOCKED_MSG : '壓縮失敗：' + (e.message || e), 'err'); return; }
+    busy(false);
+    if (activeDoc() !== d0 || S.version !== ver) { toast('壓縮時文件有變動，沒有另存；請再壓縮一次', 'err'); return; }
+    if (bytes.length >= before) { toast(v.tgt && before <= limit ? `「${S.name}」本來就在 ${v.mb} MB 以下（${fmtBytes(before)}），壓縮後也沒有變小，所以沒有另存` : '這份檔案已經很精簡，壓縮後沒有變小，所以沒有另存', 'long'); return; }
+    const pct = Math.round((1 - bytes.length / before) * 100), mbTxt = `${v.mb} MB`;
+    const how = used ? `（圖片約 ${used.dpi} dpi、JPEG 品質 ${Math.round(used.q * 100)}%${flat ? '，每頁一張圖' : ''}）` : v.tgt && !flat ? '（圖片沒有縮小，只做了輕量化）' : '';
+    const sizes = v.tgt ? `<div style="font-size:15px">${mb6(before)} → <b>${mb6(bytes.length)}</b>（上限 ${esc(mbTxt)}${missed ? '' : `，用了 ${Math.min(100, Math.floor(bytes.length / limit * 1000) / 10)}%`}）</div><div class="note">${bytes.length.toLocaleString()} 位元組；Windows 檔案總管會顯示成 ${fmtBytes(bytes.length)}（算法不同）。</div>`
+      : `<div style="font-size:15px">${fmtBytes(before)} → <b>${fmtBytes(bytes.length)}</b>${pct > 0 ? `（小了 ${pct}%）` : ''}</div>`;
+    let body2, buttons;
+    if (missed) {
+      body2 = `<div style="max-width:460px;display:grid;gap:8px">${sizes}<div style="color:#c92a2a">壓不到 ${esc(mbTxt)} 以下：${flat ? '每頁轉成一張圖' : '保留文字'}最小只能壓到 ${mb6(bytes.length)}${how}。</div>`
+        + (flat ? '<div>可以把目標大小調大一點，或分割成幾個檔案（〔加頁 ▾〕→〔分割〕）。</div>' : '<div>改用「每頁轉成一張圖」可以更小，但文字不能再選取或搜尋。</div>') + '</div>';
+      buttons = [{label:'取消', value:null}, ...(flat ? [] : [{label:'改用每頁轉成一張圖', value:'flat'}]), {label:'仍要另存這個版本', value:true, primary:flat}];
+    } else {
+      body2 = `<div style="max-width:460px;display:grid;gap:8px">${sizes}${v.tgt ? `<div>已壓到 ${esc(mbTxt)} 以下${how}。</div>` : ''}`
+        + (!v.tgt && pct < 3 ? '<div class="note">這份檔案已經很精簡，壓縮後只小了一點。</div>' : '') + '<div>要另存這份壓縮過的檔案嗎？</div></div>';
+      buttons = [{label:'取消', value:null}, {label:'另存', value:true, primary:true}];
     }
-  } catch (e) { busy(false); toast('壓縮失敗：' + (e.message || e), 'err'); return; }
-  busy(false);
-  if (activeDoc() !== d0 || S.version !== ver) { toast('壓縮時文件有變動，沒有另存；請再壓縮一次', 'err'); return; }
-  if (bytes.length >= before) { toast('這份檔案已經很精簡，壓縮後沒有變小，所以沒有另存', 'long'); return; }
-  const pct = Math.round((1 - bytes.length / before) * 100);
-  const ok = await openModal({title:'壓縮完成', body:`<div style="max-width:440px;display:grid;gap:8px"><div style="font-size:15px">${fmtBytes(before)} → <b>${fmtBytes(bytes.length)}</b>（小了 ${pct}%）</div>`
-    + (pct < 3 ? '<div class="note">這份檔案已經很精簡，壓縮後只小了一點。</div>' : '') + '<div>要另存這份壓縮過的檔案嗎？</div></div>',
-    buttons:[{label:'取消', value:null}, {label:'另存', value:true, primary:true}]});
-  if (!ok) { toast('已取消，沒有另存'); return; }
+    const ok = await openModal({title:missed ? '壓不到指定大小' : '壓縮完成', body:body2, buttons});
+    if (ok === 'flat') { flat = true; continue; }
+    if (!ok) { toast('已取消，沒有另存'); return; }
+    break;
+  }
   const dir = S.handle && S.handle.path ? S.handle.path.replace(/[\\/][^\\/]*$/, '') : '', fn = base + '_壓縮.pdf', orig = S.handle && (S.handle.orig || S.handle.path);
   if (DESK) {
     const where = await DESK.saveAs(dir ? dir + (S.handle.path.includes('\\') ? '\\' : '/') + fn : fn, bytes, {avoid:orig ? [orig] : []});
