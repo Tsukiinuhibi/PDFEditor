@@ -12063,31 +12063,89 @@ async function ocrColumnAcross(best, alt, stale){
 }
 const tessLines = (data, junk = null) => { const out = []; for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) if (!(junk && junk.has(l))) out.push(l); return out; };
 const ocrLineCount = r => tessLines(r.data, r.junk).filter(l => (l.text || '').trim()).length;
-// lines with Chinese read as Latin letters: a word of letters as wide as Chinese characters (each letter 0.7 of the line's
-// height or more) read with little confidence (< 72). Real English is narrower or, when as wide (www, MM, OK), read with
-// 84% or more (measured on Ming-face contracts and on English and mixed lines)
+// Chinese read as something else (English is tried first): Latin letters ("HH AME LEH"), digits or marks ("% 8 %").
+// A word with no Chinese in it (and not only brackets, colons, commas…) read with little confidence (< 72) is taken for
+// Chinese when it is as wide as Chinese characters: each of its characters 0.7 of a Chinese character's width or more, or
+// (one or two characters, not only digits: "%", "5%") the whole word that wide; or, on a line with Chinese, when read with very little confidence (< 40).
+// The width of a Chinese character: the median of those read on the line, else the line's height. Real English is
+// narrower or, when as wide (www, MM, OK), read with 84% or more; real digits are kept (measured on scanned contracts in a
+// Ming face, a bracketed name and phone number among them, and on English and mixed lines)
+const OCR_CJK = /[\u3400-\u9FFF\uF900-\uFAFF]/;
+// a word's characters with their boxes (Tesseract's, else the word's box shared out evenly)
+function ocrSymBoxes(w){
+  const ys = w.symbols || [], W = w.bbox;
+  return ys.map((y, k) => {
+    let bb = y.bbox;
+    if (!bb || bb.x1 - bb.x0 < 2 || bb.x1 < W.x0 - 2 || bb.x0 > W.x1 + 2) { const f0 = k / ys.length, f1 = (k + 1) / ys.length; bb = {x0:W.x0 + (W.x1 - W.x0) * f0, x1:W.x0 + (W.x1 - W.x0) * f1, y0:W.y0, y1:W.y1}; }
+    return {text:y.text, confidence:y.confidence, bbox:bb};
+  });
+}
+const ocrMedian = v => { if (!v.length) return 0; const s = v.slice().sort((a, b) => a - b); return s[s.length >> 1]; };
+const ocrCjkWidth = syms => ocrMedian(syms.filter(y => OCR_CJK.test(y.text)).map(y => y.bbox.x1 - y.bbox.x0));
+function ocrSuspects(l, ref, cjkLine){
+  return (l.words || []).filter(w => {
+    const t = (w.text || '').replace(/\s/g, ''), n = [...t].length, c = w.confidence || 0, wd = w.bbox.x1 - w.bbox.x0;
+    if (!n || OCR_CJK.test(t) || /^[()（）\[\]{}:：;；,，.。、'"`~\-–—]+$/.test(t) || c >= 72) return false;
+    return wd / n >= .7 * ref || n <= 2 && !/^\d+$/.test(t) && wd >= .7 * ref || cjkLine && c < 40;
+  });
+}
+// lines with such words: Map line → its suspect words
 function ocrForeign(data, junk = null){
-  const out = new Set();
+  const out = new Map();
   for (const l of tessLines(data, junk)) {
-    const lh = Math.max(1, l.bbox.y1 - l.bbox.y0);
-    if ((l.words || []).some(w => { const t = (w.text || '').replace(/\s/g, ''); return /[A-Za-z]/.test(t) && (w.confidence || 0) < 72 && (w.bbox.x1 - w.bbox.x0) / [...t].length / lh >= .7; })) out.add(l);
+    const syms = (l.words || []).flatMap(ocrSymBoxes), ref = ocrCjkWidth(syms) || Math.max(1, l.bbox.y1 - l.bbox.y0);
+    const ws = ocrSuspects(l, ref, syms.some(y => OCR_CJK.test(y.text)));
+    if (ws.length) out.set(l, ws);
   }
   return out;
 }
-// best with each of the bad lines swapped for the Chinese-only reading's lines over the same place (when they hold Chinese)
+// best with the lines ocrForeign found read again: a line with no English read with confidence swapped whole for the
+// Chinese-only reading's lines over the same place; on one with English, each run of suspect words swapped for the characters the Chinese-only reading
+// (d2) has over the same place, when those hold Chinese; the rest of the line (English, digits) stays as it was read.
+// The words are judged again with the Chinese reading's character width (it has the Chinese characters the first missed)
 function ocrMergeAlt(best, d2, bad, vert){
-  const alts = tessLines(d2).filter(l => (l.text || '').trim()), swap = new Map();
-  for (const l of bad) {
-    const hit = alts.filter(a => Math.min(a.bbox.y1, l.bbox.y1) - Math.max(a.bbox.y0, l.bbox.y0) > .5 * Math.min(a.bbox.y1 - a.bbox.y0, l.bbox.y1 - l.bbox.y0)
-      && Math.min(a.bbox.x1, l.bbox.x1) > Math.max(a.bbox.x0, l.bbox.x0));
-    if (hit.some(a => /[\u3400-\u9FFF\uF900-\uFAFF]/.test(a.text))) swap.set(l, hit);
+  const alts = tessLines(d2).filter(l => (l.text || '').trim()), all = alts.flatMap(l => (l.words || []).flatMap(ocrSymBoxes)), swap = new Map();
+  for (const l of bad.keys()) {
+    // no English read with confidence on the line (a Chinese line: an address, a bracketed name and phone number): the whole
+    // line as the Chinese reading has it — a misread there can be confident too (之 read as "2" at 80%)
+    if (!(l.words || []).some(w => /[A-Za-z]{2,}/.test(w.text || '') && (w.confidence || 0) >= 72)) {
+      const hit = alts.filter(a => Math.min(a.bbox.y1, l.bbox.y1) - Math.max(a.bbox.y0, l.bbox.y0) > .5 * Math.min(a.bbox.y1 - a.bbox.y0, l.bbox.y1 - l.bbox.y0)
+        && Math.min(a.bbox.x1, l.bbox.x1) > Math.max(a.bbox.x0, l.bbox.x0));
+      if (hit.some(a => OCR_CJK.test(a.text))) swap.set(l, hit.length === 1 ? {...hit[0], text:ocrLineText(hit[0])} : hit.map(a => ({...a, text:ocrLineText(a)})));
+      continue;
+    }
+    // English on it: only the suspect words are swapped
+    const on = all.filter(y => { const cy = (y.bbox.y0 + y.bbox.y1) / 2; return cy >= l.bbox.y0 && cy <= l.bbox.y1; });
+    const own = (l.words || []).flatMap(ocrSymBoxes), ref = ocrCjkWidth(on) || ocrCjkWidth(own) || Math.max(1, l.bbox.y1 - l.bbox.y0);
+    const sus = new Set(ocrSuspects(l, ref, on.some(y => OCR_CJK.test(y.text)) || own.some(y => OCR_CJK.test(y.text))));
+    if (!sus.size) continue;
+    // runs of suspect words next to each other (a character read between two of them belongs to the run)
+    const ws = l.words, runs = [];
+    for (let k = 0; k < ws.length; k++) if (sus.has(ws[k])) { if (runs.length && runs[runs.length - 1].end === k - 1) runs[runs.length - 1].end = k; else runs.push({start:k, end:k}); }
+    const used = new Set(), words = ws.slice(); let text = l.text, cur = 0, changed = false, cut = 0;
+    for (const r of runs) {
+      const x0 = ws[r.start].bbox.x0 - .15 * ref, x1 = ws[r.end].bbox.x1 + .15 * ref;
+      const picks = on.filter(y => !used.has(y) && (y.bbox.x0 + y.bbox.x1) / 2 >= x0 && (y.bbox.x0 + y.bbox.x1) / 2 <= x1).sort((a, b) => a.bbox.x0 - b.bbox.x0);
+      if (!picks.some(y => OCR_CJK.test(y.text))) continue;
+      picks.forEach(y => used.add(y));
+      const i0 = text.indexOf(ws[r.start].text, cur); if (i0 < 0) continue;
+      let i1 = i0;
+      for (let k = r.start; k <= r.end; k++) { const j = text.indexOf(ws[k].text, i1); if (j < 0) { i1 = -1; break; } i1 = j + ws[k].text.length; }
+      if (i1 < 0) continue;
+      const rep = picks.map(y => y.text).join('');
+      text = text.slice(0, i0) + rep + text.slice(i1); cur = i0 + rep.length; changed = true;
+      const bb = {x0:ws[r.start].bbox.x0, x1:ws[r.end].bbox.x1, y0:Math.min(...picks.map(y => y.bbox.y0)), y1:Math.max(...picks.map(y => y.bbox.y1))};
+      words.splice(r.start - cut, r.end - r.start + 1, {text:rep, confidence:picks.reduce((t, y) => t + (y.confidence || 0), 0) / picks.length, bbox:bb, symbols:picks});
+      cut += r.end - r.start;
+    }
+    if (changed) swap.set(l, {...l, text:ocrLineText({text}), words});
   }
   if (!swap.size) return best;
   const data = {...best.data, blocks:(best.data.blocks || []).map(b => ({...b, paragraphs:(b.paragraphs || []).map(p => ({...p, lines:(p.lines || []).flatMap(l => swap.get(l) || [l])}))}))};
   let text = best.text;
-  for (const [l, hit] of swap) text = text.replace(l.text, hit.map(ocrLineText).join(''));
+  for (const [l, nl] of swap) text = text.replace(l.text, [].concat(nl).map(x => x.text).join(''));
   const ls = tessLines(data, best.junk).filter(l => (l.text || '').trim()), n = ls.reduce((t, l) => t + l.text.trim().length, 0);
-  const conf = n ? ls.reduce((t, l) => t + (l.confidence || 0) * l.text.trim().length, 0) / n : best.conf;
+  const conf = n ? ls.reduce((t, l) => t + (l.words || []).reduce((u, w) => u + (w.confidence || 0) * [...(w.text || '')].length, 0), 0) / Math.max(1, ls.reduce((t, l) => t + (l.words || []).reduce((u, w) => u + [...(w.text || '')].length, 0), 0)) : best.conf;
   return {...best, text, data, conf, symbols:ocrSymbols(data, vert, best.junk), weight:ocrWeight(data, best.junk)};
 }
 // a line read again Chinese-only, without a stray mark at its end: a half-width , . after a Chinese character (Chinese
