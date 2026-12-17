@@ -11841,7 +11841,7 @@ async function openDigiSign(i, box){
    tesseract.js + the LSTM builds of tesseract.js-core, language data in app/ocr/lang
    (Traditional Chinese, vertical Traditional Chinese, English).
    ==================================================================== */
-const OCR = {worker:null, langs:'', job:0, panel:null, mark:null, i:-1, box:null, dir:'h', progress:null, reading:0, pr:null};   // reading: the job being read; pr: its progress
+const OCR = {worker:null, alt:null, langs:'', job:0, panel:null, mark:null, i:-1, box:null, dir:'h', progress:null, reading:0, pr:null};   // reading: the job being read; pr: its progress
 async function ocrWorker(langs){
   if (OCR.worker && OCR.langs === langs) return OCR.worker;
   if (OCR.worker) { const w = OCR.worker; OCR.worker = null; try { await w.terminate(); } catch (_) {} }
@@ -11853,6 +11853,9 @@ async function ocrWorker(langs){
   OCR.langs = langs;
   return OCR.worker;
 }
+// the Chinese-only worker for lines the usual reading (English first) took for Latin letters (ocrForeign); made when first
+// needed and kept, like OCR.worker
+function ocrAltWorker(){ return OCR.alt || (OCR.alt = ocrNewWorker(['chi_tra']).catch(e => { OCR.alt = null; throw e; })); }
 // the PDF's own text items inside box (page view coordinates): only the characters inside it (str, a0, a1 cut to them)
 async function pickTextIn(i, box){
   const out = [];
@@ -11988,14 +11991,15 @@ async function readRegion(i, box, {image = false, dir = null, turn = null} = {})
 async function ocrPasses(img, vert, job, onProgress){
   // tried on clean scans: English first reads mixed lines best; automatic layout (3) is the only mode that reads vertical columns
   const w = await ocrWorker(vert ? 'chi_tra_vert' : 'eng+chi_tra'); if (job !== OCR.job) return null;
-  return ocrRead(w, img, vert, {stale:() => job !== OCR.job,
+  return ocrRead(w, img, vert, {stale:() => job !== OCR.job, alt:ocrAltWorker,
     onPass:(k, total) => { OCR.progress = m => { if (job === OCR.job && m.status === 'recognizing text' && onProgress) onProgress((k + m.progress) / total); }; }});
 }
 // the readings of ocrPasses with a worker of the caller's (w: languages for vert already loaded); stale() → true: a newer
 // job took over (null back); onPass(k, total) before each reading; quick: the picture as it is only, read once (可搜尋 PDF's
 // 快速). The result also has data (Tesseract's blocks) and junk (its lines of junk), and pic: the picture after ocrPrep
 // (its words' boxes are in its pixels; ocrPrep's 48 px margin around the box scaled by (pic − 96) / (img − 48))
-async function ocrRead(w, img, vert, {stale = () => false, onPass = null, quick = false} = {}){
+// alt(): a Chinese-only worker (promise), for the lines ocrForeign finds (read again with it: ocrMergeAlt).
+async function ocrRead(w, img, vert, {stale = () => false, onPass = null, quick = false, alt = null} = {}){
   img = ocrPrep(img);
   const passes = quick ? [['', img, '3']] : [['', img, '3'], ['（已去雜點）', denoiseCanvas(img), '3']], total = passes.length + (vert || quick ? 0 : 1);
   let best = null;
@@ -12005,7 +12009,7 @@ async function ocrRead(w, img, vert, {stale = () => false, onPass = null, quick 
     const {data} = await w.recognize(pic, {}, {text:true, blocks:true}); if (stale()) return null;
     const junk = ocrJunk(data); let text = data.text || '';
     for (const l of junk) text = text.replace(l.text, '');
-    return {text, conf:data.confidence || 0, note, img:pic, symbols:ocrSymbols(data, vert, junk), weight:ocrWeight(data, junk), data, junk};
+    return {text, conf:data.confidence || 0, note, img:pic, symbols:ocrSymbols(data, vert, junk), weight:ocrWeight(data, junk), data, junk, psm};
   };
   for (let k = 0; k < passes.length; k++) {
     const r = await read(k, ...passes[k]); if (!r) return null;
@@ -12017,8 +12021,62 @@ async function ocrRead(w, img, vert, {stale = () => false, onPass = null, quick 
   if (!vert && !quick) {
     const r = await read(2, best.note, best.img, '6'); if (!r) return null;
     if (r.weight > best.weight * 1.03 + .3) best = r;
+    // one line (an address, a name): read as a single line (7) too — automatic layout reads a short line badly or not at all
+    if (ocrLineCount(best) <= 1) { const r7 = await read(2, best.note, best.img, '7'); if (!r7) return null; if (r7.weight > best.weight * 1.03 + .3) best = r7; }
+  }
+  // Chinese read as Latin letters (English is tried first: it reads mixed lines best, but a whole line of some print, e.g.
+  // a Ming face, comes out as "HH AME LEH"): those lines read again Chinese-only, in the same layout mode
+  if (!vert && alt) {
+    const bad = ocrForeign(best.data, best.junk);
+    if (bad.size) {
+      const w2 = await alt(); if (stale()) return null;
+      await w2.setParameters({tessedit_pageseg_mode:best.psm, preserve_interword_spaces:'1'});
+      const {data:d2} = await w2.recognize(best.img, {}, {text:true, blocks:true}); if (stale()) return null;
+      best = ocrMergeAlt(best, d2, bad, vert);
+    }
   }
   return best;
+}
+const tessLines = (data, junk = null) => { const out = []; for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) if (!(junk && junk.has(l))) out.push(l); return out; };
+const ocrLineCount = r => tessLines(r.data, r.junk).filter(l => (l.text || '').trim()).length;
+// lines with Chinese read as Latin letters: a word of letters as wide as Chinese characters (each letter 0.7 of the line's
+// height or more) read with little confidence (< 72). Real English is narrower or, when as wide (www, MM, OK), read with
+// 84% or more (measured on Ming-face contracts and on English and mixed lines)
+function ocrForeign(data, junk = null){
+  const out = new Set();
+  for (const l of tessLines(data, junk)) {
+    const lh = Math.max(1, l.bbox.y1 - l.bbox.y0);
+    if ((l.words || []).some(w => { const t = (w.text || '').replace(/\s/g, ''); return /[A-Za-z]/.test(t) && (w.confidence || 0) < 72 && (w.bbox.x1 - w.bbox.x0) / [...t].length / lh >= .7; })) out.add(l);
+  }
+  return out;
+}
+// best with each of the bad lines swapped for the Chinese-only reading's lines over the same place (when they hold Chinese)
+function ocrMergeAlt(best, d2, bad, vert){
+  const alts = tessLines(d2).filter(l => (l.text || '').trim()), swap = new Map();
+  for (const l of bad) {
+    const hit = alts.filter(a => Math.min(a.bbox.y1, l.bbox.y1) - Math.max(a.bbox.y0, l.bbox.y0) > .5 * Math.min(a.bbox.y1 - a.bbox.y0, l.bbox.y1 - l.bbox.y0)
+      && Math.min(a.bbox.x1, l.bbox.x1) > Math.max(a.bbox.x0, l.bbox.x0));
+    if (hit.some(a => /[\u3400-\u9FFF\uF900-\uFAFF]/.test(a.text))) swap.set(l, hit);
+  }
+  if (!swap.size) return best;
+  const data = {...best.data, blocks:(best.data.blocks || []).map(b => ({...b, paragraphs:(b.paragraphs || []).map(p => ({...p, lines:(p.lines || []).flatMap(l => swap.get(l) || [l])}))}))};
+  let text = best.text;
+  for (const [l, hit] of swap) text = text.replace(l.text, hit.map(ocrLineText).join(''));
+  const ls = tessLines(data, best.junk).filter(l => (l.text || '').trim()), n = ls.reduce((t, l) => t + l.text.trim().length, 0);
+  const conf = n ? ls.reduce((t, l) => t + (l.confidence || 0) * l.text.trim().length, 0) / n : best.conf;
+  return {...best, text, data, conf, symbols:ocrSymbols(data, vert, best.junk), weight:ocrWeight(data, best.junk)};
+}
+// a line read again Chinese-only, without a stray mark at its end: a half-width , . after a Chinese character (Chinese
+// print uses full-width ones) or a closing bracket with no opening one (the edge of a stroke or a seal read as ")" or ".")
+function ocrLineText(l){
+  let t = (l.text || '').replace(/\s+$/, '');
+  for (let k = 0; k < 2; k++) {
+    const m = t.match(/[)\]}]$/);
+    if (m && !t.includes({')':'(', ']':'[', '}':'{'}[m[0]])) { t = t.slice(0, -1).replace(/\s+$/, ''); continue; }
+    if (/[\u3400-\u9FFF\uF900-\uFAFF]\s*[.,]$/.test(t)) { t = t.slice(0, -1).replace(/\s+$/, ''); continue; }
+    break;
+  }
+  return t + '\n';
 }
 // how much a reading read: its characters, each counted by the confidence of its word (lines of junk left out)
 function ocrWeight(data, junk = new Set()){
@@ -12329,15 +12387,17 @@ async function ocrScanDoc(src, list, o, step, stop){
   let done = 0;
   // a worker is let go only once what it was doing has ended (let go in the middle of a reading, Tesseract still posts to it)
   const lane = async () => {
-    const made = ocrNewWorker(o.vert ? ['chi_tra_vert'] : ['eng', 'chi_tra']); let busy = made;
+    const made = ocrNewWorker(o.vert ? ['chi_tra_vert'] : ['eng', 'chi_tra']); let busy = made, alt = null;
     ends.push(() => busy.catch(() => {}).then(() => made).then(x => x.terminate(), () => {}).catch(() => {}));
+    ends.push(() => busy.catch(() => {}).then(() => alt).then(x => x && x.terminate(), () => {}).catch(() => {}));
+    const altW = () => alt || (alt = ocrNewWorker(['chi_tra']));
     const w = await Promise.race([made, stop.p]); if (!w) return;
     while (queue.length && !stop.now) {
       const t = queue.shift(), img = await scanImage(t.pj);
       try {
         if (blankImage(img)) skip.blank++;
         else {
-          busy = ocrRead(w, img, o.vert, {stale:() => stop.now, quick:o.quick});
+          busy = ocrRead(w, img, o.vert, {stale:() => stop.now, quick:o.quick, alt:altW});
           const best = await Promise.race([busy, stop.p]);
           if (!best) return;
           const vp = t.pj.getViewport({scale:1}), P = (x, y) => vp.convertToPdfPoint(x, y), read = ocrLayerLines(best, o.vert, vp.width, vp.height);
@@ -16818,7 +16878,7 @@ window.__pdfapp = {
   fontIdRecent:() => FONTID.recent.map(r => ({...r})),
   slowOpenAfter:ms => { SLOW_OPEN = ms; }, menuItems:m => (ACTION_MENUS[m] || []).map(x => x.label), backupNow:() => backupTick(true), recentFiles, favFiles, freqFiles, pageCacheAfter:ms => { PAGE_CACHE_MS = ms; }, closeTab:i => closeTab(i), activeIndex:() => active, splitMin:n => { SPLIT_MIN = n; RW.split.clear(); }, splitPlan:i => splitPlan(i).then(p => p && p.parts.length), readWay:() => READ_WAY, rangeBytes:() => RANGE_BYTES, appendContent:(i, t) => mutate("", doc => appendPageContent(doc, i, t)), styleOf:t => ({...STYLES[t]}), setStyle:(t, v) => { Object.assign(STYLES[t], v); saveStyles(); }, noSnap:() => { VIEW.snap = false; }, toolMenu:m => TOOL_MENUS[m] || [], boxAnnot:async (i, id, nb) => { const a = (await getAnns(i)).find(x => x.id === id); if (a) await commitAnnotBox(i, a, {x:a.x, y:a.y, w:a.w, h:a.h}, nb); }, goPage:i => scrollToPage(i), breakGeo:() => { GEO_DOC = {bytes:S.bytes, p:Promise.reject(new Error('test'))}; GEO_DOC.p.catch(() => {}); },
   rw:{stats:() => ({...RW.stats, worker:RW.ok && !!RW.w}), fail:why => rwFail(why || 'test'), probe:rwProbe}, detectImages,
-  S, setTool, renderForExport, renderRegion, setTheme, setPageColor, actions, scrollToPage, makeSample, pageChars:i => pageChars(i), getAnns, TBE:() => TBE && {i:TBE.i, html:TBE.el.innerHTML}, sel:() => AS && {id:AS.a.id, sub:AS.a.subtype, box:AS.box, rot:AS.rot || 0}, annRot, recolorShape, pdfeBlocks, applyTextFormat, textItems:i => pageTextItems(i), readRegion, ocrText:() => OCR.panel && OCR.panel.querySelector('.ocr-tx').value, ocrBox:() => OCR.box, tidyOcr, denoiseCanvas, ocrPrep, inkHeight:(img, m) => inkHeight(inkMask(img, m)), ocrImage,
+  S, setTool, renderForExport, renderRegion, ocrForeign, ocrMergeAlt, ocrLineText, ocrAltMade:() => !!OCR.alt, setTheme, setPageColor, actions, scrollToPage, makeSample, pageChars:i => pageChars(i), getAnns, TBE:() => TBE && {i:TBE.i, html:TBE.el.innerHTML}, sel:() => AS && {id:AS.a.id, sub:AS.a.subtype, box:AS.box, rot:AS.rot || 0}, annRot, recolorShape, pdfeBlocks, applyTextFormat, textItems:i => pageTextItems(i), readRegion, ocrText:() => OCR.panel && OCR.panel.querySelector('.ocr-tx').value, ocrBox:() => OCR.box, tidyOcr, denoiseCanvas, ocrPrep, inkHeight:(img, m) => inkHeight(inkMask(img, m)), ocrImage,
   fontCat:() => ({ok:FONTCAT.ok, fams:FONTCAT.fams.map(f => ({...f}))}), fontLoad:loadFontCatalog,
   registerTestFont,
   fontCatAdd:fams => { fams.forEach(f => FONTCAT.fams.push({faces:[], ps:'', ...f})); FONTCAT.fams.sort((a, b) => a.family.localeCompare(b.family)); FONTCAT.gen++; fontChanged(); },

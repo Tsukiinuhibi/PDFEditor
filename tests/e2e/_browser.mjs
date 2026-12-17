@@ -1,13 +1,13 @@
 // For tests run in Chromium instead of Electron: app/index.html with a stand-in for the desktop bridge. Files live in a fake
-// disk (window.__FS, a Set of paths; each reads as tests/e2e/fixtures/sample.pdf), the 開啟 dialog returns window.__pick.
+// disk (window.__FS, a Set of paths; each reads as tests/e2e/fixtures/sample.pdf, or the pdf given), the 開啟 dialog returns window.__pick.
 // Chromium: Playwright's own, else PW_CHROMIUM or /opt/pw-browsers/chromium; with none, null (the test says it is skipped).
 import { chromium } from 'playwright-core';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-export async function openBrowser(files = []){
-  const PDF = [...fs.readFileSync(path.join(ROOT, 'tests/e2e/fixtures/sample.pdf'))];
+export async function openBrowser(files = [], {pdf = path.join(ROOT, 'tests/e2e/fixtures/sample.pdf')} = {}){   // pdf: the file every path reads as
+  const PDF = [...fs.readFileSync(pdf)];
   const args = ['--allow-file-access-from-files'];
   let b = await chromium.launch({args}).catch(() => null);
   for (const exe of [process.env.PW_CHROMIUM, '/opt/pw-browsers/chromium'].filter(Boolean)) if (!b && fs.existsSync(exe)) b = await chromium.launch({args, executablePath:exe}).catch(() => null);
