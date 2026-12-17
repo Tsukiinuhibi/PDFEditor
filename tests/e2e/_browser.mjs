@@ -1,5 +1,6 @@
 // For tests run in Chromium instead of Electron: app/index.html with a stand-in for the desktop bridge. Files live in a fake
 // disk (window.__FS, a Set of paths; each reads as tests/e2e/fixtures/sample.pdf, or the pdf given), the 開啟 dialog returns window.__pick.
+// 另存 (saveAs) keeps what it was given in window.__saved {name, data}.
 // Chromium: Playwright's own, else PW_CHROMIUM or /opt/pw-browsers/chromium; with none, null (the test says it is skipped).
 import { chromium } from 'playwright-core';
 import fs from 'fs';
@@ -22,6 +23,7 @@ export async function openBrowser(files = [], {pdf = path.join(ROOT, 'tests/e2e/
       fileUrl: async () => null, statFile: async () => null, fileExists: async p => window.__FS.has(p),
       readFile: async p => { if (!window.__FS.has(p)) throw new Error('no file'); return {name:p.split(/[\\/]/).pop(), path:p, data:new Uint8Array(await window.__pdfBytes())}; },
       openDialog: async () => window.__pick,
+      saveAs: async (name, data) => { window.__saved = {name, data:Array.from(data)}; return 'C:\\out\\' + String(name).split(/[\\/]/).pop(); },   // (a save: kept in __saved)
     };
     const deep = () => new Proxy(function(){ return Promise.resolve(undefined); }, {get:(t, k) => k === 'then' ? undefined : deep(), apply:() => Promise.resolve(undefined)});
     window.desktop = new Proxy(known, {get:(t, k) => k in t ? t[k] : k === 'then' || k === 'win' ? undefined : deep()});

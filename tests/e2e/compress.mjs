@@ -1,4 +1,4 @@
-// 壓縮另存 (輸出 ▾): a smaller copy of the document, saved as a new file (the document and the file stay as they are).
+// 壓縮另存 (輸出 ▾, 另存新檔 ▾; how much smaller is shown first, then 另存): a smaller copy of the document, saved as a new file (the document and the file stay as they are).
 // 保留文字: pictures larger than the chosen resolution needs (螢幕 100 dpi, 一般列印 150 dpi, 高品質列印 300 dpi, by
 // the size they are drawn at) are made smaller and stored as JPEG; text and drawings stay. 每頁轉成一張圖: each page
 // becomes one picture (smallest; text no longer selectable).
@@ -59,6 +59,8 @@ target = path.join(TMP, 'out-keep.pdf'); await saveTo(target);
 await Ev(() => { window.__pdfapp.actions.compressPdf(); }); await win.waitForTimeout(700);
 check('the window 壓縮另存 opens', await Ev(() => document.querySelector('#modal .mh').textContent) === '壓縮另存');
 await set('#cpKeep', true); await set('#cpQ', 'print'); await press('壓縮另存'); await win.waitForTimeout(6000);
+check('the sizes are shown before it is saved', await Ev(() => document.querySelector('#modal .mh').textContent) === '壓縮完成');
+await press('另存'); await win.waitForTimeout(1500);
 { const ok = fs.existsSync(target), sz = ok ? fs.statSync(target).size : 0, ims = ok ? await imagesOf(target) : [], t = ok ? await textOf(target) : '';
   check('保留文字: smaller, the text still there', ok && sz < before.length * .5 && /Keep me/.test(t), {sz, was:before.length, t});
   check('…the picture made 150 dpi (about 625 px wide), stored as JPEG', ims.length === 1 && ims[0].w >= 600 && ims[0].w <= 650 && /DCTDecode/.test(ims[0].f), ims);
@@ -70,6 +72,7 @@ check('the document and its file stay as they were (not saved, the file the same
 target = path.join(TMP, 'out-flat.pdf'); await saveTo(target);
 await Ev(() => { window.__pdfapp.actions.compressPdf(); }); await win.waitForTimeout(700);
 await set('#cpFlat', true); await set('#cpQ', 'screen'); await press('壓縮另存'); await win.waitForTimeout(6000);
+await press('另存'); await win.waitForTimeout(1500);
 { const ok = fs.existsSync(target), ims = ok ? await imagesOf(target) : [], t = ok ? await textOf(target) : 'x';
   check('每頁轉成一張圖: one picture for the page, no text left', ok && ims.length === 1 && /DCTDecode/.test(ims[0].f) && !/Keep me/.test(t), {ims, t}); }
 

@@ -1,6 +1,6 @@
 # PDF 工作台（PDFEditor）交接文件
 
-這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新：2026-12-17，最新發布版本是 **v4.28.4**。
+這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新：2026-12-17，最新發布版本是 **v4.29.0**。
 
 ---
 
@@ -781,6 +781,13 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 - `ocrMergeAlt`：這行沒有信心度 ≥ 72 的英文單字（兩個字母以上）→ 整行換成中文重讀的那幾行（3.9.56 的做法；誤讀也可能信心度高，例如「之」讀成「2」80%，逐字換不到）；有英文 → 用中文重讀的字寬重新判斷可疑字詞，相鄰的連成一段，換成中文重讀在同一位置（中心 x 在範圍內、中心 y 在行內）的字元，其他字詞照舊（`Email:` 不會變 `Emait:`）。
 - 測試：`ocr-foreign.mjs` 加了括號姓名電話（整行換）與中文夾 Email（只換 %）兩種模擬資料。使用者截圖在當次環境驗證（姓名由符號變成中文，三字對兩字，截圖解析度低），沒有放進專案。
 
+### 3.9.59 壓縮另存（輕量化）（v4.29.0）
+- 使用者要「另存新檔可以壓縮檔案大小、讓檔案輕量化」。原本的 `showCompress`（3.9.40 壓縮另存）只在〔輸出 ▾〕。
+- 〔另存新檔 ▾〕（`ACTION_MENUS.savem`）加〔壓縮另存〕（`compressPdf`）；`savem` 在 `FIXED_MENUS`，主按鈕仍是另存新檔。
+- `showCompress`：先 `readyToSave()`（收尾編輯中的東西、塗黑未套用的提醒）；有簽章先問。選項記在 `pdfeditor.compress.v1`（`{flat, q, slim}`）。圖片品質多了 `none`（不縮小圖片；每頁轉成一張圖時不能選）；「輕量化」勾選框（`slimDoc`）。壓縮完先開「壓縮完成」視窗（原本 → 壓縮後、小了幾 %），按〔另存〕才 `DESK.saveAs`；壓縮時文件變了就不存。
+- `slimDoc(doc)`：刪頁面的 `/Thumb`、`/PieceInfo` 與目錄的 `/PieceInfo`；沒有 `/Filter`（也沒有 DecodeParms）、≥ 256 bytes、不是 Metadata／XRef／ObjStm 的 stream 用 `CompressionStream('deflate')` 壓，小 10% 以上才換。之後 `pruneUnused` 丟掉沒人用的物件（縮圖、PieceInfo 的內容）。有簽章的不做。
+- 測試：`compress-slim.mjs`（Chromium＋替身；`_browser.mjs` 的替身多了 `saveAs`，存的內容在 `window.__saved`）：選單、勾選、先顯示大小、取消不存、記住選擇、輕量化後縮圖／PieceInfo 不見、文字 stream 壓過、圖片不動、文字和原檔一樣、選螢幕瀏覽時圖片變 JPEG、文件不變。`compress.mjs`（Electron）配合多按一次〔另存〕，這個環境沒辦法跑 Electron，沒有執行過。
+
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
 - 檢視列（v1.0.25）：`#viewbar` 的項目不會被壓縮（`flex-shrink:0`）。`fitViewbar()`（ResizeObserver）在放不下時依序加上 `c1`～`c5`：拿掉「縮放」「檢視」小標籤、縮放按鈕只留圖示、檢視模式只留圖示（「封面單獨」→「封面」）、輔助工具與圖層只留圖示、縮小間距；還是放不下就用滾輪左右捲動（`wheelSideways`，和上方工具列共用）。按鈕文字包在 `<span class="vt">` 裡，新增按鈕時也要這樣包。
@@ -874,6 +881,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | textbox-reedit-veil | 重新編輯文字方塊時遮住舊樣子的是底下的頁面（不是白色）：色塊上的白字方塊照樣看得到（Chromium＋替身）|
 | ocr-foreign | 文字辨識：中文被讀成英文、數字或符號的行用中文重讀換掉（判斷、整行換或只換讀錯的字、行尾雜點；括號姓名電話、中文夾 Email）；英文／寬字母／Email／黑體地址讀出來和以前一樣、不用中文重讀（Chromium＋替身）|
 | ocr-vertical | 直書文字辨識：三欄段落、阿拉伯數字地址、短的姓名（自動判斷 → 接起來標直書；指定直書全對；指定橫書照讀）（Chromium＋替身）|
+| compress-slim | 壓縮另存（輕量化）：另存新檔 ▾ 有、先顯示大小、取消不存、記住選擇、移除縮圖與 PieceInfo、壓縮沒壓過的 stream、圖片不動、文字相同、螢幕瀏覽縮成 JPEG（Chromium＋替身）|
 | word-layout | 轉存 Word 保留原本版面：每行一個文字方塊、表格每格分開、樣式與顏色、斜放的字留在背景、頁面大小；LibreOffice 排版後每個字在 3 pt 內、像素相近；記住選擇、一般段落照舊 |
 | office-main | word.js 的 officeToPdf：種類、PowerPoint 與 Excel 腳本、副本、有密碼的 zip 格式直接說（權限保護檔、改名的舊檔不算）、程式忙碌的訊息、取消與逾時關掉對的程式（有視窗的不關）|
 | ocr | 文字辨識：PDF 文字一字不差、剪貼簿內容、乾淨掃描（橫書、直書）與低品質掃描的辨識率、強制影像辨識、Esc 關閉 |
@@ -990,6 +998,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | 4.28.2 | 文字辨識中文被讀成英文（見 3.9.56）|
 | 4.28.3 | 直書文字辨識（見 3.9.57）|
 | 4.28.4 | 文字辨識中文被讀成數字或符號（見 3.9.58）|
+| 4.29.0 | 壓縮另存（輕量化）（見 3.9.59）|
 
 ---
 
