@@ -11976,8 +11976,10 @@ async function readRegion(i, box, {image = false, dir = null, turn = null} = {})
       const best = await ocrPasses(await ocrImage(i, box, turn), vert, job, pr => setOcr({status:'辨識中…', progress:pr}));
       if (!best) return;   // a newer box
       OCR.glyphs = {job, img:best.img, symbols:best.symbols};
-      const text = tidyOcr(best.text);
-      setOcr({text, src:`影像辨識・${vert ? '直書' : '橫書'}・信心度 ${Math.round(best.conf)}%${best.note}`, status:text ? '' : '這個範圍沒有辨識出文字', progress:null, busy:false, canImage:false});
+      let text = tidyOcr(best.text), down = vert;
+      // a short column (a name: not tall enough to be taken for vertical) read across comes back a character a line: joined
+      if (!dir && !vert) { const ls = text.split('\n').filter(l => l.trim()); if (ls.length >= 2 && ls.every(l => [...l.trim()].length === 1 && /[\u3400-\u9FFF\uF900-\uFAFF]/.test(l))) { text = ls.map(l => l.trim()).join(''); down = true; OCR.dir = 'v'; } }
+      setOcr({text, src:`影像辨識・${down ? '直書' : '橫書'}・信心度 ${Math.round(best.conf)}%${best.note}`, status:text ? '' : '這個範圍沒有辨識出文字', progress:null, busy:false, canImage:false});
     } catch (err) {
       console.error(err);
       if (job === OCR.job) setOcr({status:'辨識失敗：' + (err && err.message || err), progress:null, busy:false});
@@ -11991,7 +11993,7 @@ async function readRegion(i, box, {image = false, dir = null, turn = null} = {})
 async function ocrPasses(img, vert, job, onProgress){
   // tried on clean scans: English first reads mixed lines best; automatic layout (3) is the only mode that reads vertical columns
   const w = await ocrWorker(vert ? 'chi_tra_vert' : 'eng+chi_tra'); if (job !== OCR.job) return null;
-  return ocrRead(w, img, vert, {stale:() => job !== OCR.job, alt:ocrAltWorker,
+  return ocrRead(w, img, vert, {stale:() => job !== OCR.job, alt:ocrAltWorker, column:true,
     onPass:(k, total) => { OCR.progress = m => { if (job === OCR.job && m.status === 'recognizing text' && onProgress) onProgress((k + m.progress) / total); }; }});
 }
 // the readings of ocrPasses with a worker of the caller's (w: languages for vert already loaded); stale() → true: a newer
@@ -11999,9 +12001,11 @@ async function ocrPasses(img, vert, job, onProgress){
 // 快速). The result also has data (Tesseract's blocks) and junk (its lines of junk), and pic: the picture after ocrPrep
 // (its words' boxes are in its pixels; ocrPrep's 48 px margin around the box scaled by (pic − 96) / (img − 48))
 // alt(): a Chinese-only worker (promise), for the lines ocrForeign finds (read again with it: ocrMergeAlt).
-async function ocrRead(w, img, vert, {stale = () => false, onPass = null, quick = false, alt = null} = {}){
+// column: vertical text read for the 文字辨識 window (not a text layer): one column may also be read across, a line per
+// character (ocrColumnAcross).
+async function ocrRead(w, img, vert, {stale = () => false, onPass = null, quick = false, alt = null, column = false} = {}){
   img = ocrPrep(img);
-  const passes = quick ? [['', img, '3']] : [['', img, '3'], ['（已去雜點）', denoiseCanvas(img), '3']], total = passes.length + (vert || quick ? 0 : 1);
+  const passes = quick ? [['', img, '3']] : [['', img, '3'], ['（已去雜點）', denoiseCanvas(img), '3']], total = passes.length + (quick ? 0 : 1);
   let best = null;
   const read = async (k, note, pic, psm) => {
     if (onPass) onPass(k, total);
@@ -12024,6 +12028,12 @@ async function ocrRead(w, img, vert, {stale = () => false, onPass = null, quick 
     // one line (an address, a name): read as a single line (7) too — automatic layout reads a short line badly or not at all
     if (ocrLineCount(best) <= 1) { const r7 = await read(2, best.note, best.img, '7'); if (!r7) return null; if (r7.weight > best.weight * 1.03 + .3) best = r7; }
   }
+  // vertical text: also read as one block of vertical lines (5) — automatic layout reads a short column (a name) badly
+  if (vert && !quick) {
+    const r5 = await read(passes.length, best.note, best.img, '5'); if (!r5) return null;
+    if (r5.weight > best.weight * 1.03 + .3) best = r5;
+    if (column && alt && ocrLineCount(best) <= 1) { const r = await ocrColumnAcross(best, alt, stale); if (r === null) return null; if (r && r.weight > best.weight * 1.03 + .3) best = r; }
+  }
   // Chinese read as Latin letters (English is tried first: it reads mixed lines best, but a whole line of some print, e.g.
   // a Ming face, comes out as "HH AME LEH"): those lines read again Chinese-only, in the same layout mode
   if (!vert && alt) {
@@ -12036,6 +12046,20 @@ async function ocrRead(w, img, vert, {stale = () => false, onPass = null, quick 
     }
   }
   return best;
+}
+// one column of vertical text read across (Chinese-only, a block of lines: each character its own line) and joined: reads
+// Ming print and upright digits in a column far better than the vertical model (measured on a scanned contract's
+// address set in a column: 16 of 17 characters against 10), but can miss a character on clean print, so the caller
+// keeps the reading with more weight. undefined: not one character (or a few digits) per line, so not a column;
+// null: a newer job took over
+async function ocrColumnAcross(best, alt, stale){
+  const w2 = await alt(); if (stale()) return null;
+  await w2.setParameters({tessedit_pageseg_mode:'6', preserve_interword_spaces:'1'});
+  const {data} = await w2.recognize(best.img, {}, {text:true, blocks:true}); if (stale()) return null;
+  const ls = tessLines(data).filter(l => (l.text || '').trim());
+  if (ls.length < 2 || ls.some(l => [...l.text.replace(/\s/g, '')].length > 4)) return undefined;
+  const junk = new Set();
+  return {text:ls.map(l => l.text.replace(/\s/g, '')).join(''), conf:data.confidence || 0, note:best.note, img:best.img, symbols:ocrSymbols(data, false, junk), weight:ocrWeight(data, junk), data, junk, psm:'6'};
 }
 const tessLines = (data, junk = null) => { const out = []; for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) if (!(junk && junk.has(l))) out.push(l); return out; };
 const ocrLineCount = r => tessLines(r.data, r.junk).filter(l => (l.text || '').trim()).length;
