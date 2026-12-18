@@ -1,6 +1,6 @@
 # PDF 工作台（PDFEditor）交接文件
 
-這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新：2026-12-17，最新發布版本是 **v4.30.0**。
+這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新：2026-12-17，最新發布版本是 **v4.31.0**。
 
 ---
 
@@ -608,7 +608,7 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 - **裁切頁面**（工具 `cropPage`，〔加頁 ▾〕；`showCropPage`）：拖曳的框換成「看到的頁面四邊各裁多少」，套用到這頁／全部／單數／雙數／指定頁（`hfPages`），每頁用自己的 `vp1` 換回 PDF 座標，夾在 MediaBox 內寫成 /CropBox（已裁過的頁在看得到的範圍內再裁）。放不下的頁跳過（全部放不下就不算修改）。〔還原整頁〕刪掉頁面自己的 /CropBox；頁面樹上有繼承的 /CropBox 時改成在頁面上寫 MediaBox。
 - **用圖片建立 PDF**（〔開啟 ▾〕→〔圖片轉PDF〕，`#fImgPdf`、`showImagesToPdf`）：A4／Letter 依圖片直放橫放、圖片等比縮放置中，或原圖大小（96 dpi）；邊界 0／10 mm；開成未存的新分頁「圖片.pdf」。`loadImageFile` 改了：JPEG 有 EXIF 轉向（`jpegOrientation`）時用 img 元素畫正再存 JPEG（插入圖片也一起修好）。
 - **加密另存**（〔輸出 ▾〕，`showProtect`；`pdfcrypt.js` `encryptPdf`、IPC `pdf:encrypt`）：AES-256（V5 R6），檔案金鑰隨機，U/UE/O/OE/Perms 照 ISO 32000-2；每個字串和串流用檔案金鑰 AES-CBC（隨機 IV），簽章字典的 /Contents 不加密，存成沒有物件串流的檔案。密碼照輸入的 UTF-8（pdf.js、qpdf 也是這樣用）。沒給權限密碼時用隨機的。仍加密的檔、有讀不懂物件的檔拒絕；有數位簽章先問；之前先寫入未完成的編輯、問尚未套用的塗黑。
-- **有密碼的 PDF**：`decryptPdf(bytes, password)`／`fileKey(enc, id0, password)` 接受開啟密碼或權限密碼（R2–R6；AES-256 時照原樣和 NFKC 兩種都試，回傳成功的那個給 pdf.js 比對用）。`readablePdf(bytes, name, {ask})` 需要密碼時用 `askPassword`（自己的 `#pwAsk` 視窗，蓋在其他視窗上，不會把合併／比對視窗換掉）；取消時 `openInNewTab` 丟 `PasswordCancelled`。Claude 的 `pdf_open` 用 `ask:false`，回報需要密碼；PDF 包裡的檔案也不問。用密碼開啟的檔案顯示解密後的內容（另存不會有密碼）。
+- **有密碼的 PDF**：`decryptPdf(bytes, password)`／`fileKey(enc, id0, password)` 接受開啟密碼或權限密碼（R2–R6；AES-256 時照原樣和 NFKC 兩種都試，回傳成功的那個給 pdf.js 比對用）。`readablePdf(bytes, name, {ask})` 需要密碼時用 `askPassword`（自己的 `#pwAsk` 視窗，蓋在其他視窗上，不會把合併／比對視窗換掉）；取消時 `openInNewTab` 丟 `PasswordCancelled`。Claude 的 `pdf_open` 用 `ask:false`，回報需要密碼；PDF 包裡的檔案也不問。用密碼開啟的檔案顯示解密後的內容；v4.31.0 起存檔時可以保留原本的開啟密碼（3.9.61）。
 - 測試：`bookmarks.mjs`、`crop-pages.mjs`、`images-to-pdf.mjs`、`pdf-protect.mjs`（含 pikepdf 交叉驗證），`encrypted-open.mjs`、`insert-pdf.mjs` 改成問密碼的新行為。
 
 ### 3.9.43 量測、批次處理（v4.19.0）
@@ -795,6 +795,14 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 - 上限 = MB × 1,000,000（上傳平台的算法，比 1,048,576 嚴格），視窗裡的大小也用這個算法（`mb6`，兩位小數，小於 0.1 MB 用 KB），另外列出位元組數和 Windows 會顯示的 `fmtBytes`。原檔已經在上限以下：直接提示，不壓縮。壓不到：「壓不到指定大小」視窗，保留文字時可以〔改用每頁轉成一張圖〕重來，或〔仍要另存這個版本〕。
 - 測試：`compress-target.mjs`（Chromium＋替身；約 18 MB、雜訊圖片的檔案）。`_browser.mjs` 的 `saveAs` 替身改存 Uint8Array（大檔轉成陣列會讓頁面記憶體不夠），`compress-slim.mjs` 配合。
 
+### 3.9.61 有密碼的 PDF 存檔後保留開啟密碼（v4.31.0）
+- 使用者：「受密碼保護的 PDF 還是可以輸入密碼開啟」——存出來的檔案還是要密碼。原本用密碼開的檔案存出來就沒有密碼了。
+- `pdfcrypt.js`：`fileKey(enc, id0, password, out)` 在 `out.as` 記下是開啟密碼（'user'）還是權限密碼（'owner'）；`decryptPdf` 回傳多了 `as`。
+- `readablePdf` 的 withPassword 結果多了 `password`、`as`；`openInNewTab` 記在文件物件上：`d.pw`、`d.pwAs`、`d.keepPw`（null＝還沒問）。只在記憶體，不進 localStorage、備份、設定檔；移到新視窗時跟著 adopt 帶過去。
+- `lockChoice(d)`：第一次存檔時問（保留密碼／不要密碼；用權限密碼開的只能不要密碼，指向〔加密另存〕）。`lockOut(bytes, d)`：保留時 `DESK.encryptPdf(bytes, {user:pw, owner:pw, allow:全部})`。用在 `saveAsNew`（prune 之後）、`saveOverRun`／`writeOver`（保留密碼時不再警告「不會有密碼」，存完 `h.locked` 仍為 true）、`showCompress`（`compressOnce` 的結果都經過 `lockOut`，所以壓到指定大小時算的是加密後的大小）。提示多了「（保留原本的開啟密碼）」，顯示久一點。
+- 原本的權限限制（P）不保留：權限密碼不知道，用開啟密碼當權限密碼、全部允許。
+- 測試：`keep-password.mjs`（Chromium＋替身；`_browser.mjs` 的 `crypt:true` 讓 decryptPdf／encryptPdf 用真的 pdfcrypt.js，另外多了 `saveOver` 替身存到 `window.__over`）：問一次、保留後檔案要 secret、第二次不問、直接儲存與壓縮也加密、不要密碼存成沒密碼、權限密碼開的只能不要密碼、取消不存、localStorage 沒有密碼。`pdf-decrypt.mjs` 照樣通過。
+
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
 - 檢視列（v1.0.25）：`#viewbar` 的項目不會被壓縮（`flex-shrink:0`）。`fitViewbar()`（ResizeObserver）在放不下時依序加上 `c1`～`c5`：拿掉「縮放」「檢視」小標籤、縮放按鈕只留圖示、檢視模式只留圖示（「封面單獨」→「封面」）、輔助工具與圖層只留圖示、縮小間距；還是放不下就用滾輪左右捲動（`wheelSideways`，和上方工具列共用）。按鈕文字包在 `<span class="vt">` 裡，新增按鈕時也要這樣包。
@@ -890,6 +898,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | ocr-vertical | 直書文字辨識：三欄段落、阿拉伯數字地址、短的姓名（自動判斷 → 接起來標直書；指定直書全對；指定橫書照讀）（Chromium＋替身）|
 | compress-slim | 壓縮另存（輕量化）：另存新檔 ▾ 有、先顯示大小、取消不存、記住選擇、移除縮圖與 PieceInfo、壓縮沒壓過的 stream、圖片不動、文字相同、螢幕瀏覽縮成 JPEG（Chromium＋替身）|
 | compress-target | 壓到指定大小以下：本來就夠小 → 提示不壓；3 MB → 最好的畫質；0.8 MB → 貼近上限（85～100%）、顯示用了幾 %；記住大小；壓不到 → 改用每頁一張圖、仍要另存（Chromium＋替身）|
+| keep-password | 有密碼的 PDF 存檔保留開啟密碼：問一次、另存／直接儲存／壓縮都加密、不要密碼、權限密碼開的只能不要密碼、密碼不進 localStorage（Chromium＋替身＋真的 pdfcrypt.js）|
 | word-layout | 轉存 Word 保留原本版面：每行一個文字方塊、表格每格分開、樣式與顏色、斜放的字留在背景、頁面大小；LibreOffice 排版後每個字在 3 pt 內、像素相近；記住選擇、一般段落照舊 |
 | office-main | word.js 的 officeToPdf：種類、PowerPoint 與 Excel 腳本、副本、有密碼的 zip 格式直接說（權限保護檔、改名的舊檔不算）、程式忙碌的訊息、取消與逾時關掉對的程式（有視窗的不關）|
 | ocr | 文字辨識：PDF 文字一字不差、剪貼簿內容、乾淨掃描（橫書、直書）與低品質掃描的辨識率、強制影像辨識、Esc 關閉 |
@@ -1008,6 +1017,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | 4.28.4 | 文字辨識中文被讀成數字或符號（見 3.9.58）|
 | 4.29.0 | 壓縮另存（輕量化）（見 3.9.59）|
 | 4.30.0 | 壓縮另存：壓到指定大小以下（見 3.9.60）|
+| 4.31.0 | 有密碼的 PDF 存檔後保留開啟密碼（見 3.9.61）|
 
 ---
 

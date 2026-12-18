@@ -7,7 +7,8 @@
  * (pdf.js 4.10 CipherTransformFactory): the Standard security handler, V1/V2/V4/V5, R2–R6 (RC4 40–128 bit, AES-128,
  * AES-256), crypt filters (StmF/StrF/EFF, Identity), EncryptMetadata false and object streams. A signature's /Contents
  * is never encrypted, so it is left as it is.
- *   decryptPdf(bytes, password = '') → {state:'plain'} | {state:'decrypted', bytes, signed} | {state:'password'} | {state:'unsupported', reason}
+ *   decryptPdf(bytes, password = '') → {state:'plain'} | {state:'decrypted', bytes, signed, password, as} | {state:'password'} | {state:'unsupported', reason}
+ *   (as: which password opened it, 'user' the open password or 'owner' the permissions password)
  * The password may be the open password or the permissions (owner) password; '' is the empty open password.
  *   encryptPdf(bytes, {user, owner, allow:{print, copy, modify}}) → bytes: the same document encrypted with AES-256
  * (V5 R6, ISO 32000-2 Algorithms 8–10), every string and stream with the file key; saved without object streams.
@@ -75,8 +76,9 @@ function hash20(rev, password, input, udata){
 const pwUtf8 = p => Buffer.from(String(p || ''), 'utf8').subarray(0, 127);
 const pwLatin = p => Buffer.from([...String(p || '')].map(c => c.charCodeAt(0) & 255)).subarray(0, 32);
 const padPw = b => Buffer.concat([b, PAD]).subarray(0, 32);
-// the file key for a password (the open password, or the permissions password), or null when it is neither
-function fileKey(enc, id0, password = ''){
+// the file key for a password (the open password, or the permissions password), or null when it is neither; out.as says
+// which it was ('user': the open password, 'owner': the permissions password)
+function fileKey(enc, id0, password = '', out = {}){
   const V = enc.lookup(N('V')), R = enc.lookup(N('R')), num = o => o instanceof PDFNumber ? o.asNumber() : undefined;
   const v = num(V), r = num(R);
   const O = bytesOf(enc.lookup(N('O'))), U = bytesOf(enc.lookup(N('U')));
@@ -84,10 +86,12 @@ function fileKey(enc, id0, password = ''){
     if (r !== 5 && r !== 6) throw new Error('unsupported revision ' + r);
     const pw = pwUtf8(password), none = Buffer.alloc(0), U48 = U.subarray(0, 48);
     if (hash20(r, pw, Buffer.concat([pw, U.subarray(32, 40)]), none).equals(U.subarray(0, 32))) {   // the open password
+      out.as = 'user';
       const ik = hash20(r, pw, Buffer.concat([pw, U.subarray(40, 48)]), none);
       return aesRaw(ik, ZERO16, bytesOf(enc.lookup(N('UE'))).subarray(0, 32), false);
     }
     if (pw.length && hash20(r, pw, Buffer.concat([pw, O.subarray(32, 40), U48]), U48).equals(O.subarray(0, 32))) {   // the permissions password
+      out.as = 'owner';
       const ik = hash20(r, pw, Buffer.concat([pw, O.subarray(40, 48), U48]), U48);
       return aesRaw(ik, ZERO16, bytesOf(enc.lookup(N('OE'))).subarray(0, 32), false);
     }
@@ -120,12 +124,13 @@ function fileKey(enc, id0, password = ''){
     return rc4(key, PAD).equals(U.subarray(0, 32)) ? key : null;
   };
   const pw = padPw(pwLatin(password)), asUser = keyFor(pw);
-  if (asUser || !String(password || '').length) return asUser;
+  if (asUser || !String(password || '').length) { if (asUser) out.as = 'user'; return asUser; }
   // Algorithm 7: the permissions password gives back the padded open password from /O
   let k = md5(pw); if (r >= 3) for (let j = 0; j < 50; j++) k = md5(k.subarray(0, n)); k = k.subarray(0, n);
   let x = Buffer.from(O.subarray(0, 32));
   if (r === 2) x = rc4(k, x); else for (let j = 19; j >= 0; j--) x = rc4(Buffer.from(k.map(b => b ^ j)), x);
-  return keyFor(x);
+  const key = keyFor(x); if (key) out.as = 'owner';
+  return key;
 }
 
 // signed: a signature dictionary (with /ByteRange, or /Type /Sig or /DocTimeStamp) anywhere in the document, however its
@@ -219,7 +224,8 @@ async function decryptPdf(input, password = ''){
     const ids = ti.ID instanceof PDFArray ? ti.ID : ctx.lookup(ti.ID);
     const id0 = ids instanceof PDFArray && ids.size() ? bytesOf(ids.lookup(0)) : Buffer.alloc(0);
     let key = null, used = '';
-    for (const cand of [...new Set([String(password || ''), String(password || '').normalize('NFKC')])]) { key = fileKey(enc, id0, cand); if (key) { used = cand; break; } }
+    const how = {};
+    for (const cand of [...new Set([String(password || ''), String(password || '').normalize('NFKC')])]) { key = fileKey(enc, id0, cand, how); if (key) { used = cand; break; } }
     if (!key) return {state:'password'};
 
     // how strings, streams and embedded files are encrypted: 'rc4' | 'aes' (object key) | 'aes256' (file key) | null
@@ -299,7 +305,7 @@ async function decryptPdf(input, password = ''){
     // (no object streams: pdf-lib then gives way every 1000 objects while writing; with them it counts in steps of a
     // whole stream and may never land on a multiple of 1000. The next change saves with object streams again.)
     const out = await doc.save({updateFieldAppearances:false, addDefaultPage:false, useObjectStreams:false, objectsPerTick:1000});
-    return {state:'decrypted', password:used, bytes:out, signed:isSigned(ctx)};
+    return {state:'decrypted', password:used, as:how.as || 'user', bytes:out, signed:isSigned(ctx)};
   } catch (e) {
     return {state:'unsupported', reason:String((e && e.message) || e)};
   }

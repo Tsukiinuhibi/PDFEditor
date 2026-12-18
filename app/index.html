@@ -1401,19 +1401,45 @@ setTimeout(getDownloads, 0);
 // every save goes to a new file; the file that was opened is never overwritten
 // clean: drop what the document no longer uses first (deleted notes, replaced pictures, leftovers in the original file);
 // a digitally signed document is saved exactly as it is (its signature covers every byte)
+/* 保留開啟密碼: a document opened with its open password is shown decrypted; what is saved from it (另存新檔, 儲存, 壓縮另存)
+   is encrypted again with the same open password (AES-256, pdfcrypt.js encryptPdf; every permission allowed) unless the
+   person chose not to — asked once per document (d.keepPw), when it is first saved. Opened with the permissions password,
+   the open password is not known: only 不要密碼 (〔加密另存〕 sets a new one). The password is never written anywhere. */
+async function lockChoice(d = activeDoc()){
+  if (!d || !d.pw || !DESK || !DESK.encryptPdf) return true;
+  if (d.keepPw != null) return true;
+  const owner = d.pwAs === 'owner';
+  const v = await openModal({title:'這份文件原本有密碼', body:`<div style="max-width:460px;display:grid;gap:8px">${owner
+      ? '<div>你是用<b>權限密碼</b>打開這份文件的，程式不知道原本的開啟密碼，所以存出來的檔案沒辦法保留它。</div><div>要加上密碼，請改用〔輸出 ▾〕→〔加密另存〕設定一組新的。</div>'
+      : '<div>這份文件原本要輸入密碼才能打開。存出來的檔案要：</div><div class="note">保留密碼：存出來的檔案還是要輸入同一組密碼才能打開（原本的列印、複製等限制不會保留）。</div>'}</div>`,
+    buttons:owner ? [{label:'取消', value:null}, {label:'不要密碼', value:'no', primary:true}] : [{label:'取消', value:null}, {label:'不要密碼', value:'no'}, {label:'保留密碼', value:'keep', primary:true}]});
+  if (!v) return false;
+  d.keepPw = v === 'keep';
+  return true;
+}
+// bytes as they are saved for document d: encrypted with its open password when that is kept
+async function lockOut(bytes, d = activeDoc()){
+  if (!d || !d.pw || !d.keepPw || !DESK || !DESK.encryptPdf) return bytes;
+  const r = await DESK.encryptPdf(bytes, {user:d.pw, owner:d.pw, allow:{print:true, copy:true, modify:true}});
+  if (!r || r.error || !r.bytes) throw new Error((r && r.error) || '加密失敗');
+  return new Uint8Array(r.bytes);
+}
+const lockNote = (d = activeDoc()) => d && d.pw && d.keepPw ? '（保留原本的開啟密碼）' : '';
 async function saveAsNew(bytes, suffix, {clean = true} = {}){
+  if (!(await lockChoice())) { toast('已取消儲存'); return false; }
   if (clean && !S.signed) { busy(true, '正在整理檔案…'); try { bytes = await pruneUnused(bytes); } finally { busy(false); } }
   const base = S.name.replace(/\.pdf$/i, '').replace(/_已編輯(\(\d+\))?$/, '');
   const fn = base + suffix + '.pdf';
   const orig = S.handle && (S.handle.orig || S.handle.path);
   if (DESK) {
+    try { bytes = await lockOut(bytes); } catch (e) { toast('加上密碼失敗，沒有儲存：' + (e.message || e), 'err'); return false; }
     const dir = S.handle && S.handle.path ? S.handle.path.replace(/[\\/][^\\/]*$/, '') : '';
     const where = await DESK.saveAs(dir ? dir + (S.handle.path.includes('\\') ? '\\' : '/') + fn : fn, bytes, {avoid:orig ? [orig] : []});
     if (!where) { toast('已取消儲存'); return false; }
     if (where.error) { toast(where.error, 'err'); return false; }
     const name = where.split(/[\\/]/).pop();
     S.dirty = false; S.name = name; S.handle = {...desktopHandle(where, name), orig}; stampHandle(S.handle); dropBackup(activeDoc());   // (saved: its backup goes)
-    updateUI(); toast('已另存新檔：' + name);
+    updateUI(); toast('已另存新檔：' + name + lockNote(), lockNote() ? 'long' : undefined);
     return true;
   }
   if (await saveFile(fn, new Blob([bytes], {type:'application/pdf'}))) { S.dirty = false; updateUI(); return true; }
@@ -1452,9 +1478,11 @@ async function saveOver(){
 const stillHere = (doc, h) => { const ok = activeDoc() === doc && S.handle === h; if (!ok) toast('目前的分頁換了，沒有儲存；請回到那個分頁再按〔儲存〕', 'err'); return ok; };
 async function saveOverRun(){
   const doc = activeDoc(), h = S.handle, name = h.path.split(/[\\/]/).pop();
-  if (SAVE.ask || h.locked || h.recovered) {
+  if (!(await lockChoice(doc)) || !stillHere(doc, h)) return false;
+  const kept = !!(doc.pw && doc.keepPw);
+  if (SAVE.ask || (h.locked && !kept) || h.recovered) {
     const lock = h.locked === 'perm' ? '這個檔案原本有「限制編輯」的保護；直接儲存後就不會再有這個保護。'
-      : h.locked ? '這個檔案原本有密碼保護；直接儲存後就不會再有密碼。要保留密碼，請改用〔輸出 ▾〕→〔加密另存〕。' : '';
+      : h.locked && !kept ? '這個檔案原本有密碼保護；直接儲存後就不會再有密碼。' : '';
     const v = await openModal({title:'直接儲存', body:`<div style="max-width:440px">要把修改直接存回「${esc(name)}」嗎？原本的內容會被取代。<br><small style="color:var(--mut)">${esc(h.path)}</small>
       ${h.recovered ? '<div class="note" style="margin-top:8px">這是從上次未儲存的修改恢復的文件，請確認要存回的是這個檔案。</div>' : ''}
       <div class="note" style="margin-top:8px">儲存前會先把原本的檔案備份到程式的資料夾，保留 30 天（〔設定〕→〔存檔〕可以打開）。</div>
@@ -1469,6 +1497,7 @@ async function saveOverRun(){
 async function writeOver(doc, h, name, bytes0, force = false){
   let bytes = bytes0;
   if (!S.signed) { busy(true, '正在整理檔案…'); try { bytes = await pruneUnused(bytes); } finally { busy(false); } }
+  try { bytes = await lockOut(bytes, doc); } catch (e) { toast('加上密碼失敗，沒有儲存：' + (e.message || e), 'err'); return false; }
   busy(true, '儲存中…');
   let r;
   try { r = await DESK.saveOver(h.path, bytes, {expect:h.stamp || null, force}); } catch (e) { r = {error:'儲存失敗：' + (e.message || e)}; } finally { busy(false); }
@@ -1480,9 +1509,9 @@ async function writeOver(doc, h, name, bytes0, force = false){
     return writeOver(doc, h, name, bytes0, true);
   }
   if (!r || r.error) { toast((r && r.error) || '儲存失敗', 'err'); return false; }
-  h.stamp = {mtimeMs:r.mtimeMs, size:r.size}; h.locked = false; h.recovered = false;
+  h.stamp = {mtimeMs:r.mtimeMs, size:r.size}; h.locked = !!(doc.pw && doc.keepPw); h.recovered = false;
   if (doc === activeDoc() ? S.bytes === bytes0 : docField(doc, 'bytes') === bytes0) { if (doc === activeDoc()) S.dirty = false; else doc.dirty = false; dropBackup(doc); }   // (changed again while saving: still to be saved)
-  updateUI(); toast('已儲存：' + name + '（原本的檔案已備份）');
+  updateUI(); toast('已儲存：' + name + '（原本的檔案已備份）' + lockNote(doc), lockNote(doc) ? 'long' : undefined);
   return true;
 }
 async function saveFile(filename, data){
@@ -1566,7 +1595,7 @@ async function readablePdf(bytes, name = '', {ask = true} = {}){   // (ask: a pa
     if (r && r.password) pw = r.password;   // (the form of it that opened the file: as typed, or NFKC-normalised)
     if (r && r.state === 'decrypted' && r.bytes && pw) {   // (opened with a password: the decrypted copy is what is shown)
       const dec = new Uint8Array(r.bytes);
-      return (await readsAlike(bytes, dec, pw)) ? {bytes:dec, state:'decrypted', signed:!!r.signed, withPassword:true} : {bytes, state:'unsupported'};
+      return (await readsAlike(bytes, dec, pw)) ? {bytes:dec, state:'decrypted', signed:!!r.signed, withPassword:true, password:pw, as:r.as === 'owner' ? 'owner' : 'user'} : {bytes, state:'unsupported'};
     }
     if (r && r.state === 'decrypted' && r.bytes) {
       const dec = new Uint8Array(r.bytes);
@@ -1610,8 +1639,9 @@ async function openInNewTab(bytes, name, handle, {t0 = null, ask = true} = {}){
     throw e;
   }
   if (freed && handle) handle.locked = rd.withPassword ? true : 'perm';   // (直接儲存 says the file will have no password / protection)
+  if (freed && rd.withPassword) { d.pw = rd.password; d.pwAs = rd.as; d.keepPw = null; }   // (kept in memory only: for saving with the same open password, lockOut)
   if (handle && !handle.stamp && !handle.recovered) stampHandle(handle);   // (opened from a path: read before the file was; a recovered one: as it was then)
-  if (freed && rd.withPassword) toast('已用密碼開啟。修改後另存的新檔不會有密碼；要加上密碼，請用〔輸出 ▾〕→〔加密另存〕', 'long');
+  if (freed && rd.withPassword) toast(rd.as === 'owner' ? '已用權限密碼開啟。存檔時可以選擇不要密碼，或用〔輸出 ▾〕→〔加密另存〕設定新的密碼' : '已用密碼開啟。存檔時可以選擇保留原本的開啟密碼（存出來的檔案還是要輸入同一組密碼才能打開）', 'long');
   else if (freed) toast('這份 PDF 有「限制編輯」的保護：PDF 工作台已解除，修改後另存的新檔不會再有這個保護', 'long');
   const pdf = S.pdf;
   pdf.getMetadata().then(m => { if (m && m.info && m.info.IsCollectionPresent) toast('這是 PDF 包：裡面的檔案在左側「附件」分頁，可以按〔開啟〕', 'long'); }).catch(() => {});
@@ -1747,7 +1777,7 @@ async function moveTabToWindow(d, o = {}){
     for (const u of l) { const n = u && u.bytes ? u.bytes.length : 0; if (n > room) { dropped++; continue; } room -= n; out.push(step(u)); }
     return newestLast ? out.reverse() : out; };
   const undo = keep(docField(d, 'undo'), true), redo = keep(docField(d, 'redo'), true);
-  const adopt = {bytes, name:docField(d, 'name'), dirty:!!docField(d, 'dirty'), signed:!!docField(d, 'signed'), sigChecked:!!docField(d, 'sigChecked'), current:docField(d, 'current') || 0,
+  const adopt = {bytes, pw:d.pw || '', pwAs:d.pwAs || '', keepPw:d.keepPw ?? null, name:docField(d, 'name'), dirty:!!docField(d, 'dirty'), signed:!!docField(d, 'signed'), sigChecked:!!docField(d, 'sigChecked'), current:docField(d, 'current') || 0,
     handle:h && h.path ? {path:h.path, name:h.name || docField(d, 'name'), orig:h.orig || null, recovered:!!h.recovered, word:!!h.word, locked:!!h.locked, stamp:h.stamp || null} : null, undo, redo, dropped};
   busy(true, '移到新視窗…');
   let r = null;
@@ -1765,6 +1795,7 @@ async function adoptDoc(a){
     ...(a.handle.stamp && typeof a.handle.stamp === 'object' ? {stamp:{mtimeMs:+a.handle.stamp.mtimeMs, size:+a.handle.stamp.size}} : {})} : null;
   busy(true, '開啟中…');
   try { await openInNewTab(bytes, a.name, h); } finally { busy(false); }
+  if (a.pw && typeof a.pw === 'string') { const d = activeDoc(); d.pw = a.pw; d.pwAs = a.pwAs === 'owner' ? 'owner' : 'user'; d.keepPw = typeof a.keepPw === 'boolean' ? a.keepPw : null; }
   S.dirty = !!a.dirty; S.signed = !!a.signed; S.sigChecked = !!a.sigChecked; S.undo = a.undo || []; S.redo = a.redo || [];
   updateUI(); renderTabs();
   if (a.current > 0) scrollToPage(clamp(a.current, 0, S.pages.length - 1));
@@ -2933,13 +2964,13 @@ async function slimDoc(doc){
 // one compressed copy (bytes): flat — each page one picture at preset; else the document with its pictures made smaller to
 // preset (null: pictures left as they are) and, slim, 輕量化
 async function compressOnce(flat, preset, slim, step){
-  if (flat) return (await compressFlat(preset, step)).save({useObjectStreams:true});
+  if (flat) return lockOut(await (await compressFlat(preset, step)).save({useObjectStreams:true}));
   const src = await PDFDocument.load(S.bytes, {ignoreEncryption:true, updateMetadata:false});
   if (src.isEncrypted) throw Object.assign(new Error(LOCKED_MSG), {locked:true});
   if (preset) await compressKeep(src, preset, step);
   if (slim && !S.signed) { step('輕量化…'); await slimDoc(src); }
   step('整理檔案…'); let bytes = await src.save({useObjectStreams:true}); if (slim) bytes = await pruneUnused(bytes);
-  return bytes;
+  return lockOut(bytes);   // (with the open password kept: encrypted here, so a size limit counts the encrypted file)
 }
 // 壓到指定大小以下: the best quality whose copy is limit bytes or less. 保留文字 first tries the pictures as they are (only
 // 輕量化), then pictures from 300 dpi / JPEG 85% down to 60 dpi / 40%; 每頁轉成一張圖 from 150 dpi / 75% down to 40 dpi /
@@ -2962,6 +2993,7 @@ async function compressToTarget(flat, slim, limit, step){
 }
 async function showCompress(){
   if (!(await readyToSave())) return;
+  if (!(await lockChoice())) return;
   if (S.signed && !(await confirmDlg('這份文件有數位簽章', '壓縮另存會重寫整個檔案，新檔裡的數位簽章會失效（原檔不受影響）。仍要壓縮另存？', '仍要壓縮'))) return;
   const pr = compressPrefs(), body = document.createElement('div'); body.style.cssText = 'width:min(560px,86vw);display:grid;gap:10px';
   body.innerHTML = `<div>「${esc(S.name)}」目前 ${fmtBytes(S.bytes.length)}。另存一份比較小的檔案（目前的文件和原檔都不會改變）：</div>
@@ -3027,7 +3059,7 @@ async function showCompress(){
     const where = await DESK.saveAs(dir ? dir + (S.handle.path.includes('\\') ? '\\' : '/') + fn : fn, bytes, {avoid:orig ? [orig] : []});
     if (!where) { toast('已取消儲存'); return; }
     if (where.error) { toast(where.error, 'err'); return; }
-    toast(`已另存壓縮版：${baseName(where)}（${fmtBytes(before)} → ${fmtBytes(bytes.length)}）`, 'long');
+    toast(`已另存壓縮版：${baseName(where)}（${fmtBytes(before)} → ${fmtBytes(bytes.length)}）${lockNote()}`, 'long');
   } else await saveFile(fn, new Blob([bytes], {type:'application/pdf'}));
 }
 // the password to open a PDF (null: cancelled); msg: said above it (a wrong one before). A window of its own (#pwAsk),
@@ -17057,7 +17089,7 @@ window.__pdfapp = {
       groups:[...p.querySelectorAll('.fi-img .fi-grp')].map(g => ({title:(g.querySelector('.fi-h') || {}).textContent || '', rows:[...g.querySelectorAll('.fi-row')].map(row)}))}; },
   fontIdGoogle:(fn, {timeout = 8000, deadline = 12000} = {}) => { FONTID.fetchCss = fn || null; FONTID.timeout = timeout; FONTID.deadline = deadline; },
   fontIdRecent:() => FONTID.recent.map(r => ({...r})),
-  slowOpenAfter:ms => { SLOW_OPEN = ms; }, menuItems:m => (ACTION_MENUS[m] || []).map(x => x.label), backupNow:() => backupTick(true), recentFiles, favFiles, freqFiles, pageCacheAfter:ms => { PAGE_CACHE_MS = ms; }, closeTab:i => closeTab(i), activeIndex:() => active, splitMin:n => { SPLIT_MIN = n; RW.split.clear(); }, splitPlan:i => splitPlan(i).then(p => p && p.parts.length), readWay:() => READ_WAY, rangeBytes:() => RANGE_BYTES, appendContent:(i, t) => mutate("", doc => appendPageContent(doc, i, t)), styleOf:t => ({...STYLES[t]}), setStyle:(t, v) => { Object.assign(STYLES[t], v); saveStyles(); }, noSnap:() => { VIEW.snap = false; }, toolMenu:m => TOOL_MENUS[m] || [], boxAnnot:async (i, id, nb) => { const a = (await getAnns(i)).find(x => x.id === id); if (a) await commitAnnotBox(i, a, {x:a.x, y:a.y, w:a.w, h:a.h}, nb); }, goPage:i => scrollToPage(i), breakGeo:() => { GEO_DOC = {bytes:S.bytes, p:Promise.reject(new Error('test'))}; GEO_DOC.p.catch(() => {}); },
+  slowOpenAfter:ms => { SLOW_OPEN = ms; }, menuItems:m => (ACTION_MENUS[m] || []).map(x => x.label), backupNow:() => backupTick(true), recentFiles, favFiles, freqFiles, compressOnce, pageCacheAfter:ms => { PAGE_CACHE_MS = ms; }, closeTab:i => closeTab(i), activeIndex:() => active, splitMin:n => { SPLIT_MIN = n; RW.split.clear(); }, splitPlan:i => splitPlan(i).then(p => p && p.parts.length), readWay:() => READ_WAY, rangeBytes:() => RANGE_BYTES, appendContent:(i, t) => mutate("", doc => appendPageContent(doc, i, t)), styleOf:t => ({...STYLES[t]}), setStyle:(t, v) => { Object.assign(STYLES[t], v); saveStyles(); }, noSnap:() => { VIEW.snap = false; }, toolMenu:m => TOOL_MENUS[m] || [], boxAnnot:async (i, id, nb) => { const a = (await getAnns(i)).find(x => x.id === id); if (a) await commitAnnotBox(i, a, {x:a.x, y:a.y, w:a.w, h:a.h}, nb); }, goPage:i => scrollToPage(i), breakGeo:() => { GEO_DOC = {bytes:S.bytes, p:Promise.reject(new Error('test'))}; GEO_DOC.p.catch(() => {}); },
   rw:{stats:() => ({...RW.stats, worker:RW.ok && !!RW.w}), fail:why => rwFail(why || 'test'), probe:rwProbe}, detectImages,
   S, setTool, renderForExport, renderRegion, ocrForeign, ocrMergeAlt, ocrLineText, ocrAltMade:() => !!OCR.alt, setTheme, setPageColor, actions, scrollToPage, makeSample, pageChars:i => pageChars(i), getAnns, TBE:() => TBE && {i:TBE.i, html:TBE.el.innerHTML}, sel:() => AS && {id:AS.a.id, sub:AS.a.subtype, box:AS.box, rot:AS.rot || 0}, annRot, recolorShape, pdfeBlocks, applyTextFormat, textItems:i => pageTextItems(i), readRegion, ocrText:() => OCR.panel && OCR.panel.querySelector('.ocr-tx').value, ocrBox:() => OCR.box, tidyOcr, denoiseCanvas, ocrPrep, inkHeight:(img, m) => inkHeight(inkMask(img, m)), ocrImage,
   fontCat:() => ({ok:FONTCAT.ok, fams:FONTCAT.fams.map(f => ({...f}))}), fontLoad:loadFontCatalog,
