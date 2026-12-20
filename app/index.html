@@ -492,10 +492,11 @@ svg.dsvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;ov
 #toolMenu{max-height:calc(100vh - 100px);overflow:auto}
 .doc-options{display:grid;gap:14px;width:min(445px,80vw);line-height:1.55}
 .doc-options>label{display:flex;align-items:center;gap:10px}
-.doc-options input[type=text],.doc-options select{min-width:0;flex:1;padding:6px 9px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:inherit}
+.doc-options input[type=number],.doc-options input[type=text],.doc-options select{min-width:0;flex:1;padding:6px 9px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:inherit}
 .doc-options input[type=file]{display:block;min-width:0;max-width:80%;color:inherit}
 .doc-options input::file-selector-button{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
 .doc-options input::file-selector-button:hover{background:#ffdf73;color:#222}
+.doc-options [role=status]{overflow-wrap:anywhere;max-height:24vh;overflow:auto}
 .doc-options small{color:var(--ink2);font-size:12px}
 .toolmenu button svg.i{width:17px;height:17px}
 .toolmenu button.on{background:var(--seal-soft);color:var(--seal-ink)}
@@ -632,7 +633,7 @@ svg.dsvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;ov
 .page canvas.pc{position:absolute;inset:0;width:100%;height:100%;display:block}
 .page .ovl{position:absolute;inset:0}
 .page .ld{position:absolute;inset:0;display:grid;place-items:center;color:#c9c5bc;font-size:12px}
-.tool-note .page,.tool-textbox .page,.tool-signature .page{cursor:crosshair}
+.tool-note .page,.tool-textbox .page,.tool-signature .page,.tool-checkmark .page{cursor:crosshair}
 .tool-highlight .page,.tool-digisign .page,.tool-extract .page,.tool-ocr .page,.tool-link .page{cursor:crosshair}
 .lnk{position:absolute;display:none;outline:1.5px solid rgba(28,100,217,.75);background:rgba(28,100,217,.08);border-radius:2px;cursor:pointer;z-index:3}
 .tool-link .lnk{display:block}
@@ -1260,6 +1261,8 @@ const FONT = '"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif';
 
 /* ---------------- icons ---------------- */
 const ICONS = {
+  tick:'M4 12l5 6L21 5',
+  speaker:'M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14',
   open:'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   save:'M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14',
   link:'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
@@ -4235,6 +4238,7 @@ const HINTS = {
   highlight:'在頁面上拖曳要標示的範圍。',
   redact:'在頁面上拖曳框住要塗黑的地方（可以框很多處，框好後還能移動、調整、刪除）；全部框好後按「套用塗黑」，框內的內容會從檔案裡永久刪除。',
   signature:'在頁面上點一下要放置簽名的位置。',
+  checkmark:'點一下即可打勾，可連續放置。按 Esc 回到選取工具。',
   digisign:'在頁面上拖曳出簽章外觀要顯示的位置（或點一下使用預設大小）。',
   hand:'拖曳即可移動頁面。任何工具下按住空白鍵也可以拖曳。',
 };
@@ -5044,6 +5048,7 @@ pagesEl.addEventListener('pointerdown', e => {
   const t = S.tool;
   if (DRAW_TOOLS[t]) { drawToolDown(i, e); return; }
   if (t === 'note') { if (NP) return; const p = snapPoint(i, pagePoint(i, e), {mark:false}); newNoteAt(i, p.x, p.y); return; }
+  if (t === 'checkmark') { e.preventDefault(); placeCheck(i,pagePoint(i,e)); return; }
   if (t === 'signature') { const p = snapPoint(i, pagePoint(i, e), {mark:false}); placeSignature(i, p.x, p.y); return; }
   if (t === 'extract') { e.preventDefault(); startExtractDraw(i, e); return; }
   if (t === 'select') { e.preventDefault(); startMarquee(i, e, e.shiftKey, at); return; }
@@ -7096,7 +7101,183 @@ async function batesFiles(){
   });
 }
 
+/* Read only with installed voices. A dismissed or superseded dialog never resumes a queued page. */
+async function readAloud(){
+  const synth = window.speechSynthesis;
+  if (!synth) throw new Error('這台電腦不支援朗讀');
+  const box = document.createElement('div');
+  box.className = 'doc-options';
+  box.innerHTML = `<label>範圍 <select name="scope"><option value="from">從目前頁到最後</option><option value="current">目前頁</option><option value="all">全部頁面</option></select></label>
+    <label>本機語音 <select name="voice"></select></label>
+    <label>語速 <input type="range" min="0.5" max="2" step="0.1" value="1" name="rate"><output>1 倍</output></label>
+    <div role="status">會略過沒有文字的頁面。掃描檔請先使用「可搜尋 PDF」。</div>
+    <div class="hf-row"><button class="btn pri" data-read>開始朗讀</button><button class="btn" data-pause disabled>暫停</button><button class="btn" data-stop disabled>停止</button></div>`;
+  const q = s => box.querySelector(s), voice = q('[name=voice]'), scope = q('[name=scope]'), rate = q('[name=rate]');
+  const start = q('[data-read]'), pause = q('[data-pause]'), stop = q('[data-stop]'), status = q('[role=status]');
+  const version = S.version;
+  let generation = 0, voices, utterance, paused = false;
+  const refresh = () => {
+    if (voice.disabled) return;
+    const prev = voice.value;
+    voices = synth.getVoices().filter(v => v.localService).sort((a,b) => Number(/^zh[-_]TW/i.test(b.lang))-Number(/^zh[-_]TW/i.test(a.lang)));
+    voice.replaceChildren(...voices.map(v => new Option(v.name, v.voiceURI)));
+    if (voices.some(v => v.voiceURI === prev)) voice.value = prev;
+    if (!voices.length) voice.add(new Option('找不到本機語音，請檢查系統語音設定',''));
+    start.disabled = !voices.length;
+  };
+  const finish = msg => {
+    generation++;
+    if (utterance) { utterance.onend = utterance.onerror = null; utterance = null; synth.cancel(); }
+    if (paused) synth.resume();
+    paused = false; pause.textContent = '暫停';
+    pause.disabled = stop.disabled = true;
+    start.disabled = voice.disabled = scope.disabled = rate.disabled = false;
+    status.textContent = msg;
+  };
+  rate.oninput = () => q('output').textContent = rate.value + ' 倍';
+  pause.onclick = () => {
+    paused = !paused; pause.textContent = paused ? '繼續' : '暫停';
+    if (paused) synth.pause(); else synth.resume();
+  };
+  stop.onclick = () => finish('已停止');
+  start.onclick = () => {
+    const chosen = voices.find(v => v.voiceURI === voice.value);
+    if (!chosen) return;
+    const token = ++generation;
+    let i = scope.value === 'all' ? 0 : S.current, chunks = [], spoken = false;
+    const end = scope.value === 'current' ? i+1 : S.pages.length;
+    start.disabled = voice.disabled = scope.disabled = rate.disabled = true; stop.disabled = false;
+    const advance = async () => {
+      try {
+        if (token !== generation) return;
+        pause.disabled = true;
+        while (!chunks.length && i<end) {
+          status.textContent = '正在讀取第 ' + (i+1) + ' 頁…';
+          const text = await pagePlainText(i++);
+          if (token !== generation) return;
+          if (version !== S.version) return finish('文件已切換，朗讀已停止');
+          chunks = text.match(/[^。！？!?\n]{1,150}[。！？!?]?/gu)?.filter(t=>t.trim()) || [];
+        }
+        if (version !== S.version) return finish('文件已切換，朗讀已停止');
+        if (!chunks.length) return finish(spoken ? '朗讀完畢' : '找不到文字，請先使用「可搜尋 PDF」辨識');
+        const t = chunks.shift();
+        status.textContent = '第 ' + i + ' 頁　' + t;
+        utterance = new SpeechSynthesisUtterance(t);
+        utterance.voice = chosen; utterance.lang = chosen.lang; utterance.rate = +rate.value;
+        utterance.onerror = () => finish('無法朗讀，請嘗試其他本機語音');
+        utterance.onend = advance; spoken = true; pause.disabled = false;
+        synth.speak(utterance);
+      } catch (_) { if (token === generation) finish('讀取失敗，朗讀已停止'); }
+    };
+    advance();
+  };
+  synth.addEventListener('voiceschanged', refresh); refresh();
+  try { await openModal({title:'朗讀 PDF',body:box,buttons:[{label:'關閉',value:true}]}); }
+  finally { synth.removeEventListener('voiceschanged', refresh); finish('已停止'); }
+}
+// Read HTML in inert template contents, never mounting imported nodes. Only strings enter the PDF.
+function importParagraphs(name,text){
+  const blocks = [];
+  const push = (s,level=0) => blocks.push({s:s.replace(/[\u0000-\u0008\u000b-\u001f]/g,'').replace(/\t/g,'    '),level});
+  if (/\.html?$/i.test(name)) {
+    const t = document.createElement('template'); t.innerHTML = text;
+    let line='', level=0;
+    const flush = () => { if (line.trim()) push(line.trim(),level); line=''; };
+    const visit = (node,depth) => {
+      if (node.nodeType === Node.TEXT_NODE) { line+=node.data.replace(/\s+/g,' '); return; }
+      if (node.nodeType !== Node.ELEMENT_NODE || depth>100) return;
+      const tag = node.localName;
+      if (/^(script|style|head|title|iframe|object|embed|template|noscript|svg|canvas|audio|video)$/i.test(tag) || node.hasAttribute('hidden')) return;
+      const heading = /^h[1-6]$/.test(tag), block = heading || /^(p|div|br|section|article|header|footer|li|ul|ol|tr|blockquote|pre)$/.test(tag);
+      if (block) flush();
+      if (heading) level=+tag[1];
+      if (tag==='li') line+='• ';
+      if (tag==='td'||tag==='th') line+='  ';
+      for (const child of node.childNodes) visit(child,depth+1);
+      if (block) flush();
+      if (heading) level=0;
+    };
+    for (const node of t.content.childNodes) visit(node,0);
+    flush();
+  } else {
+    const md = /\.(md|markdown)$/i.test(name);
+    let code=false;
+    for (let s of text.replace(/\r\n?/g,'\n').split('\n')) {
+      if (md && /^\s*```/.test(s)) { code=!code; continue; }
+      if (!md || code) { push(s); continue; }
+      const h = s.match(/^(#{1,6})\s+/);
+      if (h) s=s.slice(h[0].length);
+      push(s.replace(/^\s*[-+*]\s+/,'• ').replace(/\*\*(.+?)\*\*/g,'$1').replace(/!?\[([^\]]+)\]\([^)]+\)/g,'$1'),h?.[1].length || 0);
+    }
+  }
+  return blocks;
+}
+async function importTextPdf(){
+  const o = await toolDialog('文字檔轉 PDF', `<label>文字檔 <input type="file" name="source" required accept=".txt,.md,.markdown,.htm,.html"></label>
+    <label>編碼 <select name="encoding"><option value="utf-8">UTF-8</option><option value="big5">Big5</option></select></label>
+    <label>字級 <select name="size"><option>10</option><option selected>12</option><option>14</option><option>16</option></select> pt</label>
+    <small>排成可搜尋的 A4 文件。Markdown 和 HTML 保留基本標題與清單，省略圖片、網頁樣式和腳本。</small>`, '建立 PDF');
+  if (!o) return;
+  if (o.source.size>5e6) throw new Error('文字檔超過 5 MB，請先分成較小的檔案');
+  const raw = new TextDecoder(o.encoding).decode(await o.source.arrayBuffer());
+  const blocks = importParagraphs(o.source.name,raw);
+  if (!blocks.some(b=>b.s.trim())) throw new Error('檔案中沒有可轉換的文字');
+  let missing = false;
+  await mutate('已將文字檔轉成 PDF',async doc => {
+    const regular = await toolFont(doc), bold = blocks.some(b=>b.level) ? await toolFont(doc,true) : regular;
+    const glyphs = new Set(regular.getCharacterSet()), widths = new Map();
+    let page, y;
+    for (const {s,level} of blocks) {
+      const font = level ? bold : regular, size = +o.size*(level ? Math.max(1.1,1.85-level*.15) : 1);
+      const write = line => {
+        if (!page || y-size*1.55<48) { page=doc.addPage(PAPER_PT.A4); y=798; }
+        y-=size*1.55;
+        if (line) page.drawText(line,{x:48,y,font,size,color:level ? rgb(.09,.22,.4) : rgb(.1,.1,.1)});
+      };
+      let line='', width=0;
+      for (let ch of s) {
+        if (!glyphs.has(ch.codePointAt(0))) { missing=true; ch='□'; }
+        const key = level+ch;
+        if (!widths.has(key)) widths.set(key,font.widthOfTextAtSize(ch,1));
+        const cw = widths.get(key)*size;
+        if (line && width+cw>498) { write(line); line=''; width=0; }
+        line+=ch; width+=cw;
+      }
+      write(line);
+    }
+  },{createName:o.source.name.replace(/\.[^.]+$/,'')+'.pdf'});
+  if (missing) toast('部分字元無法用內建字型顯示，已用方框代替', 'long');
+}
+async function signatureImage(){
+  const o = await toolDialog('簽名圖片去白底', `<label>簽名圖片 <input type="file" name="image" accept="image/png,image/jpeg,image/webp" required></label>
+    <label>去白強度 <select name="threshold"><option value="248">低（保留淺色）</option><option selected value="228">一般</option><option value="198">高（灰白紙張）</option></select></label>
+    <small>移除白色背景與外圍空白後，點一下頁面就能放置簽名。原始圖片保持不變。</small>`, '使用此簽名');
+  if (!o) return;
+  const bmp = await createImageBitmap(o.image).catch(()=>{throw new Error('無法讀取簽名圖片');});
+  const k = Math.min(1,3000/Math.max(bmp.width,bmp.height)), c = document.createElement('canvas');
+  c.width=Math.max(1,Math.round(bmp.width*k)); c.height=Math.max(1,Math.round(bmp.height*k));
+  const g = c.getContext('2d'); g.drawImage(bmp,0,0,c.width,c.height); bmp.close();
+  const im = g.getImageData(0,0,c.width,c.height), a = im.data;
+  for (let j=0;j<a.length;j+=4) {
+    const alpha = clamp((+o.threshold-Math.min(a[j],a[j+1],a[j+2]))/100,0,1);
+    a[j+3]*=alpha;
+    if (alpha>0 && alpha<1) for (let p=j;p<j+3;p++) a[p]=255-(255-a[p])/alpha;
+  }
+  g.putImageData(im,0,0);
+  const t=trimCanvas(c);
+  if (!t) throw new Error('去白後沒有筆跡，請降低去白強度或更換圖片');
+  S.sigImg=t.toDataURL('image/png'); S.sigAspect=t.width/t.height;
+  setTool('signature'); toast('已去除白底，請點選簽名位置');
+}
+function placeCheck(i,p){
+  const {w,h}=S.pages[i], size=Math.min(18,w*.75,h*.75);
+  const x=clamp(p.x-size/2,0,w-size), y=clamp(p.y-size*.4,0,h-size*.8);
+  const stroke=[{x,y:y+size*.4},{x:x+size*.33,y:y+size*.8},{x:x+size,y}];
+  return mutate('已打勾', doc=>inkAnnotParts(doc,i,[stroke],{color:'#15458b',width:2.3,opacity:1},'打勾'));
+}
+
 const actions = {
+  readAloud:documentAction(readAloud), textPdf:documentAction(importTextPdf,false), signatureImage:documentAction(signatureImage),
   letterhead:documentAction(letterhead), contents:documentAction(bookmarkContents), repair:documentAction(repairPdf,false),
   longImage:documentAction(exportLongImage), bates:documentAction(batesFiles,false),
   idCopy:documentAction(makeIdCopy, false), grayPages:documentAction(convertGray), resizePages:documentAction(resizeSheets),
@@ -10741,7 +10922,9 @@ const ACTION_MENUS = {
     {act:'idCopy', ic:'insImg', label:'證件影本', long:'證件影本（正反面排在 A4）…'},
     {act:'properties', ic:'image', label:'文件屬性', long:'文件屬性與清除隱藏資料…'},
     {act:'repair', ic:'pageIns', label:'修復 PDF', long:'修復 PDF（重建交叉參照表）…'},
-    {act:'bates', ic:'copy', label:'連續編號', long:'Bates 連續編號（多個檔案）…'}],
+    {act:'bates', ic:'copy', label:'連續編號', long:'Bates 連續編號（多個檔案）…'},
+    {act:'textPdf', ic:'text', label:'文字檔轉PDF', long:'文字檔轉 PDF（TXT／Markdown／HTML）…'},
+    {act:'readAloud', ic:'speaker', label:'朗讀', long:'朗讀 PDF…'}],
   output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'batch', ic:'copy', label:'批次處理', long:'批次處理多個檔案（頁碼浮水印、壓縮、加密、辨識或扶正掃描頁）…'}, {act:'protectPdf', ic:'shield', label:'加密另存', long:'加密另存（設定開啟密碼、限制列印或複製）…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成 Word 檔（.docx，可保留原本版面）…'}, {act:'compressPdf', ic:'toImage', label:'壓縮另存', long:'另存一份比較小的檔案…'}, {act:'ocrPdf', ic:'ocr', label:'可搜尋PDF', long:'可搜尋 PDF：把掃描頁辨識成文字（存檔後可以搜尋、複製）…'},
     {act:'exportText', ic:'text', label:'轉存文字', long:'轉存文字／Markdown…'},
     {act:'longImage', ic:'toImage', label:'轉長圖', long:'PDF 轉長圖（PNG／JPEG）…'},
@@ -10752,7 +10935,9 @@ const ACTION_MENUS = {
     {act:'letterhead', ic:'insImg', label:'信紙抬頭', long:'加入信紙抬頭…'},
     {act:'contents', ic:'text', label:'目錄頁', long:'用書籤產生目錄頁…'}],
   rotate:[{act:'rotL', ic:'rotL', label:'左轉', long:'向左轉 90°'}, {act:'rotR', ic:'rotR', label:'右轉', long:'向右轉 90°'}, {act:'deskew', ic:'rotR', label:'扶正掃描頁', long:'扶正掃描頁、去除黑邊…'}],
-  sign:[{tool:'signature', ic:'pen', label:'手寫簽名', long:'手寫簽名'}, {act:'fillForm', ic:'text', label:'填表單', long:'填寫表單欄位…'}, {tool:'digisign', ic:'shield', label:'數位簽章', long:'數位簽章（憑證）'}, {act:'attach', ic:'clip', label:'附加檔案', long:'附加檔案到 PDF 內'}],
+  sign:[{tool:'signature', ic:'pen', label:'手寫簽名', long:'手寫簽名'}, {act:'fillForm', ic:'text', label:'填表單', long:'填寫表單欄位…'}, {tool:'digisign', ic:'shield', label:'數位簽章', long:'數位簽章（憑證）'}, {act:'attach', ic:'clip', label:'附加檔案', long:'附加檔案到 PDF 內'},
+    {act:'signatureImage', ic:'insImg', label:'簽名圖片', long:'簽名圖片去白底…'},
+    {tool:'checkmark', ic:'tick', label:'打勾', long:'打勾（在頁面上點一下）'}],
 };
 const LAST_ACT = (() => { try { return JSON.parse(localStorage.getItem('pdfeditor.lastact.v1')) || {}; } catch (_) { return {}; } })();
 const lastActOf = m => m === 'savem' ? ACTION_MENUS.savem[SAVE.mode === 'over' ? 1 : 0]   // (the button does what 設定 → 存檔 says)
@@ -16833,6 +17018,7 @@ const BIND_ACTIONS = [
   {id:'lastPage', label:'最後一頁', run:() => { const v = shownPages(); scrollToPage(v[v.length - 1]); }},
   {id:'prevTab', label:'上一個分頁', run:() => docs.length > 1 && switchTab((active - 1 + docs.length) % docs.length)},
   {id:'nextTab', label:'下一個分頁', run:() => docs.length > 1 && switchTab((active + 1) % docs.length)},
+  {id:'checkmark', label:'打勾', run:() => setTool('checkmark')},
 ];
 const K = (code, label, m = {}) => ({type:'key', code, label, ctrl:!!m.ctrl, shift:!!m.shift, alt:!!m.alt});
 const MB = button => ({type:'mouse', button});
@@ -16840,12 +17026,19 @@ const DEFAULT_BINDS = {
   prevPage:[K('ArrowLeft', '←'), K('PageUp', 'Page Up'), MB(3)],
   nextPage:[K('ArrowRight', '→'), K('PageDown', 'Page Down'), MB(4)],
   firstPage:[K('Home', 'Home')], lastPage:[K('End', 'End')],
-  prevTab:[], nextTab:[],
+  prevTab:[], nextTab:[], checkmark:[K('KeyK','K',{ctrl:1,shift:1})],
 };
 const MAX_BINDS = 3;
 const BIND_KEY = 'pdfeditor.bindings.v1';
+function withDefaultBinds(custom){
+  const merged = {...structuredClone(DEFAULT_BINDS), ...custom};
+  // Keep an existing assignment of Ctrl+Shift+K.
+  if (!custom.checkmark && Object.values(custom).some(list => Array.isArray(list) &&
+    list.some(b => b?.code === 'KeyK' && b.ctrl && b.shift && !b.alt))) merged.checkmark = [];
+  return merged;
+}
 let BINDS = (() => {
-  try { const b = JSON.parse(localStorage.getItem(BIND_KEY)); if (b && typeof b === 'object') return {...structuredClone(DEFAULT_BINDS), ...b}; } catch (_) {}
+  try { const b = JSON.parse(localStorage.getItem(BIND_KEY)); if (b && typeof b === 'object') return withDefaultBinds(b); } catch (_) {}
   return structuredClone(DEFAULT_BINDS);
 })();
 const MOUSE_NAMES = {1:'滑鼠中鍵', 3:'滑鼠側鍵（後退）', 4:'滑鼠側鍵（前進）'};
@@ -17405,7 +17598,7 @@ window.addEventListener('storage', e => {
   switch (e.key) {
     case STYLE_KEY: Object.keys(STYLES).forEach(k => Object.assign(STYLES[k], obj[k] || {})); break;
     case PEOPLE_KEY: { const names = [...new Set((Array.isArray(obj.names) ? obj.names : []).filter(n => typeof n === 'string').map(n => n.trim()).filter(Boolean))]; if (names.length) PEOPLE = {names, def:names.includes(obj.def) ? obj.def : names[0]}; break; }
-    case BIND_KEY: BINDS = {...structuredClone(DEFAULT_BINDS), ...obj}; break;
+    case BIND_KEY: BINDS = withDefaultBinds(obj); break;
     case 'pdfeditor.colors.v1': into(CPS, {fav:[], use:{}, ...obj}); break;
     case 'pdfeditor.lasttool.v1': into(LAST_TOOL, obj); paintSplitButtons(); break;
     case 'pdfeditor.lastact.v1': into(LAST_ACT, obj); paintActionButtons(); break;
