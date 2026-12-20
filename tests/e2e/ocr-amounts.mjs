@@ -74,26 +74,42 @@ try {
       g.fillStyle = 'black';
       const symbols = [...text].map((ch,i) => {
         g.fillRect(i*20+5,10,10,26);
-        if (i===label.length && stem) g.fillRect(i*20+9,6,2,34);
+        if (i===label.length && stem) {
+          g.fillRect(i*20+9,6,2,4);
+          // An unrelated speck below the baseline should not complete a stem.
+          g.fillRect(i*20+(stem==='offset' ? 13 : 9),36,2,4);
+        }
         return {text:ch,confidence:score,bbox:{x0:i*20,x1:i*20+20}};
       });
       const line = {text,words:[{text,symbols}]};
-      const read = () => ({text:reads.shift() || '',words:[{symbols:[{confidence:90}]}]});
+      const read = () => {
+        const next = reads.shift() || '';
+        const [text,confidence] = Array.isArray(next) ? next : [next,90];
+        return {text,confidence,words:[{symbols:[{confidence}]}]};
+      };
       await reviewAmounts(image,{x0:0,x1:width,y0:0,y1:48,slope:0},line,read);
       return [line.text,line.words[0].text,symbols.map(t=>t.text).join(''),!!line.reviewAmount];
     };
     const same = () => ['$3,210.90','$3,210.90','$3'];
+    const uncertain = () => [['53,210.90',65],['53,210.90',62],'$','$'];
     return [
       await check(same()), await check(['$3,210.90','$3,210.98','$3']),
       await check(['$3,210.90','$3,210.90','53']), await check(same(),99),
       await check(same(),80,false), await check(same(),80,true,'編號-'),
+      await check(uncertain()), await check(uncertain(),80,'offset'),
+      await check(['53,210.90','53,210.90','$','$']),
+      await check([['53,210.90',65],['53,210.90',62],'$','5']),
+      await check([['53,210.90',65],['53,210.90',62],'$',['$',60]]),
+      await check([['53,210.90',65],['53.210.90',62],'$','$']),
     ];
   });
   const kept = ['53,210.90','53,210.90','53,210.90'];
+  const corrected = ['$3,210.90','$3,210.90','$3,210.90',false];
   assert.deepEqual(guards,[
-    ['$3,210.90','$3,210.90','$3,210.90',false],
+    corrected,
     [...kept,true], [...kept,true], [...kept,true], [...kept,false],
     ['編號-53,210.90','編號-53,210.90','編號-53,210.90',false],
+    corrected, [...kept,true], [...kept,true], [...kept,true], [...kept,true], [...kept,true],
   ]);
 
   const imgs = await w.evaluate(async samples => {
@@ -185,15 +201,20 @@ try {
     for (const [j,s] of expected.entries()) {
       const amount = s => compact(s).match(/-?\$?[\d.,]+$/)?.[0];
       const value = amount(s), got = amount(rows[j]);
-      if (page >= 8 && j === 8 && got !== value) {
-        // Insufficient evidence: do not silently change the leading 5.
-        const ambiguous = value.replace('-$','-5');
-        assert.equal(got,ambiguous,rows[j]);
-        const warning = await w.innerText('.ocr-msg');
-        console.log('核對提示',warning);
-        assert.ok(warning.includes('$ 或 5') && warning.includes(ambiguous),warning);
-        assert.ok(!rows.join('').includes('核對'));
-      } else assert.equal(got,value,rows[j]);
+      assert.equal(got,value,rows[j]);
+    }
+    assert.doesNotMatch(await w.innerText('.ocr-msg'),/開頭可能是 \$ 或 5/);
+    if (page >= 8) {
+      // A small selection changes the detector scale and character bounds.
+      const pair = await w.evaluate(async i => {
+        const a = window.__pdfapp;
+        await a.readRegion(i,{x:10,y:212,w:218,h:54});
+        return a.ocrText();
+      },page);
+      console.log('只框最後兩行',page+1,pair);
+      const amounts = pair.split('\n').map(s => compact(s).match(/-?\$?[\d.,]+$/)?.[0]);
+      assert.deepEqual(amounts,expected.slice(-2).map(s => s.split(' ').at(-1)));
+      assert.doesNotMatch(await w.innerText('.ocr-msg'),/開頭可能是 \$ 或 5/);
     }
   }
   // Verify recovered dollar signs and punctuation reach the hidden searchable layer.
@@ -202,7 +223,7 @@ try {
     window.firstPage = window.__pdfapp.S.pages[0].page;
     window.__pdfapp.actions.ocrPdf();
   });
-  await w.fill('#spPages','1,3,6,7,8');
+  await w.fill('#spPages','1,3,6-10');
   await w.selectOption('#spWay','careful');
   await w.getByRole('button',{name:'開始辨識',exact:true}).click();
   await w.waitForFunction(() => !window.__pdfapp.ocrPdfBusy() && window.__pdfapp.S.undo.length === 1 &&
@@ -215,9 +236,15 @@ try {
     (await window.__pdfapp.S.pages[i].page.getTextContent()).items.map(t => t.str).join(''))));
   assert.ok(compact(recovered[0]).includes('NT$1,250.00'));
   assert.ok(compact(recovered[1]).includes('NT$8,765.43'));
-  const amounts = await w.evaluate(async () => Promise.all([2,7].map(async i =>
+  const amounts = await w.evaluate(async () => Promise.all([2,7,8,9].map(async i =>
     (await window.__pdfapp.S.pages[i].page.getTextContent()).items.map(t => t.str).join(''))));
   assert.ok(compact(amounts[0]).includes('-$3,210.90'),amounts[0]);
   for (const value of ['-$2,490.15','-52,490.15','$380.00','5380.00']) assert.ok(compact(amounts[1]).includes(value),value);
+  for (const [page,expected] of [[2,['-$8,743.21','-58,743.21']],[3,['-$7,650.38','-57,650.38']]]) {
+    const text = compact(amounts[page]);
+    console.log('核對文字層的貨幣符號與首位數字',text);
+    for (const value of expected) assert.equal(text.split(value).length,2,value);
+    assert.doesNotMatch(text,/核對/);
+  }
   assert.deepEqual(fs.readFileSync(file),original);
 } finally { await exit(app); }

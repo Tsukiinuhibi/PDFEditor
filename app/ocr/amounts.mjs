@@ -143,24 +143,69 @@ async function confirmGlyph(read, box, t, expected) {
   return true;
 }
 
-// A blurred dollar can look like a leading 5. Both readings of the amount
-// must agree on every remaining digit and separator. Also read the first
-// two characters in isolation so the number format cannot decide the result.
-async function confirmDollar(read, box, run, rest) {
+// A dollar has narrow, aligned tips beyond both ends of the digit band.
+// Recenter just the isolated crop; moving the word boxes could change selection.
+function dollarOffset(scan, first, refs) {
+  // A tightly cropped line may lose one row at the lighter threshold.
+  // Both thresholds must see a stem, with two solid rows at each end.
+  if (refs.length !== 2 || refs.some(r => r.up < 1 || r.down < 1 || r.up+r.down < 4) ||
+      refs[1].up < 2 || refs[1].down < 2) return null;
+  const {w,ink,k,x0,contrast} = scan, {top,bottom} = refs[1];
+  const left = Math.round((first.bbox.x0-x0)*k), right = Math.round((first.bbox.x1-x0)*k);
+  const width = right-left, middle = (left+right)/2;
+  const tip = (y,step) => {
+    let start, end;
+    for (let x=left; x<right; x++) {
+      if (Math.min(ink[y*w+x],ink[(y+step)*w+x]) < contrast*.4) continue;
+      if (end != null && x !== end) return null;
+      start ??= x;
+      end = x+1;
+    }
+    if (start == null || end-start < 2 || end-start > width*.45) return null;
+    const center = (start+end)/2;
+    return Math.abs(center-middle) <= width*.25 ? center : null;
+  };
+  const upper = tip(top-1,-1), lower = tip(bottom+1,1);
+  if (upper == null || lower == null || Math.abs(upper-lower) > width*.15) return null;
+  return Math.max(-2,Math.min(2,Math.round((upper+lower)/2-middle)))/k;
+}
+
+// The first digit can bias the model toward reading a blurred dollar as 5.
+// Never accept a change to the rest of the amount, even on the fallback path.
+async function confirmDollar(read, box, run, rest, scan, refs) {
   const h = box.y1-box.y0, x0 = run[0].bbox.x0;
   const top = box.y0+(x0-box.x0)*box.slope;
-  let strongest = 0, weakest = 100;
-  for (const [end,pad] of [[run.at(-1),0],[run.at(-1),.05],[run[1],.05]]) {
-    const crop = {x0,x1:end.bbox.x1,y0:top-pad*h,y1:top+h*(1+pad),slope:box.slope};
-    const result = await read(crop);
-    const short = end === run[1];
-    if (result?.text.replace(/\s/g,'') !== '$'+(short ? rest[0] : rest)) return 0;
-    const score = result.words[0].symbols[0].confidence;
-    if (score < (short ? 70 : 55)) return 0;
-    if (!short) strongest = Math.max(strongest,score);
-    weakest = Math.min(weakest,score);
+  const scores = [];
+  for (const pad of [0,.05]) {
+    const result = await read({x0,x1:run.at(-1).bbox.x1,y0:top-pad*h,y1:top+h*(1+pad),slope:box.slope});
+    const text = result?.text.replace(/\s/g,'');
+    if (!text || text.slice(1) !== rest || !/^[5$]/.test(text)) return 0;
+    const confidence = result.words[0].symbols[0].confidence;
+    if (text[0] === '5' && confidence >= 80) return 0;
+    scores.push(text[0] === '$' ? confidence : 0);
   }
-  return strongest >= 70 ? weakest : 0;
+  if (Math.min(...scores) >= 55 && Math.max(...scores) >= 70) {
+    const short = await read({x0,x1:run[1].bbox.x1,y0:top-.05*h,y1:top+1.05*h,slope:box.slope});
+    if (short?.text.replace(/\s/g,'') !== '$'+rest[0]) return 0;
+    const score = short.words[0].symbols[0].confidence;
+    if (score >= 70) return Math.min(...scores,score);
+  }
+  // Keep the same horizontal bounds, changing only the vertical margin.
+  // Any conflicting glyph vetoes the correction. A weak reading requires
+  // an extra check with more headroom before we can accept two strong votes.
+  const offset = dollarOffset(scan,run[0],refs);
+  if (offset == null) return 0;
+  const x1 = run[0].bbox.x1+offset;
+  const votes = [];
+  for (const pad of [.04,-.04,.08]) {
+    const y0 = top+offset*box.slope-pad*h;
+    const glyph = await read({x0:x0+offset,x1,y0,y1:y0+h*(1+2*pad),slope:box.slope});
+    if (glyph?.text !== '$' || glyph.confidence < 55) return 0;
+    if (glyph.confidence >= 70) votes.push(glyph.confidence);
+    if (votes.length === 2 && Math.min(...votes) >= 75) return Math.min(...votes);
+  }
+  votes.sort((a,b) => b-a);
+  return votes.length >= 2 && (votes[0]+votes[1])/2 >= 75 ? votes[1] : 0;
 }
 
 // The model's words and per-character locations drive search, export and editing.
@@ -218,7 +263,7 @@ export async function reviewAmounts(image, box, line, read) {
     if (five && stem) {
       const rest = value.slice(1);
       const valid = grouped.test(rest) || /^\d+\.\d{2}$/.test(rest) || (context && /^\d+$/.test(rest));
-      const score = valid && first.confidence < 95 && await confirmDollar(read,box,run,rest);
+      const score = valid && first.confidence < 95 && await confirmDollar(read,box,run,rest,scan,refs);
       if (score) {
         first.text = '$';
         first.confidence = score;
