@@ -5086,6 +5086,21 @@ pagesEl.addEventListener('pointerdown', e => {
    ==================================================================== */
 const LOCKED_MSG = '這份 PDF 有加密保護，PDF 工作台無法修改它';
 async function mutate(label, fn, opts = {}){
+  // An external source is never written back or installed over the active document.
+  if (opts.source) {
+    const file = opts.source;
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (hasText(bytes, '/Encrypt')) throw new Error('不支援加密檔案');
+      const doc = await PDFDocument.load(bytes, {updateMetadata:false});
+      if (signedDoc(doc)) throw new Error('不支援已簽署的檔案');
+      if (!doc.getPageCount()) throw new Error('找不到可讀取的頁面');
+      await fn(doc);
+      return doc.save({useObjectStreams:!opts.repair,updateFieldAppearances:false});
+    } catch (e) {
+      throw new Error('「' + file.name + '」' + (/^(不支援|找不到|仍有)/.test(e.message) ? e.message : '無法處理，請確認檔案是否完整'));
+    }
+  }
   if (opts.createName) {
     return toolWork('建立 PDF…', async () => {
       const doc = await PDFDocument.create();
@@ -6920,7 +6935,170 @@ async function exportPlainText(){
   });
 }
 
+/* Letterhead, contents, repair and multi-file output */
+async function letterhead(){
+  const o = await toolDialog('加入信紙抬頭', `${rangeField()}
+    <label>抬頭文字 <input type="text" name="title" maxlength="100" placeholder="公司或單位名稱"></label>
+    <label>圖片 <input type="file" name="logo" accept="image/png,image/jpeg,image/webp"></label>
+    <label>版面 <select name="layout"><option value="top">頂端標誌與抬頭</option><option value="full">整頁信紙圖片（等比置中）</option></select></label>
+    <small>請選擇圖片或輸入抬頭。會疊在內容上方，請先預留頁首空間。整頁信紙請用背景透明的 PNG。</small>`, '加入');
+  if (!o) return;
+  const title = o.title.trim(), full = o.layout === 'full';
+  if (!o.logo.size && (full || !title)) throw new Error('請選擇信紙圖片或輸入抬頭文字');
+  await mutate('已加入信紙抬頭', async doc => {
+    let img;
+    if (o.logo.size) {
+      const file = await loadImageFile(o.logo);
+      try { img = file.kind === 'jpg' ? await doc.embedJpg(file.bytes) : await doc.embedPng(file.bytes); }
+      finally { URL.revokeObjectURL(file.url); }
+    }
+    const font = title && await toolFont(doc, true);
+    for (const i of o.pages) {
+      const page = doc.getPage(i), {vp1, w,h,rot} = S.pages[i], u = vp1.userUnit || 1;
+      const pos = (left,top) => { const [x,y] = vp1.convertToPdfPoint(left,top); return {x,y,rotate:degrees(rot)}; };
+      const margin = Math.min(28,w*.06,h*.06), band = Math.min(42,h*.08);
+      let left = margin;
+      if (img) {
+        const k = Math.min((full ? w : title ? w*.23 : w-2*margin)/img.width,(full ? h : band)/img.height);
+        const iw = img.width*k, ih = img.height*k;
+        page.drawImage(img,{...pos(full || !title ? (w-iw)/2 : margin,full ? (h+ih)/2 : margin+(band+ih)/2),width:iw/u,height:ih/u});
+        if (!full) left += iw+margin/2;
+      }
+      if (title) {
+        const size = Math.min(19,band*.55,(w-margin-left)/font.widthOfTextAtSize(title,1));
+        page.drawText(title,{...pos(left,margin+band/2+size*.34),font,size:size/u,color:rgb(.1,.21,.35)});
+      }
+    }
+  });
+}
+async function bookmarkContents(){
+  const src = await geoDoc(), items = [];
+  function collect(nodes,depth){
+    for (const {dict,kids} of nodes) {
+      const target = bmTarget(src,dict);
+      if (Number.isInteger(target)) items.push({title:bmTitle(dict).replace(/[\r\n\t]+/g,' ') || '未命名',target,depth});
+      collect(kids,depth+1);
+    }
+  }
+  const tree = bmRead(src);
+  if (tree.truncated) throw new Error('書籤太多，無法建立完整目錄');
+  collect(tree,0);
+  if (!items.length) throw new Error('沒有指向本文件頁面的書籤，請先在「書籤」分頁新增');
+  const rows = 27, count = Math.ceil(items.length/rows);
+  if (!await confirmDlg('書籤產生目錄頁', `將依 ${items.length} 個文件內書籤，在最前面插入 ${count} 頁可點選的目錄。頁碼包含新增的目錄頁。`, '插入目錄')) return;
+  const done = await mutate('已插入目錄頁', async doc => {
+    const font = await toolFont(doc), refs = doc.getPages().map(p => p.ref);
+    for (let k=0;k<count;k++) {
+      const page = doc.insertPage(k,PAPER_PT.A4);
+      page.drawText('目錄',{font,size:24,x:48,y:772,color:rgb(.1,.22,.4)});
+      page.drawText((k+1)+' / '+count,{font,size:11,x:504,y:774});
+      items.slice(k*rows,(k+1)*rows).forEach(({title,target,depth},j) => {
+        const y = 727-j*25, x = 48+Math.min(depth,9)*16, size = 12, num = String(target+1+count);
+        let line = '';
+        for (const ch of title) {
+          if (font.widthOfTextAtSize(line+ch,size)>475-x) { line+='…'; break; }
+          line+=ch;
+        }
+        page.drawText(line,{font,size,x,y});
+        page.drawText(num,{font,size,x:545-font.widthOfTextAtSize(num,size),y});
+        const start = x+font.widthOfTextAtSize(line,size)+9;
+        if (start<502) page.drawLine({start:{x:start,y:y+3},end:{x:502,y:y+3},thickness:.45,dashArray:[1,3],color:rgb(.58,.64,.7)});
+        addAnnot(doc,k,{Type:'Annot',Subtype:'Link',Rect:[44,y-5,550,y+16],Border:[0,0,0],Dest:[refs[target],'Fit'],PDFE:true});
+      });
+    }
+  });
+  if (done) scrollToPage(0);
+}
+async function repairPdf(){
+  const o = await toolDialog('修復 PDF', `
+    <div>選擇受損的檔案，嘗試重建交叉參照表和檔尾，並清理失效的物件。無法恢復已遺失的內容。</div>
+    <label>檔案 <input name="source" type="file" accept=".pdf" required></label>
+    <small>僅處理可解析且未加密、未簽署的 PDF。修復後會開新分頁，請核對頁數和內容再另存新檔。</small>`, '嘗試修復');
+  if (!o) return;
+  await toolWork('重建 PDF…', async () => {
+    const bytes = await mutate('修復 PDF', doc => {
+      const live = reachableRefs(doc);
+      for (const [r] of doc.context.enumerateIndirectObjects()) if (!live.has(String(r))) doc.context.delete(r);
+      if (hasUnreadable(doc)) throw new Error('仍有無法讀取的物件，無法完整修復');
+    }, {source:o.source,repair:true});
+    const name = o.source.name.replace(/\.pdf$/i,'')+'_已修復.pdf';
+    await openInNewTab(bytes,name,null); S.dirty = true; updateUI(); renderTabs();
+    toast(`已重建 PDF，共 ${S.pages.length} 頁，請確認後另存新檔`, 'long');
+  });
+}
+async function exportLongImage(){
+  const o = await toolDialog('PDF 轉長圖', `${rangeField()}
+    <label>寬度 <select name="width"><option>800</option><option selected>1200</option><option>1600</option><option>2400</option></select> 像素</label>
+    <label>格式 <select name="format"><option value="png">PNG</option><option value="jpg">JPEG</option></select></label>
+    <small>由上往下接成一張圖片，保留各頁比例，含註解。超過 30,000 像素高時會自動縮小。</small>`, '另存新檔');
+  if (!o) return;
+  await toolWork('合併頁面…',async () => {
+    const ratios = o.pages.map(i => S.pages[i].h/S.pages[i].w);
+    const width = Math.min(+o.width,Math.floor((30000-o.pages.length)/ratios.reduce((a,b)=>a+b,0)));
+    if (width < 100) throw new Error('頁數太多，請縮小頁面範圍');
+    const heights = ratios.map(r => Math.max(1, Math.round(r*width)));
+    const c = document.createElement('canvas'); c.width = width; c.height = heights.reduce((a,b)=>a+b,0);
+    const g = c.getContext('2d');
+    let y=0;
+    for (const [j,i] of o.pages.entries()) {
+      const part = await renderForExport(i,width*72/S.pages[i].w,{});
+      g.drawImage(part,0,y,width,heights[j]); y+=heights[j]; part.width = part.height = 0;
+    }
+    const blob = await blobOf(c,o.format === 'png' ? 'image/png' : 'image/jpeg',.94);
+    c.width = c.height = 0;
+    await saveOutput(S.name.replace(/\.pdf$/i,'')+'_長圖.'+o.format,new Uint8Array(await blob.arrayBuffer()));
+  });
+}
+
+async function batesFiles(){
+  let files = [];
+  const o = await toolDialog('Bates 連續編號', `
+    <label>檔案 <input type="file" name="sources" multiple required accept=".pdf"></label>
+    <div class="mg-list" data-order style="max-height:24vh;overflow:auto"></div>
+    <label>前綴 <input type="text" name="prefix" maxlength="35" placeholder="例如 CASE-"></label>
+    <div class="hf-row">起始編號 <input type="number" name="start" required value="1" min="0" max="999999999">
+    位數 <input type="number" name="digits" required value="6" min="1" max="12" style="width:56px"></div>
+    <small>依上列順序在每頁右下角接續編號，另存成 ZIP，內含各份 PDF。限未加密且未簽署的檔案。</small>`, '編號並另存', f => {
+    const list = f.querySelector('[data-order]');
+    const paint = () => {
+      list.innerHTML = files.map((file,i) => `<div class="rf-row"><span style="flex:1;overflow:hidden;text-overflow:ellipsis">${i+1}. ${esc(file.name)}</span>
+        <button type="button" class="rf-x" data-shift="-1" data-i="${i}" title="往上">↑</button>
+        <button type="button" class="rf-x" data-shift="1" data-i="${i}" title="往下">↓</button></div>`).join('');
+    };
+    f.elements.sources.onchange = e => { files = [...e.target.files]; paint(); };
+    list.onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      const i = +b.dataset.i, j = i + +b.dataset.shift;
+      if (files[j]) { [files[i],files[j]] = [files[j],files[i]]; paint(); }
+    };
+  });
+  if (!o || !files.length) return;
+  if (files.reduce((n,f) => n+f.size,0)>500e6) throw new Error('檔案合計超過 500 MB，請分批編號');
+  await toolWork('加入 Bates 編號…', async () => {
+    const output = [];
+    let next = +o.start;
+    for (const [j,source] of files.entries()) {
+      const data = await mutate('Bates 連續編號', async doc => {
+        const font = await toolFont(doc);
+        for (const page of doc.getPages()) {
+          const num = o.prefix + String(next++).padStart(+o.digits,'0');
+          const {x,y,width:w,height:h} = page.getCropBox(), r = (page.getRotation().angle%360+360)%360;
+          const m = Math.min(24,w*.1,h*.1), size = Math.min(11,(r%180 ? h-2*m : w-2*m)/font.widthOfTextAtSize(num,1));
+          const d = m+font.widthOfTextAtSize(num,size);
+          const [dx,dy] = ({0:[w-d,m],90:[w-m,h-d],180:[d,h-m],270:[m,d]})[r];
+          page.drawText(num,{x:x+dx,y:y+dy,rotate:degrees(r),size,font,color:rgb(.08,.1,.18)});
+        }
+      },{source});
+      output.push({name:String(j+1).padStart(3,'0')+'_'+source.name.replace(/[\\/]/g,'_'),data});
+    }
+    const zip = new Uint8Array(await makeZip(output).arrayBuffer());
+    await saveOutput('Bates_連續編號.zip',zip,files.map(f=>DESK?.pathForFile(f)));
+  });
+}
+
 const actions = {
+  letterhead:documentAction(letterhead), contents:documentAction(bookmarkContents), repair:documentAction(repairPdf,false),
+  longImage:documentAction(exportLongImage), bates:documentAction(batesFiles,false),
   idCopy:documentAction(makeIdCopy, false), grayPages:documentAction(convertGray), resizePages:documentAction(resizeSheets),
   properties:documentAction(editProperties), exportText:documentAction(exportPlainText),
   layers(){ showTab('layers'); },
@@ -10561,12 +10739,18 @@ const ACTION_MENUS = {
   insert:[{tool:'image', ic:'insImg', label:'插入圖片', long:'插入圖片…（也可以把圖片檔拖到頁面上）'}, {tool:'link', ic:'link', label:'連結', long:'連結（網址、本文件的頁面、電子郵件）'}, {act:'imageUrl', ic:'web', label:'網址圖片', long:'從網址插入圖片…'}],   // (new items at the end: the last action is kept by its place)
   openm:[{act:'open', ic:'open', label:'開啟', long:'開啟檔案…（Ctrl+O）'}, {act:'favorites', ic:'open', label:'我的最愛', long:'我的最愛（自己選的檔案，點一下就打開）…'}, {act:'frequent', ic:'open', label:'常用文件', long:'常用文件（最常開的檔案）…'}, {act:'recent', ic:'open', label:'最近開啟', long:'最近開啟的檔案…'}, {act:'newWindow', ic:'open', label:'新視窗', long:'開新視窗（分頁也可以拉出來成為新視窗，左右並排對照）'}, {act:'imagesToPdf', ic:'insImg', label:'圖片轉PDF', long:'用圖片建立 PDF…'}, {act:'compare', ic:'open', label:'比對版本', long:'和另一個版本比對…'}, {act:'openUrl', ic:'web', label:'從網址', long:'從網址開啟…（Ctrl+Shift+O）'}, {act:'fileInfo', ic:'image', label:'檔案資訊', long:'檔案資訊（開啟花的時間、圖片格式）…'},
     {act:'idCopy', ic:'insImg', label:'證件影本', long:'證件影本（正反面排在 A4）…'},
-    {act:'properties', ic:'image', label:'文件屬性', long:'文件屬性與清除隱藏資料…'}],
+    {act:'properties', ic:'image', label:'文件屬性', long:'文件屬性與清除隱藏資料…'},
+    {act:'repair', ic:'pageIns', label:'修復 PDF', long:'修復 PDF（重建交叉參照表）…'},
+    {act:'bates', ic:'copy', label:'連續編號', long:'Bates 連續編號（多個檔案）…'}],
   output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'batch', ic:'copy', label:'批次處理', long:'批次處理多個檔案（頁碼浮水印、壓縮、加密、辨識或扶正掃描頁）…'}, {act:'protectPdf', ic:'shield', label:'加密另存', long:'加密另存（設定開啟密碼、限制列印或複製）…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成 Word 檔（.docx，可保留原本版面）…'}, {act:'compressPdf', ic:'toImage', label:'壓縮另存', long:'另存一份比較小的檔案…'}, {act:'ocrPdf', ic:'ocr', label:'可搜尋PDF', long:'可搜尋 PDF：把掃描頁辨識成文字（存檔後可以搜尋、複製）…'},
-    {act:'exportText', ic:'text', label:'轉存文字', long:'轉存文字／Markdown…'}],
+    {act:'exportText', ic:'text', label:'轉存文字', long:'轉存文字／Markdown…'},
+    {act:'longImage', ic:'toImage', label:'轉長圖', long:'PDF 轉長圖（PNG／JPEG）…'},
+    {act:'bates', ic:'copy', label:'連續編號', long:'Bates 連續編號（多個檔案）…'}],
   pageAdd:[{act:'addPage', ic:'pageAdd', label:'加頁', long:'加入空白頁…'}, {act:'insertPdf', ic:'pageIns', label:'插入PDF', long:'從 PDF 插入頁面…'}, {tool:'cropPage', ic:'crop', label:'裁切頁面', long:'裁切頁面（拖曳框出要保留的範圍）'}, {act:'pageMarks', ic:'text', label:'頁碼浮水印', long:'頁碼、頁首頁尾、浮水印…'}, {act:'splitPdf', ic:'pageDel', label:'分割', long:'分割成多個 PDF…'}, {act:'mergePdf', ic:'pageIns', label:'合併', long:'合併多個 PDF…'},
     {act:'resizePages', ic:'crop', label:'調整大小', long:'調整頁面大小（等比縮放）…'},
-    {act:'grayPages', ic:'image', label:'轉成灰階', long:'轉成灰階…'}],
+    {act:'grayPages', ic:'image', label:'轉成灰階', long:'轉成灰階…'},
+    {act:'letterhead', ic:'insImg', label:'信紙抬頭', long:'加入信紙抬頭…'},
+    {act:'contents', ic:'text', label:'目錄頁', long:'用書籤產生目錄頁…'}],
   rotate:[{act:'rotL', ic:'rotL', label:'左轉', long:'向左轉 90°'}, {act:'rotR', ic:'rotR', label:'右轉', long:'向右轉 90°'}, {act:'deskew', ic:'rotR', label:'扶正掃描頁', long:'扶正掃描頁、去除黑邊…'}],
   sign:[{tool:'signature', ic:'pen', label:'手寫簽名', long:'手寫簽名'}, {act:'fillForm', ic:'text', label:'填表單', long:'填寫表單欄位…'}, {tool:'digisign', ic:'shield', label:'數位簽章', long:'數位簽章（憑證）'}, {act:'attach', ic:'clip', label:'附加檔案', long:'附加檔案到 PDF 內'}],
 };
