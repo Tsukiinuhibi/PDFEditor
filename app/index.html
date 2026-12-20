@@ -12912,14 +12912,16 @@ async function openDigiSign(i, box){
 const OCR = {worker:null, alt:null, langs:'', job:0, panel:null, mark:null, i:-1, box:null, dir:'h', progress:null, reading:0, pr:null};   // reading: the job being read; pr: its progress
 // Shared selection for region OCR, searchable PDF, batch, search and built-in Word export.
 const ENGINE_KEY = 'pdfeditor.ocrEngine.v1';
-let ocrEngine = 'tesseract';
-try { if (localStorage.getItem(ENGINE_KEY) === 'ppocr') ocrEngine = 'ppocr'; } catch (_) {}
+// Only explicit engine changes are saved. An unset or invalid preference uses the new default.
+const normalizeEngine = value => value === 'tesseract' ? 'tesseract' : 'ppocr';
+let ocrEngine = normalizeEngine();
+try { ocrEngine = normalizeEngine(localStorage.getItem(ENGINE_KEY)); } catch (_) {}
 function engineSelect(id) {
   return `<select id="${id}" class="ocr-engine" aria-label="辨識引擎" title="辨識引擎（離線執行）">
-    <option value="tesseract">Tesseract</option><option value="ppocr"${ocrEngine === 'ppocr' ? ' selected' : ''}>PP-OCRv5 mobile</option></select>`;
+    <option value="ppocr">PP-OCRv5 mobile</option><option value="tesseract"${ocrEngine === 'tesseract' ? ' selected' : ''}>Tesseract</option></select>`;
 }
 function chooseEngine(value) {
-  ocrEngine = value === 'ppocr' ? 'ppocr' : 'tesseract';
+  ocrEngine = normalizeEngine(value);
   try { localStorage.setItem(ENGINE_KEY, ocrEngine); } catch (_) {}
   document.querySelectorAll('.ocr-engine').forEach(s => { s.value = ocrEngine; });
   if (FIND.open && FIND.opts.scans) scheduleFind(0);
@@ -18008,8 +18010,8 @@ async function openSettings(tab = 'look'){
       ${opt('checkbox', 'pcOn', '1', pageCacheOn(), '畫得比較慢的頁面記住畫面，下次開同一份檔案時先顯示', '<small>檔案改過就不用；超過 30 天沒用的會自動刪除</small>')}
       <div class="set-btns"><button class="btn" data-pcc>清除記住的畫面</button></div>` : ''}`,
     ocr:() => `<div class="set-h">文字辨識</div><label class="set-opt">辨識引擎 ${engineSelect('setEngine')}</label>
-      <div class="note" style="margin-top:12px">兩個引擎都能離線使用。框選辨識、可搜尋 PDF、批次處理、掃描頁搜尋與內建 Word 轉存會共用這項設定。</div>
-      <div class="note" style="margin-top:8px">辨識繁體中文、中英混排或金額時，可以試試 PP-OCRv5 mobile。若結果不理想，可在文字辨識視窗切換引擎，比較同一範圍的結果。</div>`,
+      <div class="note" style="margin-top:12px">框選辨識、掃描頁搜尋、可搜尋 PDF、批次處理與內建 Word 轉存共用這項設定。</div>
+      <div class="note" style="margin-top:8px">預設使用 PP-OCRv5 mobile，可切換至 Tesseract。兩者皆可離線使用，程式會記住你的選擇。</div>`,
     bar:() => `<div class="set-h">工具列</div>
       ${opt('checkbox', 'iconsOnly', '1', !!RIBBON.iconsOnly, '只顯示圖示，不顯示文字', '<small>滑鼠移到按鈕上會顯示名稱</small>')}
       <div class="note" style="margin-top:12px">「加頁」「旋轉」「簽署」按鈕的 ▾ 會列出同一類的其他功能，按鈕上會留著你最近用的那一個。工具列放不下時，把滑鼠移到工具列上滾動滾輪即可左右捲動。</div>`,

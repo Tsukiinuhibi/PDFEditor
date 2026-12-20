@@ -44,15 +44,25 @@ const switchTo = async (w,engine) => {
 try {
   const win = await open();
   await win.evaluate(() => window.__pdfapp.readRegion(1,{x:10,y:8,w:220,h:50}));
-  assert.equal(await win.inputValue('#ocrEngine'),'tesseract');
+  assert.equal(await win.inputValue('#ocrEngine'),'ppocr');
   assert.match(await win.inputValue('.ocr-tx'),/Native PDF text/);
-  await win.selectOption('#ocrEngine','ppocr');
-  await read(win); // supersede the first read
+  // Read a real scan with the default before touching any engine selector.
+  await read(win);
   const got = await win.inputValue('.ocr-tx');
   console.log('框選',got);
   assert.equal(got.replace(/\s/g,''),lines.join('').replace(/\s/g,''));
+  assert.equal(await win.evaluate(() => localStorage.getItem('pdfeditor.ocrEngine.v1')),null);
   assert.match(await switchTo(win,'tesseract'),/Annual|2026/);
-  assert.match(await switchTo(win,'ppocr'),/年度營運報告/);
+  console.log('初次使用預設 PP-OCRv5 mobile，切換至 Tesseract 成功');
+} finally { await exit(app); }
+try {
+  const win = await open();
+  await win.evaluate(() => window.__pdfapp.readRegion(1,{x:10,y:8,w:220,h:50}));
+  assert.equal(await win.inputValue('#ocrEngine'),'tesseract');
+  await win.selectOption('#ocrEngine','ppocr');
+  await read(win); // supersede the first read
+  assert.match(await win.inputValue('.ocr-tx'),/年度營運報告/);
+  console.log('重新啟動後仍保留 Tesseract，切回 PP-OCRv5 mobile 成功');
   await win.keyboard.press('Escape');
   await win.keyboard.press('Control+f'); await win.fill('#findQ','年度營運報告');
   await win.click('[data-fo=scans]');

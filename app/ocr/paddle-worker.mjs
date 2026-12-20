@@ -81,11 +81,19 @@ function ordered(boxes, vert) {
     if (row && Math.abs(cross(row[0])-cross(box)) < .45*Math.min(span(row[0]),span(box))) row.push(box);
     else rows.push([box]);
   }
-  return rows.flatMap(row => row.sort((a,b) => vert ? a.y0-b.y0 : a.x0-b.x0));
+  for (const row of rows) row.sort((a,b) => vert ? a.y0-b.y0 : a.x0-b.x0);
+  // A wide, consistent gutter separating two blocks of prose. Short tabular cells
+  // and irregular rows keep the usual row-major order.
+  if (!vert && rows.length >= 3 && rows.every(row => row.length === 2) &&
+      rows.every(([a,b]) => [a,b].every((c,i) => c.x1-c.x0 >= 4*span(c) &&
+        Math.abs(rows[0][i].x0-c.x0) <= span(c)) && b.x0-a.x1 > 2*Math.max(span(a),span(b)))) {
+    return rows.map(row => row[0]).concat(rows.map(row => row[1]));
+  }
+  return rows.flat();
 }
 
-async function detect(det, image, quick, vert) {
-  const scale = Math.min(1, (quick ? 960 : 1280) / Math.max(image.width,image.height));
+async function detect(det, image, quick, vert, limit = quick ? 960 : 1280) {
+  const scale = Math.min(1, limit / Math.max(image.width,image.height));
   const aligned = n => Math.max(32, Math.round(n*scale/32)*32);
   const w = aligned(image.width), h = aligned(image.height);
   const c = new OffscreenCanvas(w,h);
@@ -164,7 +172,10 @@ async function readLine(models, image, box, vert, quick) {
   const next = await recognize(models,image,wider,vert,box);
   if (!next || next.confidence <= first.confidence) return first;
   const other = chars(next);
-  return other.length === symbols.length && other.every(t => t.confidence >= min) ? next : first;
+  // A small gain on two uncertain readings is not enough to replace a glyph.
+  const stronger = (t,i) => t.text === symbols[i].text ||
+    (t.confidence >= 75 && t.confidence > symbols[i].confidence);
+  return other.length === symbols.length && other.every((t,i) => t.confidence >= min && stronger(t,i)) ? next : first;
 }
 
 self.onmessage = async ({data:{image,quick,vert,auto,margin}}) => {
@@ -172,11 +183,28 @@ self.onmessage = async ({data:{image,quick,vert,auto,margin}}) => {
     models ||= await init();
     postMessage({progress:.1});
     let boxes = await detect(models.det,image,quick,vert);
+    // At scan resolution, oversized lettering can exceed the detector's receptive
+    // field. Retry a wide selection at heading scale if only tiny fragments survived.
+    if (margin && !vert && image.width > image.height && image.height >= 320 &&
+        boxes.every(b => b.y1-b.y0 < image.height*.12 && b.x1-b.x0 < image.width*.12)) {
+      const small = await detect(models.det,image,quick,false,Math.min(640,128*image.width/image.height));
+      if (small.some(b => b.y1-b.y0 > image.height*.4)) boxes = small;
+    }
     // A tall selection may contain several horizontal lines. Prefer their shapes to the outer frame.
     if (auto && boxes.length) vert = boxes.filter(b => b.y1-b.y0 > 1.5*(b.x1-b.x0)).length > boxes.length/2;
     boxes = ordered(boxes,vert);
-    // DB can isolate a small full stop from an otherwise continuous line.
-    if (!vert) {
+    // Keep punctuation at the same scale as its column. An isolated vertical
+    // full stop enlarged to fill the recognizer crop looks like a letter or digit.
+    if (vert) {
+      for (let i = boxes.length-1; i > 0; i--) {
+        const a = boxes[i-1], b = boxes[i], w = a.x1-a.x0;
+        if (a.y1-a.y0 > 1.5*w && b.y0 >= a.y1-w*.1 && b.y0-a.y1 < w*.5 &&
+            b.x0 >= a.x0 && b.x1 <= a.x1 && b.y1-b.y0 < w*.8) {
+          a.y1 = Math.min(image.height,(b.y0+b.y1+w)/2);
+          boxes.splice(i,1);
+        }
+      }
+    } else {
       for (let i = boxes.length-1; i > 0; i--) {
         const a = boxes[i-1], b = boxes[i], h = a.y1-a.y0;
         if (b.x0-a.x1 < h*.45 && b.x0 > a.x0 && b.x1-b.x0 < h && b.y0 >= a.y0-h*.1 && b.y1 <= a.y1+h*.25) {
@@ -195,8 +223,16 @@ self.onmessage = async ({data:{image,quick,vert,auto,margin}}) => {
     const lines = [];
     postMessage({progress:.4});
     for (const [i,box] of boxes.entries()) {
-      const line = await readLine(models,image,box,vert,quick);
-      if (line) lines.push(line);
+      // A single vertical strip selected in horizontal mode still needs rotation
+      // for recognition. Return one horizontal row per glyph at its original y.
+      const stacked = !vert && box.y1-box.y0 > 1.5*(box.x1-box.x0);
+      const line = await readLine(models,image,box,vert || stacked,quick);
+      if (line && stacked) {
+        for (const {symbols} of line.words) for (const symbol of symbols) {
+          const {bbox,text,confidence} = symbol, {x0,x1,y0,y1} = bbox, y = y1-(y1-y0)*.2;
+          lines.push({text,confidence,bbox,words:[{text,bbox,symbols:[symbol]}],baseline:{x0,x1,y0:y,y1:y}});
+        }
+      } else if (line) lines.push(line);
       postMessage({progress:.4+.6*(i+1)/boxes.length});
     }
     postMessage({lines,vert});

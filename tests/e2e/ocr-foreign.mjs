@@ -60,6 +60,11 @@ const z = await Ev(({tel, telAlt, mail, mailAlt, D1}) => {
 check('digits and marks read for Chinese next to a phone number are found (not the number); a % in a line with English too', JSON.stringify(z.found) === JSON.stringify(['(連絡人: 2 E 0912345678)', '聯絡人 % Email: a@b.tw']) && JSON.stringify(z.sus) === '[["2","E"],["%"]]', z);
 check('… the line with no English swapped whole; on the line with English only the % (Email: stays as read)', z.text === '(連絡人：王小明 0912345678)\n聯絡人王 Email: a@b.tw', z);
 
+// Exercise Tesseract's Chinese-only retry path through the engine selector.
+await Ev(() => { window.__pdfapp.actions.settings(); });
+await pg.click('[data-st=ocr]');
+await pg.selectOption('#setEngine','tesseract');
+await pg.keyboard.press('Escape');
 // a scan of English, mixed and sans-serif Chinese lines: read as before, the Chinese-only reading not needed
 await Ev(() => { window.__pick = ['C:\\scan.pdf']; window.__pdfapp.actions.open(); }); await W(2500);
 const k = 72 / 300, read = async b => Ev(async b => { await window.__pdfapp.readRegion(0, {x:b[0], y:b[1], w:b[2], h:b[3]}, {image:true}); return window.__pdfapp.ocrText(); }, b.map(v => v * k));
