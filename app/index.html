@@ -489,6 +489,14 @@ svg.dsvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;ov
 .cp-custom{display:flex!important;align-items:center;gap:6px;font-size:12px;color:var(--ink2);margin-top:8px}
 .cp-custom input{width:40px;height:22px;border:0;padding:0;background:none}
 .stamp-cur{display:inline-flex;align-items:center;min-height:26px}
+#toolMenu{max-height:calc(100vh - 100px);overflow:auto}
+.doc-options{display:grid;gap:14px;width:min(445px,80vw);line-height:1.55}
+.doc-options>label{display:flex;align-items:center;gap:10px}
+.doc-options input[type=text],.doc-options select{min-width:0;flex:1;padding:6px 9px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:inherit}
+.doc-options input[type=file]{display:block;min-width:0;max-width:80%;color:inherit}
+.doc-options input::file-selector-button{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
+.doc-options input::file-selector-button:hover{background:#ffdf73;color:#222}
+.doc-options small{color:var(--ink2);font-size:12px}
 .toolmenu button svg.i{width:17px;height:17px}
 .toolmenu button.on{background:var(--seal-soft);color:var(--seal-ink)}
 .toolmenu small{margin-left:auto;color:var(--ink3);font-size:10.5px;padding-left:10px}
@@ -5078,6 +5086,15 @@ pagesEl.addEventListener('pointerdown', e => {
    ==================================================================== */
 const LOCKED_MSG = '這份 PDF 有加密保護，PDF 工作台無法修改它';
 async function mutate(label, fn, opts = {}){
+  if (opts.createName) {
+    return toolWork('建立 PDF…', async () => {
+      const doc = await PDFDocument.create();
+      if (await fn(doc) === false) return false;
+      await openInNewTab(await doc.save(), opts.createName, null);
+      S.dirty = true; updateUI(); renderTabs(); toast(label);
+      return true;
+    });
+  }
   if (!S.pdf) return false;
   if (!opts.nudge) { if (NUDGE) await flushNudge(); else while (NUDGE_RUN) await NUDGE_RUN; }   // an arrow-key nudge not written yet (or being written) goes first
   primeWrite();
@@ -6153,7 +6170,7 @@ function parseRange(txt, n){
     if (m && !m[1] && !m[2]) return null;   // a dash alone
     if (m) {
       const a = m[1] ? +m[1] : 1, b = m[2] ? +m[2] : n;
-      for (let k = Math.min(a, b); k <= Math.max(a, b); k++) if (k >= 1 && k <= n) out.add(k - 1);
+      for (let k = Math.max(1, Math.min(a, b)); k <= Math.min(n, Math.max(a, b)); k++) out.add(k - 1);
     } else if (/^\d+$/.test(part)) { const k = +part; if (k >= 1 && k <= n) out.add(k - 1); }
     else return null;
   }
@@ -6481,7 +6498,7 @@ function sameStream(doc, num, hash){ try { const o = doc.context.lookup(PDFRef.o
 // (pasting) an object from a page turned another way: everything of it in page space turned with it (T: its page's space
 // → this page's space, keeping where it is on screen), so it looks the same size and way up as where it came from
 const invM = m => { const det = m[0] * m[3] - m[1] * m[2]; return [m[3] / det, -m[1] / det, -m[2] / det, m[0] / det, (m[2] * m[5] - m[3] * m[4]) / det, (m[1] * m[4] - m[0] * m[5]) / det]; };
-function turnAnnotDict(doc, d, T){
+function turnAnnotDict(doc, d, T, scaleOnly = false){
   const ctx = doc.context, L = [T[0], T[1], T[2], T[3], 0, 0];
   const bbox = r => { const q = [[r[0], r[1]], [r[2], r[1]], [r[0], r[3]], [r[2], r[3]]].map(p => MPT(T, p[0], p[1])), xs = q.map(p => p[0]), ys = q.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
   const pts = a => a.map((v, j, arr) => j % 2 ? MPT(T, arr[j - 1], v)[1] : MPT(T, v, arr[j + 1])[0]);
@@ -6491,6 +6508,10 @@ function turnAnnotDict(doc, d, T){
   ['L', 'Vertices', 'CL', 'QuadPoints'].forEach(k => { const a = d.lookupMaybe(N_(k), PDFArray); if (a) d.set(N_(k), ctx.obj(pts(numArr(a)))); });
   const ink = d.lookupMaybe(N_('InkList'), PDFArray); if (ink) d.set(N_('InkList'), ctx.obj(ink.asArray().map(x => pts(numArr(x)))));
   const turned = boxTurn(d);
+  if (scaleOnly) { // /Rect scales an existing appearance automatically. Never change a shared /AP.
+    if (turned) d.set(N_('PDFE_BaseRect'), ctx.obj(bbox(turned.baseRect)));
+    return;
+  }
   if (turned) { turnForm(turned.base); setTurn(doc, d, turned.base, bbox(turned.baseRect), turned.deg); return; }
   const ap = d.lookupMaybe(N_('AP'), PDFDict); if (!ap) return;
   for (const k of ['N', 'R', 'D']) { const v = ap.get(N_(k)), o = v instanceof PDFRef ? ctx.lookup(v) : v;
@@ -6692,7 +6713,216 @@ function showNoteMenu(e, i, a){
   };
 }
 
+/* Document tools. Keep all changes (including creating a separate document) behind mutate. */
+const PAPER_PT = {A3:[841.89,1190.55], A4:[595.28,841.89], A5:[419.53,595.28], Letter:[612,792], Legal:[612,1008]};
+const rangeField = () => '<label class="hf-row">頁面 <input name="range" type="text" placeholder="全部，或輸入 1-3、5" style="flex:1"></label>';
+async function toolDialog(title, html, label, setup){
+  const form = document.createElement('form');
+  form.className = 'doc-options'; form.innerHTML = html;
+  form.onsubmit = e => { e.preventDefault(); $('#modal .pri').click(); };
+  const version = S.version;
+  const ok = await openModal({title, body:form, onOpen:() => setup?.(form),
+    buttons:[{label:'取消', value:false}, {label, primary:true, handler:() => {
+      if (!form.reportValidity()) return;
+      const range = form.elements.namedItem('range');
+      if (range) {
+        const pages = parseRange(range.value.trim() || '1-' + S.pages.length, S.pages.length);
+        if (!pages?.size) { toast('請填寫有效頁碼，例如 1-3、5', 'err'); return; }
+        form.pages = [...pages].sort((a,b) => a-b);
+      }
+      return true;
+    }}]});
+  if (version !== S.version) { toast('文件已切換，請重新操作', 'err'); return; }
+  if (ok) return Object.assign(Object.fromEntries(new FormData(form)), {pages:form.pages});
+}
+function documentAction(run, needsPdf = true){
+  return async () => {
+    if (isBusy()) return;
+    if (needsPdf && !S.pdf) { toast('請先開啟 PDF', 'err'); return; }
+    try {
+      if (S.pdf && !await settleEdits()) return;
+      await run();
+    } catch (e) { console.warn(e); toast(e.message || '無法完成操作', 'err'); }
+  };
+}
+async function toolWork(label, fn){
+  busy(true, label);
+  try { return await fn(); } finally { busy(false); }
+}
+async function saveOutput(name, bytes, avoid = []){
+  if (!DESK) return saveFile(name, bytes);
+  for (const d of docs) {
+    const h = docField(d, 'handle');
+    if (h) avoid.push(h.orig, h.path);
+  }
+  const path = await DESK.saveAs(name, bytes, {avoid:avoid.filter(Boolean)});
+  if (path?.error) throw new Error(path.error);
+  if (path) toast('已另存新檔：' + path);
+  return path;
+}
+async function toolFont(doc, bold = false){
+  doc.registerFontkit(fontkit);
+  return doc.embedFont((await realFontInfo('', bold)).bytes, {subset:true});
+}
+async function makeIdCopy(){
+  const o = await toolDialog('證件影本', `
+    <div>請選擇已裁到證件邊緣的橫式照片。正反面會上下排列在一張 A4 紙上，每面 85.6 × 54 mm。</div>
+    <label>正面 <input type="file" accept="image/png,image/jpeg,image/webp" name="front" required></label>
+    <label>反面 <input type="file" accept="image/png,image/jpeg,image/webp" name="back" required></label>
+    <label>浮水印 <input type="text" name="mark" maxlength="40" placeholder="例如：僅供申請使用（選填）"></label>
+    <small>浮水印會與照片合併。列印時請選「實際大小」（100%）。</small>`, '建立 PDF');
+  if (!o) return;
+  await mutate('已建立證件影本，請另存新檔', async doc => {
+    const page = doc.addPage(PAPER_PT.A4), w = 85.6 * 72 / 25.4, h = 54 * 72 / 25.4;
+    for (const [index, file] of [o.front, o.back].entries()) {
+      const bmp = await createImageBitmap(file).catch(() => { throw new Error('無法讀取證件照片'); });
+      const c = document.createElement('canvas'); c.width = 1712; c.height = 1080;
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(bmp, 0, 0, c.width, c.height); bmp.close();
+      if (o.mark.trim()) {
+        g.translate(c.width/2, c.height/2); g.rotate(-.35);
+        g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 130px "Microsoft JhengHei", sans-serif';
+        g.fillStyle = 'rgba(175,25,25,.48)'; g.fillText(o.mark.trim(), 0, 0, 1620);
+      }
+      const jpg = await doc.embedJpg(await (await blobOf(c, 'image/jpeg', .96)).arrayBuffer());
+      page.drawImage(jpg, {x:(page.getWidth()-w)/2, y:page.getHeight()-190-h-index*(h+60), width:w, height:h});
+    }
+  }, {createName:'證件影本.pdf'});
+}
+async function convertGray(){
+  const o = await toolDialog('轉成灰階', `${rangeField()}
+    <label>解析度 <select name="dpi"><option>150</option><option selected>200</option><option>300</option></select> dpi</label>
+    <div>選取的頁面會轉成灰階圖片，文字無法搜尋，註解、連結與表單也無法再編輯。可用「復原」還原。</div>`, '轉成灰階');
+  if (!o) return;
+  await mutate('已轉成灰階', async doc => {
+    const ctx = doc.context;
+    for (const i of o.pages) {
+      const {w,h} = S.pages[i], page = doc.getPage(i);
+      const c = await renderForExport(i, +o.dpi, {}), gray = grayOf(c);
+      c.width = c.height = 0;
+      const ref = ctx.register(ctx.flateStream(gray.a, {Type:'XObject', Subtype:'Image', ColorSpace:'DeviceGray',
+        Width:gray.w, Height:gray.h, BitsPerComponent:8}));
+      for (const r of page.node.Annots()?.asArray() || []) if (r instanceof PDFRef) dropWidget(doc, r);
+      for (const k of ['Annots','Thumb','BleedBox','TrimBox','ArtBox','Group','UserUnit']) page.node.delete(N_(k));
+      page.setRotation(degrees(0)); page.setMediaBox(0,0,w,h); page.setCropBox(0,0,w,h);
+      page.node.set(N_('Resources'), ctx.obj({XObject:{GrayPage:ref}}));
+      page.node.set(N_('Contents'), ctx.register(ctx.flateStream(enc8(`q ${w} 0 0 ${h} 0 0 cm /GrayPage Do Q\n`))));
+    }
+  });
+}
+async function resizeSheets(){
+  const o = await toolDialog('調整頁面大小', `${rangeField()}
+    <label>紙張 <select name="paper">${Object.keys(PAPER_PT).map(p => '<option' + (p === 'A4' ? ' selected' : '') + '>' + p + '</option>').join('')}</select></label>
+    <label>方向 <select name="orient"><option value="auto">依原頁面</option><option value="p">全部直式</option><option value="l">全部橫式</option></select></label>
+    <div>可見內容會等比縮放並置中，多出的空間留白。</div>`, '套用');
+  if (!o) return;
+  await mutate('已調整頁面大小', doc => {
+    const ctx = doc.context;
+    for (const i of o.pages) {
+      const page = doc.getPage(i), pg = S.pages[i], [x,y,x2,y2] = pg.page.view;
+      let [w,h] = PAPER_PT[o.paper];
+      if ((o.orient === 'auto' ? pg.w > pg.h : o.orient === 'l') !== !!(pg.rot % 180)) [w,h] = [h,w];
+      const k = Math.min(w/(x2-x), h/(y2-y)), dx = (w-k*(x2+x))/2, dy = (h-k*(y2+y))/2;
+      const T = [k,0,0,k,dx,dy];
+      // Clip to the old crop box so the new margins never expose cropped material.
+      const old = page.node.Contents();
+      if (old) {
+        const stream = s => ctx.register(ctx.flateStream(enc8(s)));
+        const pre = stream(`q ${T.map(v => PDFNumber.of(v).toString()).join(' ')} cm ${x} ${y} ${x2-x} ${y2-y} re W n\n`);
+        page.node.set(N_('Contents'), ctx.obj([pre, ...(old instanceof PDFArray ? old.asArray() : [page.node.get(N_('Contents'))]), stream('\nQ\n')]));
+      }
+      for (const r of page.node.Annots()?.asArray() || []) {
+        const d = ctx.lookup(r);
+        if (d instanceof PDFDict) turnAnnotDict(doc, d, T, true);
+      }
+      for (const key of ['UserUnit','Thumb','BleedBox','TrimBox','ArtBox']) page.node.delete(N_(key));
+      page.setMediaBox(0,0,w,h); page.setCropBox(0,0,w,h);
+    }
+  });
+}
+
+// Remove references in direct dictionaries as well as indirect ones. Prune here too, so undo is
+// the only place the removed streams survive in the editor, even before a save.
+function cleanPrivateData(doc){
+  if (hasUnreadable(doc)) throw new Error('檔案有無法讀取的物件，無法確認清除結果。請先修復 PDF。');
+  const ctx = doc.context, seen = new Set();
+  delete ctx.trailerInfo.Info;
+  const visit = obj => {
+    const d = obj instanceof PDFLib.PDFStream ? obj.dict : obj;
+    if (!d || seen.has(d)) return;
+    if (d instanceof PDFArray) {
+      seen.add(d);
+      for (let j = d.size()-1; j >= 0; j--) {
+        const item = ctx.lookup(d.get(j));
+        if (item instanceof PDFDict && item.lookup(N_('Subtype')) === N_('FileAttachment')) d.remove(j);
+        else visit(item);
+      }
+    } else if (d instanceof PDFDict) {
+      seen.add(d);
+      for (const k of ['Author','Metadata','Thumb','JavaScript','JS','EmbeddedFiles','AF','EF','Collection']) d.delete(N_(k));
+      if (d.lookup(N_('S')) === N_('JavaScript')) d.delete(N_('S'));
+      if (d.has(N_('Rect')) && d.has(N_('Subtype')) && d.lookup(N_('Subtype')) !== N_('Widget')) d.delete(N_('T'));
+      for (const [key, val] of d.entries()) {
+        const child = ctx.lookup(val);
+        if (child instanceof PDFDict && (child.lookup(N_('S')) === N_('JavaScript') ||
+          child.lookup(N_('Subtype')) === N_('FileAttachment'))) d.delete(key);
+        else if (child instanceof PDFLib.PDFStream && ['EmbeddedFile','Metadata'].some(t => child.dict.lookup(N_('Type')) === N_(t))) d.delete(key);
+        else visit(child);
+      }
+    }
+  };
+  visit(doc.catalog);
+  const live = reachableRefs(doc);
+  for (const [ref] of ctx.enumerateIndirectObjects()) if (!live.has(String(ref))) ctx.delete(ref);
+}
+async function editProperties(){
+  const fields = {Title:'標題', Author:'作者', Subject:'主旨', Keywords:'關鍵字', Creator:'建立工具', Producer:'產生器'};
+  const doc = await geoDoc(), info = doc.context.lookup(doc.context.trailerInfo.Info);
+  const rows = Object.entries(fields).map(([key, label]) => {
+    const v = info?.lookup(N_(key))?.decodeText?.() || '';
+    return `<label>${label} <input type="text" name="${key}" value="${esc(v)}"></label>`;
+  });
+  const o = await toolDialog('文件屬性與隱藏資料', rows.join('') + `
+    <label><input type="checkbox" name="clean"> 清除隱藏資料</label>
+    <small>勾選後將移除全部文件屬性、註解作者、XMP、PDF JavaScript、附件與頁面縮圖。可能影響表單功能。頁面上的文字、圖片和註解內容仍會保留。</small>`, '套用', f => {
+      f.elements.clean.onchange = () => { for (const el of f.querySelectorAll('[type=text]')) el.disabled = f.elements.clean.checked; };
+    });
+  if (!o) return;
+  await mutate(o.clean ? '已清除隱藏資料' : '已更新文件屬性', d => {
+    if (o.clean) return cleanPrivateData(d);
+    const ctx = d.context;
+    let props = ctx.lookup(ctx.trailerInfo.Info);
+    if (!props) { props = ctx.obj({}); ctx.trailerInfo.Info = ctx.register(props); }
+    for (const k of Object.keys(fields)) {
+      if (o[k].trim()) props.set(N_(k), PDFHexString.fromText(o[k].trim()));
+      else props.delete(N_(k));
+    }
+  });
+}
+async function pagePlainText(i){
+  const {w,h} = S.pages[i];
+  const parts = [(await pdfTextIn(i, {x:0,y:0,w,h})).text];
+  for (const a of await getAllAnns(i)) if (a.subtype === 'FreeText' && a.contents) parts.push(a.contents);
+  return parts.filter(Boolean).join('\n');
+}
+async function exportPlainText(){
+  const o = await toolDialog('轉存文字／Markdown', `${rangeField()}
+    <label>格式 <select name="format"><option value="txt">純文字（.txt）</option><option value="md">Markdown（.md）</option></select></label>
+    <small>依頁面順序擷取文字和文字方塊。掃描頁請先用「可搜尋 PDF」辨識。</small>`, '另存新檔');
+  if (!o) return;
+  await toolWork('擷取文字…', async () => {
+    const md = o.format === 'md', pages = [];
+    for (const i of o.pages) pages.push(await pagePlainText(i));
+    if (!pages.some(t => t.trim())) throw new Error('找不到文字，請先使用「可搜尋 PDF」辨識掃描頁');
+    const text = pages.map((t,j) => md ? '## 第 ' + (o.pages[j]+1) + ' 頁\n\n' +
+      t.replace(/([\\`*_\[\]<>#])/g, '\\$1').replace(/\n/g,'  \n') : t).join(md ? '\n\n' : '\r\n\f\r\n');
+    await saveOutput(S.name.replace(/\.pdf$/i, '') + '.' + o.format, new TextEncoder().encode((md ? '' : '\uFEFF') + text));
+  });
+}
+
 const actions = {
+  idCopy:documentAction(makeIdCopy, false), grayPages:documentAction(convertGray), resizePages:documentAction(resizeSheets),
+  properties:documentAction(editProperties), exportText:documentAction(exportPlainText),
   layers(){ showTab('layers'); },
   async open(){
     if (DESK) { const list = await DESK.openDialog(); for (const p of (Array.isArray(list) ? list : list ? [list] : [])) await openPath(p); return; }
@@ -10329,9 +10559,14 @@ document.addEventListener('pointerdown', e => { const m = $('#toolMenu'); if (m.
 const ACTION_MENUS = {
   savem:[{act:'saveAsNew', ic:'save', label:'另存新檔', long:'另存新檔…（存成新的檔案，原檔不變）'}, {act:'saveOver', ic:'save', label:'儲存', long:'儲存（直接覆蓋原本的檔案，原檔會先備份）'}, {act:'compressPdf', ic:'save', label:'壓縮另存', long:'壓縮另存（輕量化：縮小檔案大小，另存新檔）…'}],
   insert:[{tool:'image', ic:'insImg', label:'插入圖片', long:'插入圖片…（也可以把圖片檔拖到頁面上）'}, {tool:'link', ic:'link', label:'連結', long:'連結（網址、本文件的頁面、電子郵件）'}, {act:'imageUrl', ic:'web', label:'網址圖片', long:'從網址插入圖片…'}],   // (new items at the end: the last action is kept by its place)
-  openm:[{act:'open', ic:'open', label:'開啟', long:'開啟檔案…（Ctrl+O）'}, {act:'favorites', ic:'open', label:'我的最愛', long:'我的最愛（自己選的檔案，點一下就打開）…'}, {act:'frequent', ic:'open', label:'常用文件', long:'常用文件（最常開的檔案）…'}, {act:'recent', ic:'open', label:'最近開啟', long:'最近開啟的檔案…'}, {act:'newWindow', ic:'open', label:'新視窗', long:'開新視窗（分頁也可以拉出來成為新視窗，左右並排對照）'}, {act:'imagesToPdf', ic:'insImg', label:'圖片轉PDF', long:'用圖片建立 PDF…'}, {act:'compare', ic:'open', label:'比對版本', long:'和另一個版本比對…'}, {act:'openUrl', ic:'web', label:'從網址', long:'從網址開啟…（Ctrl+Shift+O）'}, {act:'fileInfo', ic:'image', label:'檔案資訊', long:'檔案資訊（開啟花的時間、圖片格式）…'}],
-  output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'batch', ic:'copy', label:'批次處理', long:'批次處理多個檔案（頁碼浮水印、壓縮、加密、辨識或扶正掃描頁）…'}, {act:'protectPdf', ic:'shield', label:'加密另存', long:'加密另存（設定開啟密碼、限制列印或複製）…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成 Word 檔（.docx，可保留原本版面）…'}, {act:'compressPdf', ic:'toImage', label:'壓縮另存', long:'另存一份比較小的檔案…'}, {act:'ocrPdf', ic:'ocr', label:'可搜尋PDF', long:'可搜尋 PDF：把掃描頁辨識成文字（存檔後可以搜尋、複製）…'}],
-  pageAdd:[{act:'addPage', ic:'pageAdd', label:'加頁', long:'加入空白頁…'}, {act:'insertPdf', ic:'pageIns', label:'插入PDF', long:'從 PDF 插入頁面…'}, {tool:'cropPage', ic:'crop', label:'裁切頁面', long:'裁切頁面（拖曳框出要保留的範圍）'}, {act:'pageMarks', ic:'text', label:'頁碼浮水印', long:'頁碼、頁首頁尾、浮水印…'}, {act:'splitPdf', ic:'pageDel', label:'分割', long:'分割成多個 PDF…'}, {act:'mergePdf', ic:'pageIns', label:'合併', long:'合併多個 PDF…'}],
+  openm:[{act:'open', ic:'open', label:'開啟', long:'開啟檔案…（Ctrl+O）'}, {act:'favorites', ic:'open', label:'我的最愛', long:'我的最愛（自己選的檔案，點一下就打開）…'}, {act:'frequent', ic:'open', label:'常用文件', long:'常用文件（最常開的檔案）…'}, {act:'recent', ic:'open', label:'最近開啟', long:'最近開啟的檔案…'}, {act:'newWindow', ic:'open', label:'新視窗', long:'開新視窗（分頁也可以拉出來成為新視窗，左右並排對照）'}, {act:'imagesToPdf', ic:'insImg', label:'圖片轉PDF', long:'用圖片建立 PDF…'}, {act:'compare', ic:'open', label:'比對版本', long:'和另一個版本比對…'}, {act:'openUrl', ic:'web', label:'從網址', long:'從網址開啟…（Ctrl+Shift+O）'}, {act:'fileInfo', ic:'image', label:'檔案資訊', long:'檔案資訊（開啟花的時間、圖片格式）…'},
+    {act:'idCopy', ic:'insImg', label:'證件影本', long:'證件影本（正反面排在 A4）…'},
+    {act:'properties', ic:'image', label:'文件屬性', long:'文件屬性與清除隱藏資料…'}],
+  output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'batch', ic:'copy', label:'批次處理', long:'批次處理多個檔案（頁碼浮水印、壓縮、加密、辨識或扶正掃描頁）…'}, {act:'protectPdf', ic:'shield', label:'加密另存', long:'加密另存（設定開啟密碼、限制列印或複製）…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成 Word 檔（.docx，可保留原本版面）…'}, {act:'compressPdf', ic:'toImage', label:'壓縮另存', long:'另存一份比較小的檔案…'}, {act:'ocrPdf', ic:'ocr', label:'可搜尋PDF', long:'可搜尋 PDF：把掃描頁辨識成文字（存檔後可以搜尋、複製）…'},
+    {act:'exportText', ic:'text', label:'轉存文字', long:'轉存文字／Markdown…'}],
+  pageAdd:[{act:'addPage', ic:'pageAdd', label:'加頁', long:'加入空白頁…'}, {act:'insertPdf', ic:'pageIns', label:'插入PDF', long:'從 PDF 插入頁面…'}, {tool:'cropPage', ic:'crop', label:'裁切頁面', long:'裁切頁面（拖曳框出要保留的範圍）'}, {act:'pageMarks', ic:'text', label:'頁碼浮水印', long:'頁碼、頁首頁尾、浮水印…'}, {act:'splitPdf', ic:'pageDel', label:'分割', long:'分割成多個 PDF…'}, {act:'mergePdf', ic:'pageIns', label:'合併', long:'合併多個 PDF…'},
+    {act:'resizePages', ic:'crop', label:'調整大小', long:'調整頁面大小（等比縮放）…'},
+    {act:'grayPages', ic:'image', label:'轉成灰階', long:'轉成灰階…'}],
   rotate:[{act:'rotL', ic:'rotL', label:'左轉', long:'向左轉 90°'}, {act:'rotR', ic:'rotR', label:'右轉', long:'向右轉 90°'}, {act:'deskew', ic:'rotR', label:'扶正掃描頁', long:'扶正掃描頁、去除黑邊…'}],
   sign:[{tool:'signature', ic:'pen', label:'手寫簽名', long:'手寫簽名'}, {act:'fillForm', ic:'text', label:'填表單', long:'填寫表單欄位…'}, {tool:'digisign', ic:'shield', label:'數位簽章', long:'數位簽章（憑證）'}, {act:'attach', ic:'clip', label:'附加檔案', long:'附加檔案到 PDF 內'}],
 };

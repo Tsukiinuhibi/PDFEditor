@@ -1,6 +1,6 @@
 # PDF 工作台（PDFEditor）交接文件
 
-這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新：2026-12-17，最新發布版本是 **v4.31.0**。
+這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新為 2026-12-20，目前開發版本為 **v4.32.0**。
 
 ---
 
@@ -803,6 +803,11 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 - 原本的權限限制（P）不保留：權限密碼不知道，用開啟密碼當權限密碼、全部允許。
 - 測試：`keep-password.mjs`（Chromium＋替身；`_browser.mjs` 的 `crypt:true` 讓 decryptPdf／encryptPdf 用真的 pdfcrypt.js，另外多了 `saveOver` 替身存到 `window.__over`）：問一次、保留後檔案要 secret、第二次不問、直接儲存與壓縮也加密、不要密碼存成沒密碼、權限密碼開的只能不要密碼、取消不存、localStorage 沒有密碼。`pdf-decrypt.mjs` 照樣通過。
 
+### 3.9.62 證件影本、灰階、紙張大小、文件屬性、轉存文字（v4.32.0）
+- 新增 documentAction、toolDialog、saveOutput。mutate 的 createName 選項只建立未儲存的新分頁。證件影本固定 85.6 × 54 mm，浮水印畫進照片。
+- resizeSheets 用原裁切框剪裁，再套等比矩陣。turnAnnotDict 的 scaleOnly 不改共用外觀。convertGray 寫入 DeviceGray 影像。cleanPrivateData 清理參照並移除未使用物件，不會清除正文或註解內文。
+- pagePlainText 共用文字辨識的原文排序，另收 FreeText。測試見 document-tools.mjs。可用 PDFE_TEST_JOBS 指定同時執行的腳本數（預設 1，上限 8）。
+
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
 - 檢視列（v1.0.25）：`#viewbar` 的項目不會被壓縮（`flex-shrink:0`）。`fitViewbar()`（ResizeObserver）在放不下時依序加上 `c1`～`c5`：拿掉「縮放」「檢視」小標籤、縮放按鈕只留圖示、檢視模式只留圖示（「封面單獨」→「封面」）、輔助工具與圖層只留圖示、縮小間距；還是放不下就用滾輪左右捲動（`wheelSideways`，和上方工具列共用）。按鈕文字包在 `<span class="vt">` 裡，新增按鈕時也要這樣包。
@@ -1018,6 +1023,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | 4.29.0 | 壓縮另存（輕量化）（見 3.9.59）|
 | 4.30.0 | 壓縮另存：壓到指定大小以下（見 3.9.60）|
 | 4.31.0 | 有密碼的 PDF 存檔後保留開啟密碼（見 3.9.61）|
+| 4.32.0 | 證件影本、灰階、紙張大小、文件屬性、轉存文字（見 3.9.62）|
 
 ---
 
