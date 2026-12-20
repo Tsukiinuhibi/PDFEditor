@@ -12966,7 +12966,8 @@ function ppRead(img, vert, {stale = () => false, quick = false, auto = false, ow
       const data = {blocks:[{paragraphs:[{lines}]}]};
       const text = lines.map(l => l.text).join('\n');
       const conf = lines.reduce((n,l) => n+l.confidence,0) / Math.max(1,lines.length);
-      return {img, vert, margin:OCR_MARGIN, data, text, conf, note:'', symbols:ocrSymbols(data,vert)};
+      const reviewAmount = lines.find(l => l.reviewAmount)?.reviewAmount;
+      return {img, vert, margin:OCR_MARGIN, data, text, conf, note:'', reviewAmount, symbols:ocrSymbols(data,vert)};
     } catch (e) {
       ppRelease();
       throw e;
@@ -13130,7 +13131,8 @@ async function readRegion(i, box, {image = false, dir = null, turn = null} = {})
       OCR.dir = down ? 'v' : 'h';
       // a short column (a name: not tall enough to be taken for vertical) read across comes back a character a line: joined
       if (!dir && !vert) { const ls = text.split('\n').filter(l => l.trim()); if (ls.length >= 2 && ls.every(l => [...l.trim()].length === 1 && /[\u3400-\u9FFF\uF900-\uFAFF]/.test(l))) { text = ls.map(l => l.trim()).join(''); down = true; OCR.dir = 'v'; } }
-      setOcr({text, src:`影像辨識・${down ? '直書' : '橫書'}・信心度 ${Math.round(best.conf)}%${best.note}`, status:text ? '' : '這個範圍沒有辨識出文字', progress:null, busy:false, canImage:false});
+      const warning = best.reviewAmount ? `符號不清楚，請對照原圖核對金額「${best.reviewAmount}」。` : '';
+      setOcr({text, src:`影像辨識・${down ? '直書' : '橫書'}・信心度 ${Math.round(best.conf)}%${best.note}`, status:text ? warning : '這個範圍沒有辨識出文字', progress:null, busy:false, canImage:false});
     } catch (err) {
       console.error(err);
       if (job === OCR.job) setOcr({status:'辨識失敗：' + (err && err.message || err), progress:null, busy:false});

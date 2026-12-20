@@ -9,7 +9,7 @@ const html = fs.readFileSync('app/index.html', 'utf8');
 const mods = [...html.matchAll(/<script type="module">([\s\S]*?)<\/script>/g)];
 const tmp = path.join(os.tmpdir(), 'pdfe-index-module.mjs');
 fs.writeFileSync(tmp, mods[mods.length - 1][1]);
-for (const f of ['main.js', 'word.js', 'claude.js', 'pdfcrypt.js', 'preload.js', 'app/fontid.js', 'app/ocr/paddle-worker.mjs', 'app/claude/server/index.js', tmp]) {
+for (const f of ['main.js', 'word.js', 'claude.js', 'pdfcrypt.js', 'preload.js', 'app/fontid.js', 'app/ocr/paddle-worker.mjs', 'app/ocr/amounts.mjs', 'app/claude/server/index.js', tmp]) {
   execFileSync(process.execPath, ['--check', f], { stdio: 'inherit' });
   console.log('ok  ' + (f === tmp ? 'app/index.html (module script)' : f));
 }

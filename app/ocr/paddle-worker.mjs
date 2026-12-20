@@ -1,4 +1,5 @@
 // Local PP-OCRv5 mobile inference. One job at a time, no runtime downloads or page data outside the worker.
+import {reviewAmounts,isIdentifier} from './amounts.mjs';
 import * as ort from '../../node_modules/onnxruntime-web/dist/ort.wasm.bundle.min.mjs';
 
 let models;
@@ -308,6 +309,7 @@ async function readMarks(models, image, box, line, boxes) {
       // Protect identifiers and times. A symbol within a number needs both
       // a matching format and a second reading at a different crop height.
       const mark = other[numeric].text, money = mark === '$';
+      if (money && isIdentifier(other.slice(0,numeric).map(t => t.text).join(''))) continue;
       const tail = other.slice(numeric+1).map(t => t.text).join('');
       if (money ? !/^\d+[,.]\d{2,3}(?!\d)/.test(tail) :
           (!/\d/.test(other[numeric-1]?.text) || !/^\d+[%％]/.test(tail))) continue;
@@ -380,7 +382,10 @@ self.onmessage = async ({data:{image,quick,vert,auto,margin}}) => {
       // for recognition. Return one horizontal row per glyph at its original y.
       const stacked = !vert && box.y1-box.y0 > 1.5*(box.x1-box.x0);
       let line = await readLine(models,image,box,vert || stacked,quick);
-      if (!quick && !vert && !stacked) line = await readMarks(models,image,box,line,boxes);
+      if (!quick && !vert && !stacked) {
+        line = await readMarks(models,image,box,line,boxes);
+        await reviewAmounts(image,box,line,crop => recognize(models,image,crop,false));
+      }
       if (line && stacked) {
         for (const {symbols} of line.words) for (const symbol of symbols) {
           const {bbox,text,confidence} = symbol, {x0,x1,y0,y1} = bbox, y = y1-(y1-y0)*.2;
