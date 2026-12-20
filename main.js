@@ -55,7 +55,11 @@ pdfArgs(process.argv).forEach(queueOpen);
 
 /* ---------------- window ---------------- */
 function createWindow({ bounds = null, adopt = null } = {}) {
+  // Only isolated test profiles may opt into hidden windows. Keep frame
+  // callbacks active so page rendering and pointer tests work in the background.
+  const backgroundTest = !!process.env.PDFE_USER_DATA && process.env.PDFE_TEST_BACKGROUND === '1';
   const w = new BrowserWindow({
+    show: !backgroundTest,
     width: bounds ? bounds.width : 1400, height: bounds ? bounds.height : 900, ...(bounds ? { x: bounds.x, y: bounds.y } : {}),
     minWidth: 600, minHeight: 480,   // (half a 1280-wide screen: two windows side by side)
     title: 'PDF 工作台',
@@ -63,6 +67,8 @@ function createWindow({ bounds = null, adopt = null } = {}) {
     icon: path.join(__dirname, 'build', 'icon.png'),
     autoHideMenuBar: true,
     webPreferences: {
+      offscreen: backgroundTest,
+      backgroundThrottling: !backgroundTest,
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,

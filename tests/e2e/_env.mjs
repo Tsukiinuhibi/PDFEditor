@@ -29,7 +29,7 @@ export async function launchPath(pdf, {args = [], keepRecovery = false} = {}){
   const app = await electron.launch({
     executablePath: ELECTRON,
     args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...args, ROOT, pdf],
-    env: { ...process.env, PDFE_USER_DATA: path.join(TMP, 'profile') },
+    env: { ...process.env, PDFE_USER_DATA: path.join(TMP, 'profile'), PDFE_TEST_BACKGROUND: '1' },
   });
   return { app, pdf };
 }

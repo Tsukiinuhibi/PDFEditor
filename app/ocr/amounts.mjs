@@ -1,5 +1,5 @@
 // Review monetary punctuation against strokes in the original line. Coordinates
-// are deskewed and scaled to the recognizer's 48 px height. No digit is rewritten.
+// are deskewed and scaled to the recognizer's 48 px height.
 const digit = s => /^[0-9]$/.test(s);
 const separator = s => /^[.,，．:：;；_、]$/.test(s);
 const median = list => list.sort((a,b) => a-b)[list.length >> 1];
@@ -68,7 +68,7 @@ function point(scan, center, ref) {
 
 const code = /(?:型[號号]|[編编][號号]|序[號号]|代[號号]|貨號|料號|(?:^|[^A-Za-z])(?:code|serial|sku|ref\.?|id|no\.?))[：:#-]?[A-Za-z]*$/i;
 export const isIdentifier = prefix => code.test(prefix);
-const money = /(?:NT|US|HK|AU|CA|NZ|TWD|USD|HKD|AUD|CAD|金[額额]|價格|合計|小計|單價|[稅税][額额]|退款|折讓|付款|支出|總計|total|price|tax|amount)[：:+-]?$/i;
+const money = /(?:NT|US|HK|AU|CA|NZ|TWD|USD|HKD|AUD|CAD|金[額额]|[價价]格|[合小總总][計计]|[單单][價价]|[稅税][額额]|退款|折[讓让]|付款|支出|total|price|tax|amount)[：:+−-]?$/i;
 const grouped = /^\d{1,3}(,\d{3})+(\.\d{1,2})?$/;
 const european = /^\d{1,3}(\.\d{3})+(,\d{1,2})?$/;
 
@@ -143,6 +143,26 @@ async function confirmGlyph(read, box, t, expected) {
   return true;
 }
 
+// A blurred dollar can look like a leading 5. Both readings of the amount
+// must agree on every remaining digit and separator. Also read the first
+// two characters in isolation so the number format cannot decide the result.
+async function confirmDollar(read, box, run, rest) {
+  const h = box.y1-box.y0, x0 = run[0].bbox.x0;
+  const top = box.y0+(x0-box.x0)*box.slope;
+  let strongest = 0, weakest = 100;
+  for (const [end,pad] of [[run.at(-1),0],[run.at(-1),.05],[run[1],.05]]) {
+    const crop = {x0,x1:end.bbox.x1,y0:top-pad*h,y1:top+h*(1+pad),slope:box.slope};
+    const result = await read(crop);
+    const short = end === run[1];
+    if (result?.text.replace(/\s/g,'') !== '$'+(short ? rest[0] : rest)) return 0;
+    const score = result.words[0].symbols[0].confidence;
+    if (score < (short ? 70 : 55)) return 0;
+    if (!short) strongest = Math.max(strongest,score);
+    weakest = Math.min(weakest,score);
+  }
+  return strongest >= 70 ? weakest : 0;
+}
+
 // The model's words and per-character locations drive search, export and editing.
 // Keep all three representations consistent, including spaces between words.
 export async function reviewAmounts(image, box, line, read) {
@@ -164,12 +184,19 @@ export async function reviewAmounts(image, box, line, read) {
     const left = a.slice(0,start-(maybe?1:0)).map(t => t.text).join('');
     const value = run.map(t => t.text).join('');
     const context = money.test(left) || /^[元圓]$/.test(a[i+1]?.text);
+    const five = !maybe && value.startsWith('5') && digit(run[1]?.text);
+    // On a very blurred receipt the label itself can be unreadable. Allow
+    // a standalone value or a signed amount with both separators at line end.
+    const unlabelled = five && i === a.length-1 && (
+      (/^[+−-]?$/.test(left) && /[.,]/.test(value)) ||
+      (/[+−-]$/.test(left) && /^\d{2,4}(,\d{3})+\.\d{2}$/.test(value)));
     const identifier = isIdentifier(left);
-    if ((!context && !maybe) || /[%％]/.test(a[i+1]?.text) || (identifier && sign !== '$')) continue;
+    if ((!context && !maybe && !unlabelled) || /[%％]/.test(a[i+1]?.text) || (identifier && sign !== '$')) continue;
     if (!scan) scan = strip(image,box);
     if (!scan) return line;
     const first = maybe ? prefix : digits[0];
-    const refs = [.30,.44].map(f => measure(scan,digits,first,f)).filter(Boolean);
+    const neighbors = five ? digits.slice(1) : digits;
+    const refs = [.30,.44].map(f => measure(scan,neighbors,first,f)).filter(Boolean);
     if (!refs.length) continue;
     const stem = refs.some(r => r.up >= 1 && r.down >= 1 && r.up+r.down >= 4);
     if (identifier) {
@@ -184,15 +211,29 @@ export async function reviewAmounts(image, box, line, read) {
           (weakStem && await confirmGlyph(read,box,prefix,'$'))) {
         prefix.text = '$'; changed = true;
       } else {
-        if (context) line.reviewAmount ||= sign+value;
+        if (context) line.reviewAmount ||= {value:sign+value};
         continue;
       }
     }
-    if (context && !maybe && digits[0].text === '5' && stem) line.reviewAmount ||= value;
+    if (five && stem) {
+      const rest = value.slice(1);
+      const valid = grouped.test(rest) || /^\d+\.\d{2}$/.test(rest) || (context && /^\d+$/.test(rest));
+      const score = valid && first.confidence < 95 && await confirmDollar(read,box,run,rest);
+      if (score) {
+        first.text = '$';
+        first.confidence = score;
+        changed = true;
+      } else {
+        const signed = /^[+−-]$/.test(sign) ? sign+value : value;
+        line.reviewAmount ||= {value:signed,leadingFive:true};
+      }
+      continue;
+    }
+    if (unlabelled && !context) continue;
     const fixed = repairRun(run,scan,refs[0],value,line.words);
     if (fixed) changed = true;
     else if (!grouped.test(value) && !european.test(value) && !/^\d+([.,]\d{1,2})?$/.test(value)) {
-      line.reviewAmount ||= (maybe ? prefix.text : '')+value;
+      line.reviewAmount ||= {value:(maybe ? prefix.text : '')+value};
     }
   }
   if (changed) {

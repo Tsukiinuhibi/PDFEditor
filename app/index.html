@@ -13131,7 +13131,8 @@ async function readRegion(i, box, {image = false, dir = null, turn = null} = {})
       OCR.dir = down ? 'v' : 'h';
       // a short column (a name: not tall enough to be taken for vertical) read across comes back a character a line: joined
       if (!dir && !vert) { const ls = text.split('\n').filter(l => l.trim()); if (ls.length >= 2 && ls.every(l => [...l.trim()].length === 1 && /[\u3400-\u9FFF\uF900-\uFAFF]/.test(l))) { text = ls.map(l => l.trim()).join(''); down = true; OCR.dir = 'v'; } }
-      const warning = best.reviewAmount ? `符號不清楚，請對照原圖核對金額「${best.reviewAmount}」。` : '';
+      const review = best.reviewAmount;
+      const warning = review ? `${review.leadingFive ? '開頭可能是 $ 或 5' : '符號不清楚'}，請對照原圖核對金額「${review.value}」。` : '';
       setOcr({text, src:`影像辨識・${down ? '直書' : '橫書'}・信心度 ${Math.round(best.conf)}%${best.note}`, status:text ? warning : '這個範圍沒有辨識出文字', progress:null, busy:false, canImage:false});
     } catch (err) {
       console.error(err);

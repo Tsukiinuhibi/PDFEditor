@@ -190,8 +190,13 @@ async function readLine(models, image, box, vert, quick) {
   if (!next || next.confidence <= first.confidence) return first;
   const other = chars(next);
   // A small gain on two uncertain readings is not enough to replace a glyph.
-  const stronger = (t,i) => t.text === symbols[i].text ||
-    (t.confidence >= 75 && t.confidence > symbols[i].confidence);
+  const stronger = (t,i) => {
+    if (t.text === symbols[i].text) return true;
+    // A second whole-line reading alone must not turn a digit into currency.
+    // Leave this decision to reviewAmounts, which also inspects the strokes.
+    if (symbols[i].text === '5' && t.text === '$') return false;
+    return t.confidence >= 75 && t.confidence > symbols[i].confidence;
+  };
   return other.length === symbols.length && other.every((t,i) => t.confidence >= min && stronger(t,i)) ? next : first;
 }
 

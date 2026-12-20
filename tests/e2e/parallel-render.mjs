@@ -66,7 +66,13 @@ const stats = () => Ev(() => window.__pdfapp.rw.stats());
 // the page as drawn (in parts) against the same page drawn at once in the window: the same picture
 const compare = i => Ev(async i => {
   const c = document.querySelector(`.page[data-i="${i}"] canvas.pc`); if (!c) return null;
-  const pg = window.__pdfapp.S.pages[i], vp = pg.page.getViewport({scale:c.width / pg.vp1.width}), m = document.createElement('canvas'); m.width = c.width; m.height = c.height;
+  // The backing canvas is rounded down. Inferring scale from its width
+  // shifts edges on fractional zoom levels, including offscreen windows.
+  const {pages,st} = window.__pdfapp.S, pg = pages[i];
+  const scale = Math.min(st[i].rendered * devicePixelRatio, Math.sqrt(16e6 / (pg.w*pg.h)));
+  const vp = pg.page.getViewport({scale}), m = document.createElement('canvas');
+  m.width = Math.floor(vp.width); m.height = Math.floor(vp.height);
+  if (c.width !== m.width || c.height !== m.height) throw Error('Unexpected render dimensions for page ' + (i+1));
   await pg.page.render({canvasContext:m.getContext('2d'), viewport:vp, annotationMode:pdfjsLib.AnnotationMode.ENABLE}).promise;
   const a = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, b = m.getContext('2d').getImageData(0, 0, c.width, c.height).data;
   let off = 0; for (let k = 0; k < a.length; k += 4) if (Math.abs(a[k] - b[k]) > 24 || Math.abs(a[k + 1] - b[k + 1]) > 24 || Math.abs(a[k + 2] - b[k + 2]) > 24) off++;
