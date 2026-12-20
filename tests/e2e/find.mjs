@@ -59,11 +59,14 @@ const key = async k => { await win.keyboard.press(k); await win.waitForTimeout(5
 const blocks = i => Ev(i => window.__pdfapp.blockRTs(i), i);
 const far = await Ev(() => !window.__pdfapp.S.els[3].querySelector('canvas.pc'));
 await win.keyboard.press('Control+f'); await win.waitForTimeout(400);
-await Ev(() => { const q = document.querySelector('#findQ'); q.value = 'blue'; q.dispatchEvent(new Event('input', {bubbles:true})); }); await win.waitForTimeout(900);
+await Ev(() => { const q = document.querySelector('#findQ'); q.value = 'blue'; q.dispatchEvent(new Event('input', {bubbles:true})); });
+await win.waitForFunction(() => window.__pdfapp.find().hits.some(h => h.i === 3));
 await win.click('#findBar [data-fa="rep"]'); await Ev(() => { document.querySelector('#findR').value = 'navy'; });
 // the search scrolled to page 4 and drew it: take its picture away again, as for a page far from the screen
 await Ev(() => { const S = window.__pdfapp.S, c = S.els[3].querySelector('canvas.pc'); if (c) c.remove(); S.st[3].rendered = 0; });
-await win.click('#findBar [data-fa="all"]'); await win.waitForTimeout(4500);
+const beforeNavy = await Ev(() => window.__pdfapp.S.version);
+await win.click('#findBar [data-fa="all"]');
+await win.waitForFunction(v => window.__pdfapp.S.version !== v, beforeNavy);
 const navy = (await blocks(3)).find(b => b && b.lines.some(l => l.map(r => r.text).join('').includes('navy')));
 const run0 = navy && navy.lines[0][0], rgb = run0 ? [1, 3, 5].map(k => parseInt(run0.color.slice(k, k + 2), 16)) : [];
 check('(final review) page 4, not drawn yet: blue bold 「blue cat」 → 「navy cat」 stays blue and bold', far && !!run0 && rgb[2] > 140 && rgb[0] < 90 && rgb[1] < 90 && run0.bold === true, {far, run0});

@@ -45,6 +45,13 @@ const harder = [
   '支出 -$7,650.38', '支出 -57,650.38',
 ];
 const small = ["NT$ 1,250.00","總計 $3,456,789.01","USD 12,500.75","Tax $0.50","價格 $10,450.08","Total NT$ 56,789","NT$ 8,765.43","金額 12,345.60 元","$6,004.90","$98,765.00"];
+const refunds = [
+  '支出 -$2,647.93', '支出 -52,647.93',
+  '折讓 -$7,624.20', '折讓 -57,624.20',
+  '退款 -$8,632.19', '退款 -58,632.19',
+  'Total $757.60', 'Total 5757.60',
+  '稅額 $850.25', '稅額 5850.25',
+];
 const sizes = [22,18,15], file = path.join(TMP,'金額辨識.pdf');
 const samples = [
   {rows:lines, size:22, blur:.70, png:true},
@@ -57,6 +64,10 @@ const samples = [
   {rows:pairs, size:15, blur:.55},
   {rows:pairs, size:15, blur:.75},
   {rows:harder, size:14, blur:.55},
+  {rows:refunds, size:14, blur:.55, seed:967},
+  {rows:refunds, size:15, blur:.75, seed:968},
+  {rows:refunds, size:16, blur:.70, seed:969},
+  {rows:refunds, size:15, blur:.60, seed:970},
 ];
 const exit = app => app.evaluate(({app}) => app.exit(0)).catch(() => {});
 let {app} = await launch('文字.pdf');
@@ -67,20 +78,23 @@ try {
   // of which way the bundled model happens to classify a specific blurred glyph.
   const guards = await w.evaluate(async () => {
     const {reviewAmounts} = await import(new URL('ocr/amounts.mjs',location.href));
-    const check = async (reads, score=80, stem=true, label='') => {
-      const text = label+'53,210.90', width = text.length*20;
+    const check = async (reads, score=80, stem=true, label='', lostComma=false) => {
+      const text = label+(lostComma ? '53210.90' : '53,210.90'), width = text.length*20;
       const image = new OffscreenCanvas(width,48), g = image.getContext('2d');
       g.fillStyle = 'white'; g.fillRect(0,0,width,48);
       g.fillStyle = 'black';
       const symbols = [...text].map((ch,i) => {
         g.fillRect(i*20+5,10,10,26);
         if (i===label.length && stem) {
+          if (stem === 'faint') g.fillStyle = '#aaa';
           g.fillRect(i*20+9,6,2,4);
           // An unrelated speck below the baseline should not complete a stem.
           g.fillRect(i*20+(stem==='offset' ? 13 : 9),36,2,4);
+          g.fillStyle = 'black';
         }
         return {text:ch,confidence:score,bbox:{x0:i*20,x1:i*20+20}};
       });
+      if (lostComma === 'ink') g.fillRect((label.length+2)*20-2,32,4,8);
       const line = {text,words:[{text,symbols}]};
       const read = () => {
         const next = reads.shift() || '';
@@ -101,20 +115,37 @@ try {
       await check([['53,210.90',65],['53,210.90',62],'$','5']),
       await check([['53,210.90',65],['53,210.90',62],'$',['$',60]]),
       await check([['53,210.90',65],['53.210.90',62],'$','$']),
+      await check(same(),80,true,'-'),
+      await check(same(),99,true,'-'),
+      await check(['53,210.90','53,210.90'],80,true,'-'),
+      await check(['$3,210.90','53,210.90',...same()],80,true,'-'),
+      await check(['$3,210.90','$3,210.98',...same()],80,true,'-'),
+      await check(same(),80,true,'-','ink'),
+      await check(same(),80,true,'-','blank'),
+      await check(['$3,210.90','$3,210.98',...same()],80,true,'-','ink'),
+      await check(['$3,210.90',['$3,210.90',40],...same()],80,true,'-','ink'),
+      await check([...same(),'$3.210.90'],80,'faint','-'),
+      await check(['',...Array(3).fill('$3,210.90')],80,'faint','-'),
+      await check(['','$3,210.90','$3,210.90','53,210.90',...same()],80,'faint','-'),
     ];
   });
   const kept = ['53,210.90','53,210.90','53,210.90'];
   const corrected = ['$3,210.90','$3,210.90','$3,210.90',false];
+  const signed = (value,warn) => [value,value,value,warn];
   assert.deepEqual(guards,[
     corrected,
     [...kept,true], [...kept,true], [...kept,true], [...kept,false],
     ['編號-53,210.90','編號-53,210.90','編號-53,210.90',false],
     corrected, [...kept,true], [...kept,true], [...kept,true], [...kept,true], [...kept,true],
+    signed('-$3,210.90',false), signed('-53,210.90',true), signed('-53,210.90',false),
+    signed('-53,210.90',true), signed('-53,210.90',true),
+    signed('-$3,210.90',false), signed('-53210.90',true), signed('-53210.90',true), signed('-53210.90',true),
+    signed('-$3,210.90',false), signed('-$3,210.90',false), signed('-53,210.90',true),
   ]);
 
   const imgs = await w.evaluate(async samples => {
     await document.fonts.load('400 22px "PDFE Sans"','繁體中文');
-    return samples.map(({rows,size,blur,png,arial,fade}) => {
+    return samples.map(({rows,size,blur,png,arial,fade,seed=65}) => {
       const c = document.createElement('canvas');
       c.width = 24*size; c.height = 23*size;
       const g = c.getContext('2d');
@@ -131,7 +162,6 @@ try {
           g.fillStyle = '#292929';
         }
       });
-      let seed = 65;
       const rnd = () => (seed = seed*16807%2147483647)/2147483647;
       for (let j=0; j<c.width*c.height*.007; j++) {
         g.fillStyle = rnd()<.5 ? 'rgba(0,0,0,.34)' : 'rgba(255,255,255,.6)';
@@ -193,7 +223,7 @@ try {
   console.log('淡化標點',faint,faded);
   for (const amount of ['NT$1,250.00','$10,450.08','USD12,500.75','12,345.60元']) assert.ok(faint.includes(amount),amount);
   assert.ok(faded.includes('NT$8,765.43'));
-  for (const page of [7,8,9]) {
+  for (const page of [7,8,9,10,11,12,13]) {
     const rows = (await read(page)).split('\n').map(compact);
     const expected = samples[page].rows;
     console.log('金額與首位數字 5',page+1,rows);
@@ -204,7 +234,7 @@ try {
       assert.equal(got,value,rows[j]);
     }
     assert.doesNotMatch(await w.innerText('.ocr-msg'),/開頭可能是 \$ 或 5/);
-    if (page >= 8) {
+    if (page === 8 || page === 9) {
       // A small selection changes the detector scale and character bounds.
       const pair = await w.evaluate(async i => {
         const a = window.__pdfapp;
@@ -223,7 +253,7 @@ try {
     window.firstPage = window.__pdfapp.S.pages[0].page;
     window.__pdfapp.actions.ocrPdf();
   });
-  await w.fill('#spPages','1,3,6-10');
+  await w.fill('#spPages','1,3,6-14');
   await w.selectOption('#spWay','careful');
   await w.getByRole('button',{name:'開始辨識',exact:true}).click();
   await w.waitForFunction(() => !window.__pdfapp.ocrPdfBusy() && window.__pdfapp.S.undo.length === 1 &&
@@ -236,7 +266,7 @@ try {
     (await window.__pdfapp.S.pages[i].page.getTextContent()).items.map(t => t.str).join(''))));
   assert.ok(compact(recovered[0]).includes('NT$1,250.00'));
   assert.ok(compact(recovered[1]).includes('NT$8,765.43'));
-  const amounts = await w.evaluate(async () => Promise.all([2,7,8,9].map(async i =>
+  const amounts = await w.evaluate(async () => Promise.all([2,7,8,9,10,11,12,13].map(async i =>
     (await window.__pdfapp.S.pages[i].page.getTextContent()).items.map(t => t.str).join(''))));
   assert.ok(compact(amounts[0]).includes('-$3,210.90'),amounts[0]);
   for (const value of ['-$2,490.15','-52,490.15','$380.00','5380.00']) assert.ok(compact(amounts[1]).includes(value),value);
@@ -245,6 +275,12 @@ try {
     console.log('核對文字層的貨幣符號與首位數字',text);
     for (const value of expected) assert.equal(text.split(value).length,2,value);
     assert.doesNotMatch(text,/核對/);
+  }
+  for (const text of amounts.slice(4)) {
+    for (const row of refunds) {
+      const value = row.split(' ').at(-1);
+      assert.equal(compact(text).split(value).length,2,value+' / '+text);
+    }
   }
   assert.deepEqual(fs.readFileSync(file),original);
 } finally { await exit(app); }

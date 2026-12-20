@@ -91,7 +91,7 @@ function insertMark(words, left, right, spot, scan) {
 
 // A grouping pattern locates candidate gaps, never supplies missing ink.
 // Keep valid comma-decimal and period-grouped amounts unchanged.
-function repairRun(run, scan, ref, value, words) {
+function planRepair(run, scan, ref, value, words) {
   if (grouped.test(value) || european.test(value) || /^\d+,\d{1,2}$/.test(value)) return false;
   const cents = /[.,:;，．：；_、]\d{2}$/.test(value);
   const lostPoint = /^\d{1,3}(,\d{3})+\d{2}$/.test(value);
@@ -126,8 +126,7 @@ function repairRun(run, scan, ref, value, words) {
     candidate += t.text;
   }
   if (!edits.length || !(grouped.test(candidate) || /^\d+\.\d{2}$/.test(candidate))) return false;
-  for (const apply of edits) apply();
-  return true;
+  return () => { for (const apply of edits) apply(); };
 }
 
 // In a suspected code, an S read as a dollar sign needs two independent
@@ -144,30 +143,88 @@ async function confirmGlyph(read, box, t, expected) {
 }
 
 // A dollar has narrow, aligned tips beyond both ends of the digit band.
-// Recenter just the isolated crop; moving the word boxes could change selection.
-function dollarOffset(scan, first, refs) {
-  // A tightly cropped line may lose one row at the lighter threshold.
-  // Both thresholds must see a stem, with two solid rows at each end.
-  if (refs.length !== 2 || refs.some(r => r.up < 1 || r.down < 1 || r.up+r.down < 4) ||
-      refs[1].up < 2 || refs[1].down < 2) return null;
-  const {w,ink,k,x0,contrast} = scan, {top,bottom} = refs[1];
+function stemOffset(scan, first, {top,bottom}, maxWidth, level = .4) {
+  const {w,ink,k,x0,contrast} = scan;
   const left = Math.round((first.bbox.x0-x0)*k), right = Math.round((first.bbox.x1-x0)*k);
   const width = right-left, middle = (left+right)/2;
   const tip = (y,step) => {
     let start, end;
     for (let x=left; x<right; x++) {
-      if (Math.min(ink[y*w+x],ink[(y+step)*w+x]) < contrast*.4) continue;
+      if (Math.min(ink[y*w+x],ink[(y+step)*w+x]) < contrast*level) continue;
       if (end != null && x !== end) return null;
       start ??= x;
       end = x+1;
     }
-    if (start == null || end-start < 2 || end-start > width*.45) return null;
+    if (start == null || end-start < 2 || end-start > width*maxWidth) return null;
     const center = (start+end)/2;
     return Math.abs(center-middle) <= width*.25 ? center : null;
   };
   const upper = tip(top-1,-1), lower = tip(bottom+1,1);
   if (upper == null || lower == null || Math.abs(upper-lower) > width*.15) return null;
   return Math.max(-2,Math.min(2,Math.round((upper+lower)/2-middle)))/k;
+}
+
+// Recenter just the isolated crop; moving the word boxes could change selection.
+function dollarOffset(scan, first, refs) {
+  if (refs.length !== 2 || refs.some(r => r.up < 1 || r.down < 1 || r.up+r.down < 4) ||
+      refs[1].up < 2 || refs[1].down < 2) return null;
+  return stemOffset(scan,first,refs[1],.45);
+}
+
+// On a signed amount the minus can touch the currency box, and the model
+// sometimes groups the symbol with the next digit. Reread the entire amount
+// with less vertical padding. Only the prefix and one grouping comma may vary.
+async function reviewSigned(read, box, run, parts, scan, refs, words, stem) {
+  const [value,head,mark,tail] = parts, first = run[0];
+  // A narrow character box may clip one side of the symbol. Still require
+  // two rows of aligned ink at each end, plus independent whole-number reads.
+  const candidate = stem && head.length > 1 && first.text === '5' && first.confidence < 95;
+  const strong = candidate && stemOffset(scan,first,refs.at(-1),.65) != null;
+  const faint = candidate && !strong && stemOffset(scan,first,refs.at(-1),.65,.30) != null;
+  // Plan both edits before applying either. A missing comma needs real ink.
+  const repair = mark !== ',' && planRepair(run,scan,refs[0],value,words);
+  if (mark !== ',' && !repair) return;
+  if (!strong && !faint && !repair) return;
+  // Keep a reliable full-height result before trying the faint-stroke
+  // fallback. A very tight crop can cut off the tail of a real comma.
+  if (faint && !repair) {
+    const score = await confirmDollar(read,box,run,value.slice(1),scan,refs);
+    if (score) {
+      first.text = '$';
+      first.confidence = score;
+      return 'fixed';
+    }
+  }
+  const number = head+','+tail, currency = '$'+number.slice(1);
+  const h = box.y1-box.y0, x0 = first.bbox.x0, x1 = run.at(-1).bbox.x1;
+  const top = box.y0+(x0-box.x0)*box.slope;
+  let agreed, strongest = 0, weakest = 100;
+  // Faint tips need agreement at three increasingly tight heights. A wider
+  // crop can pull in the neighboring minus and bias a weak symbol toward 5.
+  const weak = repair || faint ? 'conflict' : undefined;
+  for (const pad of [-.04,-.06,faint ? -.08 : .08]) {
+    const y0 = top-pad*h;
+    const line = await read({x0,x1,y0,y1:y0+h*(1+2*pad),slope:box.slope});
+    const text = line?.text.replace(/\s/g,'');
+    // Weak crops can still use the isolated glyph check. Conflicting digits,
+    // cents or currency symbols must never be overridden by another attempt.
+    if (!text) return weak;
+    if (text !== number && !((strong || faint) && text === currency)) return 'conflict';
+    if (agreed && text !== agreed) return 'conflict';
+    agreed = text;
+    const score = line.words[0].symbols[0].confidence;
+    if (score < 55) return weak;
+    strongest = Math.max(strongest,score);
+    weakest = Math.min(weakest,score);
+    if (!faint && pad === -.06 && strongest >= 70) break;
+  }
+  if (strongest < (faint ? 75 : 70)) return weak;
+  if (repair) repair();
+  if (agreed === currency) {
+    first.text = '$';
+    first.confidence = weakest;
+  }
+  return repair || agreed === currency ? 'fixed' : 'confirmed';
 }
 
 // The first digit can bias the model toward reading a blurred dollar as 5.
@@ -230,13 +287,15 @@ export async function reviewAmounts(image, box, line, read) {
     const value = run.map(t => t.text).join('');
     const context = money.test(left) || /^[元圓]$/.test(a[i+1]?.text);
     const five = !maybe && value.startsWith('5') && digit(run[1]?.text);
+    const signed = /^[+−-]$/.test(sign) && (context || i === a.length-1) &&
+      /^(\d{1,3})([,;；]?)(\d{3}\.\d{2})$/.exec(value);
     // On a very blurred receipt the label itself can be unreadable. Allow
     // a standalone value or a signed amount with both separators at line end.
     const unlabelled = five && i === a.length-1 && (
       (/^[+−-]?$/.test(left) && /[.,]/.test(value)) ||
       (/[+−-]$/.test(left) && /^\d{2,4}(,\d{3})+\.\d{2}$/.test(value)));
     const identifier = isIdentifier(left);
-    if ((!context && !maybe && !unlabelled) || /[%％]/.test(a[i+1]?.text) || (identifier && sign !== '$')) continue;
+    if ((!context && !maybe && !unlabelled && !signed) || /[%％]/.test(a[i+1]?.text) || (identifier && sign !== '$')) continue;
     if (!scan) scan = strip(image,box);
     if (!scan) return line;
     const first = maybe ? prefix : digits[0];
@@ -260,6 +319,12 @@ export async function reviewAmounts(image, box, line, read) {
         continue;
       }
     }
+    if (signed) {
+      const result = await reviewSigned(read,box,run,signed,scan,refs,line.words,stem);
+      if (result === 'conflict') line.reviewAmount ||= {value:sign+value,leadingFive:five && stem};
+      if (result === 'fixed') changed = true;
+      if (result) continue;
+    }
     if (five && stem) {
       const rest = value.slice(1);
       const valid = grouped.test(rest) || /^\d+\.\d{2}$/.test(rest) || (context && /^\d+$/.test(rest));
@@ -269,14 +334,13 @@ export async function reviewAmounts(image, box, line, read) {
         first.confidence = score;
         changed = true;
       } else {
-        const signed = /^[+−-]$/.test(sign) ? sign+value : value;
-        line.reviewAmount ||= {value:signed,leadingFive:true};
+        line.reviewAmount ||= {value:/^[+−-]$/.test(sign) ? sign+value : value,leadingFive:true};
       }
       continue;
     }
-    if (unlabelled && !context) continue;
-    const fixed = repairRun(run,scan,refs[0],value,line.words);
-    if (fixed) changed = true;
+    if ((unlabelled || signed) && !context) continue;
+    const repair = planRepair(run,scan,refs[0],value,line.words);
+    if (repair) { repair(); changed = true; }
     else if (!grouped.test(value) && !european.test(value) && !/^\d+([.,]\d{1,2})?$/.test(value)) {
       line.reviewAmount ||= {value:(maybe ? prefix.text : '')+value};
     }

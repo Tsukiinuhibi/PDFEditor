@@ -5,7 +5,8 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 const { app } = await launch('real.pdf');
 const win = await app.firstWindow(); win.on('pageerror', e => console.log('PAGEERR', e.message)); win.on('console', m => { if (m.type() === 'error') console.log('C', m.text().slice(0, 300)); });
-await win.waitForTimeout(3500);
+await win.waitForFunction(() => window.__pdfapp?.S.st?.[0]?.rendered);
+const waitForEditor = () => win.locator('.tbed.real').waitFor({state:'visible'});
 await win.click('[data-view="single"]'); await win.waitForTimeout(500);
 await win.click('[data-tool="textbox"]'); await win.waitForTimeout(500);
 const A = win.evaluate.bind(win);
@@ -43,7 +44,7 @@ console.log('before         ', (await text()).slice(0, 80));
 console.log('pdftotext      ', await extract('r0.pdf'));
 // 1. edit the bold title: add text at the end
 let p = await at('Sample Report');
-await win.mouse.click(p.x, p.y); await win.waitForTimeout(700);
+await win.mouse.click(p.x, p.y); await waitForEditor();
 const ed = await A(() => { const e = document.querySelector('.tbed'); return {font:getComputedStyle(e).fontFamily, w:e.getBoundingClientRect().width}; });
 console.log('editor font    ', ed.font);
 await win.keyboard.press('End'); await win.keyboard.type('（已修改）');
@@ -60,7 +61,7 @@ console.log('file grew by   ', Math.round((await A(() => window.__pdfapp.S.bytes
 await win.screenshot({path:TMP + '/real_after.png', clip:{x:box.x, y:box.y, width:900, height:300}});
 
 // 2. edit it again: the editor comes back with the same formatting; replace the text
-p = await at('已修改'); await win.mouse.click(p.x, p.y); await win.waitForTimeout(800);
+p = await at('已修改'); await win.mouse.click(p.x, p.y); await waitForEditor();
 console.log('re-edit editor ', JSON.stringify(await A(() => window.__pdfapp.TBE())));
 await win.keyboard.press('Control+a'); await win.keyboard.type('新的標題 Title');
 await win.keyboard.press('Escape'); await win.waitForTimeout(3000);
@@ -70,7 +71,7 @@ console.log('pdftotext      ', await extract('r2.pdf'));
 console.log('subset glyphs  ', await glyphCheck(), '(empty = spaces)');
 
 // 3. two styles in one line: the subtitle, last word made red and bold
-p = await at('test document'); await win.mouse.click(p.x, p.y); await win.waitForTimeout(700);
+p = await at('test document'); await win.mouse.click(p.x, p.y); await waitForEditor();
 await win.keyboard.press('End'); await win.keyboard.type(' 重點');
 for (let k = 0; k < 2; k++) await win.keyboard.press('Shift+ArrowLeft');
 await win.waitForTimeout(200);
@@ -88,7 +89,7 @@ console.log('stored runs    ', await A(async () => { const d = await PDFLib.PDFD
 await win.screenshot({path:TMP + '/real_styled.png', clip:{x:box.x, y:box.y, width:900, height:300}});
 
 // 4. a character the font does not have: falls back to the picture text box
-p = await at('Title'); await win.mouse.click(p.x, p.y); await win.waitForTimeout(800);
+p = await at('Title'); await win.mouse.click(p.x, p.y); await waitForEditor();
 await win.keyboard.press('End'); await win.keyboard.type('😀');
 await win.keyboard.press('Escape');
 for (let k = 0; k < 30 && !/FreeText:/.test(await anns()); k++) await win.waitForTimeout(500);   // (the picture text box takes longer on a busy machine)
@@ -102,7 +103,7 @@ console.log('after undo     ', await anns(), '| blocks', JSON.stringify(await bl
 
 // 6. drag across both blocks and the first line of body text: one editor for all, one new block
 const p1 = await at('Title'), p2 = await at('Lorem ipsum');
-await win.mouse.move(p1.x - 60, p1.y - 20); await win.mouse.down(); await win.mouse.move(p2.x + 120, p2.y + 4, {steps:8}); await win.mouse.up(); await win.waitForTimeout(900);
+await win.mouse.move(p1.x - 60, p1.y - 20); await win.mouse.down(); await win.mouse.move(p2.x + 120, p2.y + 4, {steps:8}); await win.mouse.up(); await waitForEditor();
 console.log('range editor   ', (await A(() => window.__pdfapp.TBE().html)).replace(/<[^>]+>/g, '|').replace(/\|+/g, '|').slice(0, 160));
 await win.keyboard.press('Control+a'); await win.keyboard.type('合併後的一段文字');
 const t0 = Date.now(), v0 = await A(() => window.__pdfapp.S.version);
