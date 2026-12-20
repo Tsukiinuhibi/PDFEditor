@@ -51,7 +51,7 @@ const content = s => ctx.register(ctx.flateStream(Buffer.from(s)));
 const file = path.join(TMP, 'smooth.pdf'); fs.writeFileSync(file, await doc.save());
 
 await app.evaluate(({BrowserWindow}, p) => BrowserWindow.getAllWindows()[0].webContents.send('open-path', p), file);
-await win.waitForFunction(() => window.__pdfapp.S.name === 'smooth.pdf' && !!document.querySelector('.page[data-i="0"] canvas.pc'), null, {timeout:60000});
+await win.waitForFunction(() => window.__pdfapp.S.name === 'smooth.pdf' && window.__pdfapp.S.st[0]?.rendered && !!document.querySelector('.page[data-i="0"] canvas.pc'), null, {timeout:60000});
 await win.waitForTimeout(1500);
 const stats = () => Ev(() => window.__pdfapp.rw && window.__pdfapp.rw.stats());
 const px = (i, fx, fy) => Ev(([i, fx, fy]) => { const c = document.querySelector(`.page[data-i="${i}"] canvas.pc`); if (!c) return null; const d = c.getContext('2d').getImageData(Math.floor(c.width * fx), Math.floor(c.height * fy), 1, 1).data; return [d[0], d[1], d[2]]; }, [i, fx, fy]);
@@ -63,7 +63,12 @@ const red = c => !!c && c[0] > 200 && c[1] < 60 && c[2] < 60, blue = c => !!c &&
   check('(v4.14.1) the window\'s pdf.js read only parts of the file (less than half), not a whole copy', r.read > 0 && r.read < r.size * .5, r); }
 // ---- drawn in the worker ----------------------------------------------------------------------------------------------
 { const s = await stats(); check('pages are drawn in the background (the worker), none on the window\'s own thread', !!s && s.worker && s.pages >= 1 && s.main === 0, s); }
-{ const l = await px(0, .3, .5), r = await px(0, .7, .5);
+{ // A zoom or layout pass may have retired the first canvas. Sample both halves in one frame.
+  const [l,r] = await (await win.waitForFunction(() => {
+    const c = document.querySelector('.page[data-i="0"] canvas.pc:not([data-kept])');
+    if (!c?.width || !window.__pdfapp.S.st[0]?.rendered) return false;
+    return [.3,.7].map(x => Array.from(c.getContext('2d').getImageData(Math.floor(c.width*x),Math.floor(c.height/2),1,1).data).slice(0,3));
+  })).jsonValue();
   check('a JPEG with Exif orientation 6: drawn as it is stored (left red, right blue), not turned', red(l) && blue(r), {l, r}); }
 { const s = await stats(); check('JPEGs are decoded by the browser\'s own decoder', !!s && s.native >= 1, s); }
 await win.waitForFunction(() => { const c = document.querySelector('.thumb[data-i="0"] canvas.tc'); return !!c && c.width > 0; }, null, {timeout:20000}).catch(() => {});

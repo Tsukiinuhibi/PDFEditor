@@ -82,7 +82,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .ribbon.icons-only .rs svg.i{width:16px;height:16px}
 .ribbon.icons-only .brand b{display:none}
 /* 設定 */
-.set-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:-4px 0 14px}
+.set-tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--line);margin:-4px 0 14px}
 .set-tabs button{border:0;background:none;padding:8px 14px;font-size:13.5px;color:var(--ink2);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
 .set-tabs button:hover{color:var(--ink);background:#fff3bf;border-radius:6px 6px 0 0}
 .set-tabs button.on{color:var(--seal-ink);border-bottom-color:var(--seal);font-weight:600}
@@ -640,7 +640,7 @@ svg.dsvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;ov
 .lnk:hover{background:rgba(28,100,217,.18)}
 /* 文字辨識: the box stays marked while its result is shown */
 .ocrmark{position:absolute;border:2px dashed #1c64d9;background:rgba(28,100,217,.08);pointer-events:none;z-index:5;border-radius:2px}
-.ocrp{position:fixed;z-index:60;width:380px;max-width:calc(100vw - 24px);background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 36px rgba(0,0,0,.22);display:flex;flex-direction:column;font-size:13px}
+.ocrp{position:fixed;z-index:60;width:480px;max-width:calc(100vw - 24px);background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 36px rgba(0,0,0,.22);display:flex;flex-direction:column;font-size:13px}
 .ocr-hd{display:flex;align-items:center;gap:8px;padding:9px 10px 6px 12px;cursor:move;user-select:none}
 .ocr-hd b{font-size:13.5px}
 .ocr-src{font-size:11.5px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -652,7 +652,9 @@ svg.dsvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;ov
 .ocr-bar i{display:block;height:100%;width:0;background:#1c64d9;transition:width .2s}
 .ocr-tx{margin:0 12px;min-height:110px;max-height:46vh;height:150px;resize:vertical;padding:8px 9px;border:1px solid var(--line);border-radius:7px;background:var(--surface2);color:var(--ink);font:14px/1.6 "Noto Sans TC","Microsoft JhengHei",sans-serif;white-space:pre-wrap}
 .ocr-tx:focus{outline:2px solid rgba(28,100,217,.35);border-color:#1c64d9}
-.ocr-ft{display:flex;align-items:center;gap:6px;padding:9px 12px 11px}
+.ocr-engine{height:29px;max-width:100%;border:1px solid var(--line);border-radius:7px;padding:0 6px;color:var(--ink);background:var(--surface);font:inherit;cursor:pointer}
+.ocr-engine:hover{background:#fff3bf;color:#1f2328}
+.ocr-ft{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:9px 12px 11px}
 .ocr-ft button{height:28px;padding:0 11px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);cursor:pointer;font-size:12.5px;white-space:nowrap}
 .ocr-ft button:hover{background:#fff3bf;color:#1f2328}
 .ocr-ft button.pri{background:var(--seal);border-color:var(--seal);color:#fff;font-weight:600}
@@ -3208,7 +3210,7 @@ async function batchOne(job, bytes, name, opt){
       const doc = await PDFDocument.load(bytes, {ignoreEncryption:true, updateMetadata:false}); if (doc.isEncrypted) throw new Error('有加密保護，無法處理');
       const seen = []; for (let k = 1; k <= pdf.numPages; k++) seen.push({vp1:(await pdf.getPage(k)).getViewport({scale:1})});
       const stop = BATCH_OCR = spdfStop();
-      const r = await ocrScanDoc({pdf, doc}, [...seen.keys()], {vert:!!opt.vert, quick:!!opt.quick, redo:false}, opt.step || (() => {}), stop);
+      const r = await ocrScanDoc({pdf, doc}, [...seen.keys()], {engine:opt.engine, vert:!!opt.vert, quick:!!opt.quick, redo:false}, opt.step || (() => {}), stop);
       if (r.stopped) throw Object.assign(new Error('已停止，沒有另存'), {skip:true});
       if (!r.pages.length) { const t = spdfSkipText(r.skip); throw Object.assign(new Error(`沒有需要辨識的掃描頁${t ? `（${t}）` : ''}，沒有另存`), {skip:true}); }
       const font = await ocrLayerFont(doc); r.pages.forEach(p => writeOcrLayer(doc, p.i, seen[p.i], p.lines, font, p));
@@ -3256,7 +3258,8 @@ async function showBatch(){
       const o = body.querySelector('#btOpts');
       if (st.job === 'marks') o.innerHTML = `<div class="hf-row"><span style="flex:1">${esc(hfSummary(hfLast()))}</span><button class="btn" data-hf>修改設定…</button></div>`;
       if (st.job === 'compress') o.innerHTML = `<div class="hf-row">品質 <select id="btQ">${Object.entries(COMPRESS).map(([k, v]) => `<option value="${k}"${k === st.q ? ' selected' : ''}>${v.name}</option>`).join('')}</select></div>`;
-      if (st.job === 'ocr') o.innerHTML = `<div class="hf-row">文字方向 <select id="btDir"><option value="h">橫書（中文、英文）</option><option value="v"${st.vert ? ' selected' : ''}>直書</option></select>
+      if (st.job === 'ocr') o.innerHTML = `<div class="hf-row">辨識引擎 ${engineSelect('btEngine')}</div>
+        <div class="hf-row">文字方向 <select id="btDir"><option value="h">橫書（中文、英文）</option><option value="v"${st.vert ? ' selected' : ''}>直書</option></select>
         辨識方式 <select id="btWay"><option value="careful">仔細（比較準，比較慢）</option><option value="quick"${st.quick ? ' selected' : ''}>快速</option></select></div>
         <div class="note">已經有文字或辨識過的頁面會略過；沒有掃描頁的檔案不另存。</div>`;
       if (st.job === 'deskew') o.innerHTML = `<div class="hf-row"><label class="set-opt"><input type="checkbox" id="btStraight"${st.straight ? ' checked' : ''}> 扶正歪斜的頁面</label><label class="set-opt"><input type="checkbox" id="btEdges"${st.edges ? ' checked' : ''}> 去除邊緣的黑邊</label></div>
@@ -3290,6 +3293,7 @@ async function showBatch(){
     if (v !== 'go') return;
     break;
   }
+  st.engine = ocrEngine;
   const dir = st.dir || folderOf(st.items[0]), job = BATCH_JOBS[st.job], done = [], fails = [];
   // progress in a window of its own, with 停止 (after the file being done); a password not given: the others needing one
   // are not asked for again
@@ -12874,11 +12878,90 @@ async function openDigiSign(i, box){
 
 /* ====================================================================
    文字辨識 (OCR): drag a box over the page. The PDF's own text inside it is taken as it is (exact, instant);
-   where there is none (scans, pictures) the box is rendered at ~300 dpi and read by Tesseract, offline:
+   where there is none (scans, pictures) the box is rendered at ~300 dpi and read offline by PP-OCRv5 mobile or Tesseract:
    tesseract.js + the LSTM builds of tesseract.js-core, language data in app/ocr/lang
    (Traditional Chinese, vertical Traditional Chinese, English).
    ==================================================================== */
 const OCR = {worker:null, alt:null, langs:'', job:0, panel:null, mark:null, i:-1, box:null, dir:'h', progress:null, reading:0, pr:null};   // reading: the job being read; pr: its progress
+// Shared selection for region OCR, searchable PDF, batch, search and built-in Word export.
+const ENGINE_KEY = 'pdfeditor.ocrEngine.v1';
+let ocrEngine = 'tesseract';
+try { if (localStorage.getItem(ENGINE_KEY) === 'ppocr') ocrEngine = 'ppocr'; } catch (_) {}
+function engineSelect(id) {
+  return `<select id="${id}" class="ocr-engine" aria-label="辨識引擎" title="辨識引擎（離線執行）">
+    <option value="tesseract">Tesseract</option><option value="ppocr"${ocrEngine === 'ppocr' ? ' selected' : ''}>PP-OCRv5 mobile</option></select>`;
+}
+function chooseEngine(value) {
+  ocrEngine = value === 'ppocr' ? 'ppocr' : 'tesseract';
+  try { localStorage.setItem(ENGINE_KEY, ocrEngine); } catch (_) {}
+  document.querySelectorAll('.ocr-engine').forEach(s => { s.value = ocrEngine; });
+  if (FIND.open && FIND.opts.scans) scheduleFind(0);
+}
+document.addEventListener('change', e => {
+  if (!e.target.matches('select.ocr-engine')) return;
+  chooseEngine(e.target.value);
+  if (e.target.id === 'ocrEngine') readRegion(OCR.i, OCR.box, {image:true, dir:OCR.dir, turn:OCR.turn});
+}, true);
+
+// Serialize work so a large scan never loads a second copy of the models. A stopped job
+// terminates only its own active worker. Queued requests check for cancellation before allocating.
+const PP = {tail:Promise.resolve(), worker:null, timer:null, active:null};
+function ppRelease() {
+  clearTimeout(PP.timer);
+  PP.worker?.terminate();
+  PP.worker = null;
+}
+function ppCancel(owner) {
+  if (PP.active && PP.active.owner === owner) PP.active.cancel();
+}
+function ppRead(img, vert, {stale = () => false, quick = false, auto = false, owner = null, onProgress} = {}) {
+  const task = PP.tail.then(async () => {
+    if (stale()) return null;
+    const image = await createImageBitmap(img);
+    if (stale()) { image.close(); return null; }
+    clearTimeout(PP.timer);
+    try {
+      const worker = PP.worker ||= new Worker(new URL('ocr/paddle-worker.mjs', location.href), {type:'module'});
+      const lines = await new Promise((resolve,reject) => {
+        PP.active = {owner, cancel() { ppRelease(); resolve(null); }};
+        worker.onerror = worker.onmessageerror = () => reject(Error('無法載入 PP-OCRv5 mobile，請重試或切換至 Tesseract。'));
+        worker.onmessage = ({data}) => {
+          if (stale()) { PP.active.cancel(); return; }
+          if (data.error) reject(Error(data.error));
+          else if (data.progress != null) onProgress?.(data.progress);
+          else { vert = data.vert; resolve(data.lines); }
+        };
+        worker.postMessage({image,vert,quick,auto,margin:owner === OCR ? OCR_MARGIN : 0},[image]);
+      });
+      if (!lines || stale()) return null;
+      const data = {blocks:[{paragraphs:[{lines}]}]};
+      const text = lines.map(l => l.text).join('\n');
+      const conf = lines.reduce((n,l) => n+l.confidence,0) / Math.max(1,lines.length);
+      return {img, vert, margin:OCR_MARGIN, data, text, conf, note:'', symbols:ocrSymbols(data,vert)};
+    } catch (e) {
+      ppRelease();
+      throw e;
+    } finally {
+      image.close();
+      PP.active = null;
+      if (PP.worker) {
+        PP.worker.onmessage = PP.worker.onerror = PP.worker.onmessageerror = null;
+        PP.timer = setTimeout(ppRelease, 90000);
+      }
+    }
+  });
+  PP.tail = task.then(() => {}, () => {});
+  return task;
+}
+
+async function scanSymbols(img, engine) {
+  if (engine === 'ppocr') return (await ppRead(img,false)).symbols;
+  const w = await findWorker();
+  await w.setParameters({tessedit_pageseg_mode:'3', preserve_interword_spaces:'1'});
+  const {data} = await w.recognize(img, {}, {text:true, blocks:true});
+  return ocrSymbols(data,false);
+}
+
 async function ocrWorker(langs){
   if (OCR.worker && OCR.langs === langs) return OCR.worker;
   if (OCR.worker) { const w = OCR.worker; OCR.worker = null; try { await w.terminate(); } catch (_) {} }
@@ -12996,6 +13079,7 @@ async function pictureOcrRead(i, box){
 // read the text in box on page i: the PDF's own text unless `image` is asked for; dir 'h' / 'v' forces the writing direction
 async function readRegion(i, box, {image = false, dir = null, turn = null} = {}){   // turn {deg, w, h}: a turned picture, read upright
   const job = ++OCR.job;
+  ppCancel(OCR); OCR.turn = turn;
   let finished; OCR.readP = new Promise(r => { finished = r; }); OCR.glyphs = null; OCR.reading = job; OCR.pr = null;   // 字型 waits for this reading
   try {
     ocrPanel(i, box);
@@ -13008,12 +13092,13 @@ async function readRegion(i, box, {image = false, dir = null, turn = null} = {})
     }
     const vert = dir ? dir === 'v' : (res && res.vert) || box.h > box.w * 1.8;   // a tall narrow box is probably vertical text
     OCR.dir = vert ? 'v' : 'h';
-    setOcr({status:OCR.worker ? '辨識中…' : '載入辨識引擎…（第一次需要幾秒鐘）', progress:0, src:''});
+    setOcr({status:(ocrEngine === 'ppocr' ? PP.worker : OCR.worker) ? '辨識中…' : '載入辨識引擎…（第一次需要幾秒鐘）', progress:0, src:''});
     try {
-      const best = await ocrPasses(await ocrImage(i, box, turn), vert, job, pr => setOcr({status:'辨識中…', progress:pr}));
+      const best = await ocrPasses(await ocrImage(i, box, turn), vert, job, pr => setOcr({status:'辨識中…', progress:pr}), !dir);
       if (!best) return;   // a newer box
       OCR.glyphs = {job, img:best.img, symbols:best.symbols};
-      let text = tidyOcr(best.text), down = vert;
+      let text = tidyOcr(best.text), down = best.vert ?? vert;
+      OCR.dir = down ? 'v' : 'h';
       // a short column (a name: not tall enough to be taken for vertical) read across comes back a character a line: joined
       if (!dir && !vert) { const ls = text.split('\n').filter(l => l.trim()); if (ls.length >= 2 && ls.every(l => [...l.trim()].length === 1 && /[\u3400-\u9FFF\uF900-\uFAFF]/.test(l))) { text = ls.map(l => l.trim()).join(''); down = true; OCR.dir = 'v'; } }
       setOcr({text, src:`影像辨識・${down ? '直書' : '橫書'}・信心度 ${Math.round(best.conf)}%${best.note}`, status:text ? '' : '這個範圍沒有辨識出文字', progress:null, busy:false, canImage:false});
@@ -13027,7 +13112,8 @@ async function readRegion(i, box, {image = false, dir = null, turn = null} = {})
 // scans the filtered one wins by far, on clean ones the original (measured on noisy, small-print and clean samples).
 // Returns {text, conf, note, img, symbols} (img: the picture that was read, symbols: Tesseract's box for each
 // character, for 字型) or null when a newer box took over
-async function ocrPasses(img, vert, job, onProgress){
+async function ocrPasses(img, vert, job, onProgress, auto = false){
+  if (ocrEngine === 'ppocr') return ppRead(img, vert, {owner:OCR, auto, stale:() => job !== OCR.job, onProgress});
   // tried on clean scans: English first reads mixed lines best; automatic layout (3) is the only mode that reads vertical columns
   const w = await ocrWorker(vert ? 'chi_tra_vert' : 'eng+chi_tra'); if (job !== OCR.job) return null;
   return ocrRead(w, img, vert, {stale:() => job !== OCR.job, alt:ocrAltWorker, column:true,
@@ -13451,7 +13537,7 @@ async function scanImage(pj){
 // starts), d (along it), n (up), fs, len (along d to the end of the last word), words:[{text, t (where it starts along
 // d), e (where it ends)}]}. A horizontal line keeps its slant; a vertical one (直書) runs down its column
 function ocrLayerLines(best, vert, W, H){
-  const pic = best.img, M = OCR_PREP_M, kx = W / Math.max(1, pic.width - 2 * M), ky = H / Math.max(1, pic.height - 2 * M);
+  const pic = best.img, M = best.margin ?? OCR_PREP_M, kx = W / Math.max(1, pic.width - 2 * M), ky = H / Math.max(1, pic.height - 2 * M);
   const X = px => (px - M) * kx, Y = py => (py - M) * ky, out = [], cjk = ch => !!ch && CJK_RE.test(ch);
   let prev = '';
   // Tesseract reads the punctuation after a Chinese character half-width: full-width again
@@ -13494,7 +13580,9 @@ function ocrLineKeep(line, keep, P){
   const words = line.words.filter(w => {
     const q = [at(w.t, -.2), at(w.t, .8), at(w.e, -.2), at(w.e, .8)];
     const box = {x0:Math.min(...q.map(p => p[0])), x1:Math.max(...q.map(p => p[0])), y0:Math.min(...q.map(p => p[1])), y1:Math.max(...q.map(p => p[1]))};
-    return !keep.some(U => boxShare(box, U) >= .5);
+    // A single digit may have more padding than ink in the detection mask.
+    return !keep.some(U => boxShare(box,U) >= .5 ||
+      (/^\d{1,4}$/.test(w.text.trim()) && boxShare(U,box) >= .8 && boxShare(box,U) >= .1));
   });
   return words.length ? {...line, words, len:Math.max(...words.map(w => w.e))} : null;
 }
@@ -13572,7 +13660,7 @@ function writeOcrLayer(doc, i, seen, lines, font, {again = false} = {}){
   return n;
 }
 // stop for a reading: fire() stops it; p settles then
-function spdfStop(){ let fire; const p = new Promise(r => { fire = r; }); const st = {now:false, p, fire:() => { st.now = true; fire(null); }}; return st; }
+function spdfStop(){ let fire; const p = new Promise(r => { fire = r; }); const st = {now:false, p, fire:() => { st.now = true; ppCancel(st); fire(null); }}; return st; }
 // the pages `list` of a document read: src {pdf (pdf.js), doc (pdf-lib, only read)}; o {vert, quick, redo}; step(done,
 // total): progress; stop: spdfStop's. Returns {pages:[{i, lines, again}], skip:{text, read, blank, empty}, stopped}
 async function ocrScanDoc(src, list, o, step, stop){
@@ -13585,21 +13673,22 @@ async function ocrScanDoc(src, list, o, step, stop){
   if (!todo.length) return {pages, skip, stopped:false};
   step(0, todo.length);
   // two pages at a time on four cores or more (each worker one page)
-  const lanes = Math.max(1, Math.min(2, todo.length, Math.floor((navigator.hardwareConcurrency || 2) / 2))), queue = todo.slice(), ends = [];
+  const usePP = (o.engine || ocrEngine) === 'ppocr';
+  const lanes = usePP ? 1 : Math.max(1, Math.min(2, todo.length, Math.floor((navigator.hardwareConcurrency || 2) / 2))), queue = todo.slice(), ends = [];
   let done = 0;
   // a worker is let go only once what it was doing has ended (let go in the middle of a reading, Tesseract still posts to it)
   const lane = async () => {
-    const made = ocrNewWorker(o.vert ? ['chi_tra_vert'] : ['eng', 'chi_tra']); let busy = made, alt = null;
-    ends.push(() => busy.catch(() => {}).then(() => made).then(x => x.terminate(), () => {}).catch(() => {}));
-    ends.push(() => busy.catch(() => {}).then(() => alt).then(x => x && x.terminate(), () => {}).catch(() => {}));
+    const made = usePP ? Promise.resolve(null) : ocrNewWorker(o.vert ? ['chi_tra_vert'] : ['eng', 'chi_tra']); let busy = made, alt = null;
+    if (!usePP) ends.push(() => busy.catch(() => {}).then(() => made).then(x => x.terminate(), () => {}).catch(() => {}));
+    if (!usePP) ends.push(() => busy.catch(() => {}).then(() => alt).then(x => x && x.terminate(), () => {}).catch(() => {}));
     const altW = () => alt || (alt = ocrNewWorker(['chi_tra']));
-    const w = await Promise.race([made, stop.p]); if (!w) return;
+    const w = await Promise.race([made, stop.p]); if (!w && !usePP) return;
     while (queue.length && !stop.now) {
       const t = queue.shift(), img = await scanImage(t.pj);
       try {
         if (blankImage(img)) skip.blank++;
         else {
-          busy = ocrRead(w, img, o.vert, {stale:() => stop.now, quick:o.quick, alt:altW});
+          busy = usePP ? ppRead(img, o.vert, {owner:stop, stale:() => stop.now, quick:o.quick}) : ocrRead(w, img, o.vert, {stale:() => stop.now, quick:o.quick, alt:altW});
           const best = await Promise.race([busy, stop.p]);
           if (!best) return;
           const vp = t.pj.getViewport({scale:1}), P = (x, y) => vp.convertToPdfPoint(x, y), read = ocrLayerLines(best, o.vert, vp.width, vp.height);
@@ -13626,6 +13715,7 @@ async function showSearchable(){
   body.innerHTML = `<div>把掃描的頁面辨識成文字，放在頁面上看不見的一層：頁面看起來、印出來都和原本一樣，另存之後在其他程式裡也能搜尋、選取、複製文字。</div>
     <div class="hf-row">範圍 <label><input type="radio" name="spr" id="spAll" checked> 全部 ${n} 頁</label> <label><input type="radio" name="spr" id="spCur"> 目前這頁（第 ${S.current + 1} 頁）</label>
       <label><input type="radio" name="spr" id="spSome"> 指定頁</label> <input id="spPages" class="ex-in" style="width:120px" placeholder="例：1-3, 5"></div>
+    <div class="hf-row">辨識引擎 ${engineSelect('spEngine')}</div>
     <div class="hf-row">文字方向 <select id="spDir"><option value="h">橫書（中文、英文）</option><option value="v">直書</option></select>
       辨識方式 <select id="spWay"><option value="careful">仔細（比較準，比較慢）</option><option value="quick">快速</option></select></div>
     <label class="set-opt"><input type="checkbox" id="spRedo"> 已經辨識過的頁面（已經有看不見的文字）重新辨識</label>
@@ -13637,7 +13727,7 @@ async function showSearchable(){
     const pick = q('#spCur').checked ? new Set([S.current]) : q('#spSome').checked ? parseRange(q('#spPages').value, n) : new Set([...Array(n).keys()]);
     if (!pick) { toast('頁碼的格式不對，例如：1-3, 5', 'err'); return undefined; }
     if (!pick.size) { toast(`頁碼要在 1～${n} 之間`, 'err'); return undefined; }
-    return {list:[...pick].sort((a, b) => a - b), vert:q('#spDir').value === 'v', quick:q('#spWay').value === 'quick', redo:q('#spRedo').checked};
+    return {list:[...pick].sort((a, b) => a - b), engine:q('#spEngine').value, vert:q('#spDir').value === 'v', quick:q('#spWay').value === 'quick', redo:q('#spRedo').checked};
   }}]});
   if (!v) return;
   try { localStorage.setItem(SPDF_KEY, JSON.stringify({vert:v.vert, quick:v.quick})); } catch (_) {}
@@ -13863,7 +13953,7 @@ function ocrPanel(i, box){
     p.innerHTML = `<div class="ocr-hd"><b>文字辨識</b><span class="ocr-tabs"><button data-ot="text">文字</button><button data-ot="font">字型</button></span><span class="ocr-src"></span><span class="sp"></span><button class="ocr-x" data-o="close" title="關閉 (Esc)">✕</button></div>
       <div class="ocr-st"><span class="ocr-msg"></span><i class="ocr-bar"><i></i></i></div>
       <textarea class="ocr-tx" spellcheck="false" placeholder="辨識出的文字會出現在這裡，可以直接修改"></textarea>
-      <div class="ocr-ft"><span class="tsw" title="文字的書寫方向"><button data-dir="h">橫書</button><button data-dir="v">直書</button></span>
+      <div class="ocr-ft">${engineSelect('ocrEngine')}<span class="tsw" title="文字的書寫方向"><button data-dir="h">橫書</button><button data-dir="v">直書</button></span>
         <button data-o="image" title="不用 PDF 內的文字，改用影像辨識">影像辨識</button><span class="sp"></span><button class="pri" data-o="copy">複製文字</button></div>
       <div class="ocr-fonts"><div class="fi-st idle"><span class="fi-msg"></span><i class="fi-bar"><i></i></i></div><div class="fi-pdf"></div><div class="fi-img"></div><div class="fi-note" hidden>相似度是逐字比對字形的結果，掃描越清楚越準。</div></div>
       <div class="ocr-ft ocr-ft2"><label class="ocr-gf" title="需要網路。只會把要比對的幾個字（打散順序、不重複）送到 Google Fonts 下載字形，不會送出整段文字。"><input type="checkbox" data-o="gf">也比對 Google Fonts</label><span class="sp"></span><button data-o="refont">重新比對</button></div>`;
@@ -13881,8 +13971,8 @@ function ocrPanel(i, box){
       const b = e.target.closest('button'); if (!b || b.disabled) return;
       if (b.dataset.o === 'close') closeOcr();
       if (b.dataset.o === 'copy') copyOcr();
-      if (b.dataset.o === 'image') readRegion(OCR.i, OCR.box, {image:true, dir:OCR.dir});
-      if (b.dataset.dir) readRegion(OCR.i, OCR.box, {image:true, dir:b.dataset.dir});
+      if (b.dataset.o === 'image') readRegion(OCR.i, OCR.box, {image:true, dir:OCR.dir, turn:OCR.turn});
+      if (b.dataset.dir) readRegion(OCR.i, OCR.box, {image:true, dir:b.dataset.dir, turn:OCR.turn});
       if (b.dataset.ot) showOcrTab(b.dataset.ot);
       if (b.dataset.o === 'refont') fontIdStart();
       if (b.dataset.o === 'byshape') { OCR.panel.dataset.shape = '1'; b.parentNode.remove(); fontIdImage(OCR.job); }
@@ -13927,7 +14017,7 @@ async function copyOcr(){
   toast(`已複製 ${[...t.replace(/\s/g, '')].length} 個字`);
 }
 function closeOcr(){
-  OCR.job++; OCR.moved = false; OCR.glyphs = null; FONTID.busy = false;
+  ppCancel(OCR); OCR.job++; OCR.moved = false; OCR.glyphs = null; FONTID.busy = false;
   if (OCR.panel) { OCR.panel.remove(); OCR.panel = null; }
   if (OCR.mark) { OCR.mark.remove(); OCR.mark = null; }
 }
@@ -15792,17 +15882,16 @@ function blankImage(c){
 // a page without text read by OCR (only when 掃描頁 is on): lines like findLines, each character with its own box
 const FIND_OCR = new WeakMap();   // document → Map(page object → promise of lines)
 function ocrLines(i, {cachedOnly = false} = {}){   // cachedOnly: a reading already made, or null
-  const d = activeDoc(), pg0 = S.pages[i], ref = pg0.page.ref, key = (ref ? ref.num + 'R' + ref.gen : 'p' + i) + `:${pg0.rot}:${Math.round(pg0.w)}x${Math.round(pg0.h)}`;   // (turned: read again)
+  const d = activeDoc(), pg0 = S.pages[i], ref = pg0.page.ref, engine = ocrEngine, key = engine + ':' + (ref ? ref.num + 'R' + ref.gen : 'p' + i) + `:${pg0.rot}:${Math.round(pg0.w)}x${Math.round(pg0.h)}`;   // (turned: read again)
   if (!FIND_OCR.has(d)) FIND_OCR.set(d, new Map());
   const memo = FIND_OCR.get(d); if (memo.has(key)) return memo.get(key);
   if (cachedOnly) return null;
   const p = (async () => {
     const pg = S.pages[i], img = await ocrImage(i, {x:0, y:0, w:pg.w, h:pg.h}), k = (img.width - 48) / pg.w, m = 24;   // ocrImage: a 24 px white margin
     if (blankImage(img)) return [];   // (nothing on it: not worth an OCR run)
-    const w = await findWorker(); await w.setParameters({tessedit_pageseg_mode:'3', preserve_interword_spaces:'1'});
-    FIND.ocrRuns = (FIND.ocrRuns || 0) + 1;   // (tests: how many pages went to OCR)
-    const {data} = await w.recognize(img, {}, {text:true, blocks:true}), byLine = new Map();
-    ocrSymbols(data, false).forEach(y => { if (!byLine.has(y.li)) byLine.set(y.li, []); byLine.get(y.li).push(y); });
+    FIND.ocrRuns = (FIND.ocrRuns || 0) + 1;
+    const symbols = await scanSymbols(img, engine), byLine = new Map();
+    symbols.forEach(y => { if (!byLine.has(y.li)) byLine.set(y.li, []); byLine.get(y.li).push(y); });
     return [...byLine.values()].map(list => {
       let text = ''; const boxes = [];
       list.forEach((y, n) => {
@@ -15813,7 +15902,7 @@ function ocrLines(i, {cachedOnly = false} = {}){   // cachedOnly: a reading alre
       const bs = boxes.filter(Boolean);
       return {text, boxes, ocr:true, top:Math.min(...bs.map(b => b.y)), left:Math.min(...bs.map(b => b.x)), fs:Math.max(...bs.map(b => b.h))};
     }).filter(l => l.text.trim());
-  })().catch(e => { console.warn(e); memo.delete(key); return []; });
+  })().catch(e => { console.warn(e); memo.delete(key); if (engine === 'ppocr') toast('掃描頁辨識失敗，請重試或切換至 Tesseract。', 'err'); return []; });
   memo.set(key, p); return p;
 }
 // the page's text runs with their render mode, for telling a scan's invisible text layer (3 or 7) from text that shows
@@ -15866,7 +15955,7 @@ async function searchDoc(){
   if (!o.scans || !scans.length) return;
   FIND.scanSeq = seq; FIND.stopOcr = false; FIND.tailNote = '';
   const sb = $('#findBar [data-fa="stopocr"]'); if (sb) { sb.disabled = false; sb.textContent = '停止辨識'; }
-  const qk = q + '|' + JSON.stringify(o), held = FIND.ocrStopped === qk;   // (stopped for this search: only readings already made, until the query or an option changes)
+  const qk = ocrEngine + '|' + q + '|' + JSON.stringify(o), held = FIND.ocrStopped === qk;   // (stopped for this search: only readings already made, until the query or an option changes)
   let left = 0;
   try {
     for (let n = 0; n < scans.length; n++) {   // the scanned pages, read one at a time; the matches so far stay usable
@@ -16684,9 +16773,8 @@ async function wordOcrLines(page){
   const vp = page.getViewport({scale:1}), ppt = Math.max(1, Math.min(300 / 72, 3600 / Math.max(vp.width, vp.height)));
   const c = await wordRender(page, ppt), m = 24, img = document.createElement('canvas'); img.width = c.width + 2 * m; img.height = c.height + 2 * m;
   const g = img.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, img.width, img.height); g.drawImage(c, m, m); c.width = c.height = 0;
-  const w = await findWorker(); await w.setParameters({tessedit_pageseg_mode:'3', preserve_interword_spaces:'1'});
-  const {data} = await w.recognize(img, {}, {text:true, blocks:true}), byLine = new Map(); img.width = img.height = 0;
-  ocrSymbols(data, false).forEach(y => { if (!byLine.has(y.li)) byLine.set(y.li, []); byLine.get(y.li).push(y); });
+  const symbols = await scanSymbols(img, ocrEngine), byLine = new Map(); img.width = img.height = 0;
+  symbols.forEach(y => { if (!byLine.has(y.li)) byLine.set(y.li, []); byLine.get(y.li).push(y); });
   return [...byLine.values()].map(list => {
     let text = '';
     list.forEach((y, n) => { const prev = list[n - 1]; if (prev && y.bbox.x0 - prev.bbox.x1 > (prev.bbox.y1 - prev.bbox.y0) * .3 && !(CJK_RE.test(prev.text) && CJK_RE.test(y.text))) text += ' '; text += y.text; });
@@ -16955,6 +17043,7 @@ async function openWordDialog(){
     <div class="field" id="wdHowF"><label>轉換方式</label><select id="wdHow"><option value="word"${hasWord ? '' : ' disabled'}>用 Microsoft Word 轉換（最接近原本的版面）</option><option value="builtin">程式內建轉換</option></select>
       <div class="wd-note" id="wdNote">${hasWord ? 'Word 會在背景開啟並轉換，完成後自動關閉。' : '這台電腦沒有 Word，使用程式內建轉換：文字、段落、字級、粗體斜體；表格與多欄等複雜版面較弱。'}</div></div>
     <label class="chk" id="wdOcrF"><input type="checkbox" id="wdOcr" checked> 掃描頁先做文字辨識（可以編輯文字，比較慢）</label>
+    <div class="hf-row" id="wdEngineF">辨識引擎 ${engineSelect('wdEngine')}</div>
     <div class="url-st" id="wdSt"></div><div class="pr-err" id="wdErr"></div>`;
   let done = null;   // the file written: 〔轉存〕 has become 〔開啟〕
   const $b = q => body.querySelector(q), setSt = t => { $b('#wdSt').textContent = t; }, setErr = t => { $b('#wdErr').textContent = t; };
@@ -16966,6 +17055,7 @@ async function openWordDialog(){
     if (!WORDJOB) $b('#wdOcr').disabled = $b('#wdHow').value === 'word';   // (Word reads scanned pages itself)
     const keep = $b('#wdLay').value === 'keep';   // (保留原本版面: always this program's own, scans stay pictures)
     $b('#wdHowF').style.display = $b('#wdOcrF').style.display = keep ? 'none' : '';
+    $b('#wdEngineF').style.display = keep || $b('#wdHow').value === 'word' || !$b('#wdOcr').checked ? 'none' : '';
     $b('#wdLayNote').textContent = keep ? '每一行文字放在原本的位置，圖片、線條、色塊也在原位，打開來和 PDF 一樣。文字可以修改，但不會自動重新排版，適合小修改；掃描頁保持原本的圖片。' : '文字依段落重新排列，方便大幅修改；表格、多欄等複雜版面可能和原本不同。';
   };
   const run = async () => {
@@ -17676,7 +17766,7 @@ async function importSettings(file){
 }
 async function openSettings(tab = 'look'){
   if (SET) { SET.show(tab); return; }
-  const tabs = [['look', '外觀'], ['bar', '工具列'], ...(DESK && DESK.saveOver ? [['save', '存檔']] : []), ['keys', '按鍵'], ['people', '人員'], ['file', '設定檔'], ...(DESK && DESK.claude ? [['claude', 'Claude']] : []), ...(DESK ? [['update', '軟體更新']] : [])];
+  const tabs = [['look', '外觀'], ['bar', '工具列'], ['ocr', '辨識'], ...(DESK && DESK.saveOver ? [['save', '存檔']] : []), ['keys', '按鍵'], ['people', '人員'], ['file', '設定檔'], ...(DESK && DESK.claude ? [['claude', 'Claude']] : []), ...(DESK ? [['update', '軟體更新']] : [])];
   const body = document.createElement('div'); body.className = 'set';
   body.innerHTML = `<div class="set-tabs">${tabs.map(([k, n]) => `<button data-st="${k}">${n}</button>`).join('')}</div><div class="set-pane"></div>`;
   const pane = body.querySelector('.set-pane');
@@ -17690,6 +17780,9 @@ async function openSettings(tab = 'look'){
       ${DESK && DESK.pageCache ? `<div class="set-h">記住畫好的畫面 <small>只存在這台電腦，只用來加快顯示</small></div>
       ${opt('checkbox', 'pcOn', '1', pageCacheOn(), '畫得比較慢的頁面記住畫面，下次開同一份檔案時先顯示', '<small>檔案改過就不用；超過 30 天沒用的會自動刪除</small>')}
       <div class="set-btns"><button class="btn" data-pcc>清除記住的畫面</button></div>` : ''}`,
+    ocr:() => `<div class="set-h">文字辨識</div><label class="set-opt">辨識引擎 ${engineSelect('setEngine')}</label>
+      <div class="note" style="margin-top:12px">兩個引擎都能離線使用。框選辨識、可搜尋 PDF、批次處理、掃描頁搜尋與內建 Word 轉存會共用這項設定。</div>
+      <div class="note" style="margin-top:8px">辨識繁體中文、中英混排或金額時，可以試試 PP-OCRv5 mobile。若結果不理想，可在文字辨識視窗切換引擎，比較同一範圍的結果。</div>`,
     bar:() => `<div class="set-h">工具列</div>
       ${opt('checkbox', 'iconsOnly', '1', !!RIBBON.iconsOnly, '只顯示圖示，不顯示文字', '<small>滑鼠移到按鈕上會顯示名稱</small>')}
       <div class="note" style="margin-top:12px">「加頁」「旋轉」「簽署」按鈕的 ▾ 會列出同一類的其他功能，按鈕上會留著你最近用的那一個。工具列放不下時，把滑鼠移到工具列上滾動滾輪即可左右捲動。</div>`,

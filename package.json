@@ -1,7 +1,7 @@
 {
   "name": "pdfeditor",
   "productName": "PDF 工作台",
-  "version": "4.35.0",
+  "version": "4.36.0",
   "updateServer": {
     "host": "https://forgejo.taiyopen.com",
     "repo": "tsukiinuhibi/PDFEditor"
@@ -26,6 +26,7 @@
     "electron-updater": "6.8.11",
     "gifenc": "1.0.3",
     "node-forge": "1.4.3",
+    "onnxruntime-web": "1.31.1",
     "pako": "1.0.11",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "4.10.38",
@@ -70,7 +71,12 @@
       "!node_modules/tesseract.js-core/tesseract-core{,-simd,-relaxedsimd}-lstm.js",
       "!node_modules/tesseract.js/src/**",
       "!node_modules/tesseract.js/docs/**",
-      "!node_modules/tesseract.js/scripts/**"
+      "!node_modules/tesseract.js/scripts/**",
+      "!node_modules/onnxruntime-web/lib/**",
+      "!node_modules/onnxruntime-web/dist/*.js",
+      "!node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.*.*",
+      "!node_modules/onnxruntime-web/dist/ort.{all*,jspi*,web*,node*,min,bundle.min,wasm.min,wasm}.mjs",
+      "!node_modules/onnxruntime-web/dist/ort.mjs"
     ],
     "fileAssociations": [
       {

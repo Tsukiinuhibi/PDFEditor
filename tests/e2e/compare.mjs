@@ -28,7 +28,7 @@ check('開啟 ▾ has 比對版本', await Ev(() => window.__pdfapp.menuItems('o
 await Ev(() => { window.__pdfapp.actions.compare(); }); await win.waitForTimeout(700);
 { const m = await Ev(() => ({title:document.querySelector('#modal .mh').textContent, text:document.querySelector('#modal .mb').textContent}));
   check('the window 比對兩個版本 offers the other open tab', m.title === '比對兩個版本' && /報告_舊版/.test(m.text), m); }
-await Ev(() => [...document.querySelectorAll('#modal .mf button')].find(b => b.textContent.trim() === '比對').click()); await win.waitForTimeout(5000);
+await Ev(() => [...document.querySelectorAll('#modal .mf button')].find(b => b.textContent.trim() === '比對').click()); await win.waitForSelector('#mask.show .cmp-sum');
 const rows = await Ev(() => [...document.querySelectorAll('#modal [data-cmp]')].map(b => ({k:+b.dataset.cmp, t:b.textContent, blocks:+b.dataset.blocks})));
 check('比對結果: every page listed (3)', await Ev(() => document.querySelector('#modal .mh').textContent) === '比對結果' && rows.length === 3, rows);
 check('…page 1: text and what is drawn differ', /文字/.test(rows[0].t) && /畫面/.test(rows[0].t) && rows[0].blocks > 0, rows[0]);
@@ -49,10 +49,10 @@ check('nothing changed: no undo step in either, the files the same', await Ev(()
 const C = path.join(TMP, '報告_第三版.pdf'); fs.writeFileSync(C, await make([['Quarterly report', 'Sales rose in spring'], ['Unchanged page', 'nothing new here'], ['Appendix']]));
 await app.evaluate(({ipcMain}, p) => { ipcMain.removeHandler('file:open-dialog'); ipcMain.handle('file:open-dialog', () => [p]); }, C);
 await Ev(() => { window.__pdfapp.actions.compare(); }); await win.waitForTimeout(700);
-await Ev(() => document.querySelector('#modal [data-pick]').click()); await win.waitForTimeout(1500);
+await Ev(() => document.querySelector('#modal [data-pick]').click()); await win.waitForSelector('#modal input[data-file]', {state:'attached'});
 const radio = sel => Ev(sel => { const r = document.querySelector(sel); r.checked = true; r.dispatchEvent(new Event('change', {bubbles:true})); }, sel);
 await radio('#modal input[data-tab]'); await radio('#modal input[data-file]');
-await Ev(() => [...document.querySelectorAll('#modal .mf button')].find(b => b.textContent.trim() === '比對').click()); await win.waitForTimeout(5000);
+await Ev(() => [...document.querySelectorAll('#modal .mf button')].find(b => b.textContent.trim() === '比對').click()); await win.waitForSelector('#mask.show .cmp-sum');
 { const sum = await Ev(() => document.querySelector('#modal .cmp-sum') && document.querySelector('#modal .cmp-sum').textContent);
   check('a file picked, a tab, the file again: the file is the one compared', !!sum && /報告_第三版/.test(sum), sum); }
 await Ev(() => [...document.querySelectorAll('#modal .mf button')].find(b => b.textContent.trim() === '關閉').click()); await win.waitForTimeout(500);

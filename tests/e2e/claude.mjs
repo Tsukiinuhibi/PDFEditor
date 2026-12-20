@@ -344,14 +344,19 @@ fs.mkdirSync(path.join(TMP, 'other'), {recursive:true}); const SAME = path.join(
 const sm = await tool(s5, 'pdf_open', {path:SAME});
 check('pdf_open of a broken file named like the current document: an error, not 「已開啟」', sm.isError, sm.text);
 // a call still waiting when the window reloads is answered at once
-await app.evaluate(({ipcMain, dialog}) => { ipcMain.removeHandler('file:save-as'); ipcMain.handle('file:save-as', () => new Promise(() => {}));
+await app.evaluate(({ipcMain, dialog}) => { ipcMain.removeHandler('file:save-as');
+  // Keep the simulated dialog reachable. Electron can collect an unreferenced promise and reject IPC before reload.
+  global.__savePending = new Promise(resolve => { global.__finishSave = resolve; });
+  ipcMain.handle('file:save-as', () => { global.__saveShown = true; return global.__savePending; });
   dialog.showMessageBoxSync = () => 0; });   // (the document has changes: 「不儲存並關閉」 lets the page reload)
 await Ev(() => window.__pdfapp.claudeSaveWait(60000));
 const tReload = Date.now(), pend = tool(s5, 'pdf_save_as');
-await win.waitForTimeout(1500);
+for (let n = 0; n < 100 && !await app.evaluate(() => global.__saveShown); n++) await win.waitForTimeout(50);
+check('save dialog is pending before reload', await app.evaluate(() => !!global.__saveShown));
 await win.reload().catch(() => {});
 const rp = await Promise.race([pend, new Promise(res => setTimeout(() => res({text:'(no answer in 20 s)', isError:true, late:true}), 20000))]);
 check('a call still waiting when the window reloads: answered at once with an error', rp.isError && !rp.late && Date.now() - tReload < 15000 && /重新載入/.test(rp.text), {r:rp.text, ms:Date.now() - tReload});
+await app.evaluate(() => { global.__finishSave(null); delete global.__finishSave; delete global.__savePending; });
 // (fix pass) a call that comes while the page is loading again: answered at once; when it is up, calls work again
 const pageUp = () => win.waitForFunction(() => !!(window.__pdfapp && window.__pdfapp.S), null, {timeout:30000}).catch(() => {});
 await pageUp(); await win.waitForTimeout(2000);

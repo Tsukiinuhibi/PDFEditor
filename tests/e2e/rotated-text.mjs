@@ -8,7 +8,7 @@ import fs from 'fs';
 const file = TMP + '/rot.pdf'; await buildRotatedFixture(ROOT, file);
 const { app } = await launchPath(file);
 const win = await app.firstWindow(); win.on('pageerror', e => console.log('PAGEERR', e.message)); win.on('console', m => { if (m.type() === 'error') console.log('C', m.text().slice(0, 300)); });
-await win.waitForTimeout(3500);
+await win.waitForFunction(() => window.__pdfapp?.S.pages.length === 2);
 await win.click('[data-view="single"]'); await win.waitForTimeout(500);
 await win.click('[data-tool="textbox"]'); await win.waitForTimeout(500);
 const A = win.evaluate.bind(win);
@@ -34,14 +34,23 @@ const pageCharPt = (i, str) => A(async ({i, str}) => { const pg = window.__pdfap
   const q = it.dir === 'ttb' ? [e - uy[0] * fs * .5, f - uy[1] * fs * .5] : [e + ux[0] * w1 / 2 + uy[0] * fs * .38, f + ux[1] * w1 / 2 + uy[1] * fs * .38];
   return pg.vp1.convertToViewportPoint(q[0], q[1]); }, {i, str});
 const r1 = p => p && p.map(v => Math.round(v * 10) / 10);
+async function finish(i) {
+  await A(i => { window.beforeEdit = window.__pdfapp.S.pages[i].page; },i);
+  await win.keyboard.press('Escape');
+  await win.waitForFunction(i => {
+    const a=window.__pdfapp;
+    return !a.TBE() && a.S.pages[i]?.page && a.S.pages[i].page !== window.beforeEdit && a.S.els[i]?.isConnected;
+  },i);
+  await win.waitForSelector('.tbed.hold',{state:'detached'});
+}
 async function edit(i, str, add, label){
   if (i) { await A(i => window.__pdfapp.scrollToPage(i), i); await win.waitForTimeout(900); }
   const p = await at(i, str); if (!p) { console.log(label.padEnd(18), 'NOT FOUND'); return; }
   await win.waitForTimeout(400);
-  await win.mouse.click(p.x, p.y); await win.waitForTimeout(900);
+  await win.mouse.click(p.x, p.y); await win.waitForFunction(() => !!window.__pdfapp.TBE());
   const ed = await editor(), c0 = await edCharPt().catch(() => null);
   await win.keyboard.press('End'); await win.keyboard.type(add); await win.waitForTimeout(150);
-  await win.keyboard.press('Escape'); await win.waitForTimeout(3000);
+  await finish(i);
   const now = (await items(i)).filter(t => t.s.includes(add.trim()));
   const c1 = await pageCharPt(i, add.trim());
   console.log(label.padEnd(18), 'editor', ed && `${ed.t.replace(/scale\([^)]*\)\s*/, '') || 'upright'} ${ed.wm}`, '|', JSON.stringify(now.map(t => [t.s, t.d, t.v ? 'V' : 'H'])));
@@ -59,7 +68,7 @@ console.log('vertical column  ', 'before at', vBefore.x, vBefore.y, '| after at'
 await edit(0, '假', '字', 'fake vertical');
 console.log('page 1 text      ', await extract(0, 'p1.pdf'));
 // edit the vertical block again: it comes back vertical, with its text
-let p = await at(0, '改'); await win.mouse.click(p.x, p.y); await win.waitForTimeout(900);
+let p = await at(0, '改'); await win.mouse.click(p.x, p.y); await win.waitForFunction(() => !!window.__pdfapp.TBE());
 console.log('re-edit vertical ', JSON.stringify(await editor()));
 await win.keyboard.press('Escape'); await win.waitForTimeout(800);
 // page 2: rotated page
@@ -70,11 +79,11 @@ console.log('page 2 text      ', await extract(1, 'p2.pdf'));
 // what you see while editing is what is written: compare where a character sits in the editor and on the page
 await A(() => window.__pdfapp.scrollToPage(0)); await win.waitForTimeout(900);
 for (const [str, add] of [['轉九十度', '乙'], ['直書測試', '丙']]) {
-  p = await at(0, str); await win.mouse.click(p.x, p.y); await win.waitForTimeout(900);
+  p = await at(0, str); await win.mouse.click(p.x, p.y); await win.waitForFunction(() => !!window.__pdfapp.TBE());
   const e0 = await edCharPt(); await win.keyboard.press('Escape'); await win.waitForTimeout(500);
   // same text, so nothing was written: now force a change and compare the first character's place
-  p = await at(0, str); await win.mouse.click(p.x, p.y); await win.waitForTimeout(900);
-  await win.keyboard.press('End'); await win.keyboard.type(add); await win.keyboard.press('Escape'); await win.waitForTimeout(3000);
+  p = await at(0, str); await win.mouse.click(p.x, p.y); await win.waitForFunction(() => !!window.__pdfapp.TBE());
+  await win.keyboard.press('End'); await win.keyboard.type(add); await finish(0);
   const pc = await pageCharPt(0, str);
   console.log(('place ' + str).padEnd(18), 'editor', JSON.stringify(r1(e0)), 'page', JSON.stringify(r1(pc)));
 }
