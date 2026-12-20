@@ -6,8 +6,6 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' blob: data: https://fonts.googleapis.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>PDF 工作台</title>
 <script>try{var t=localStorage.getItem('pdfeditor.theme')||'system',d=(t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches)),pc=localStorage.getItem('pdfeditor.pagecolor')||'original';document.documentElement.dataset.theme=d?'dark':'light';document.documentElement.dataset.page=pc==='auto'?(d?'night':'original'):pc;}catch(e){}</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
 :root{
   --ink:#1f2328; --ink2:#57606a; --ink3:#8c959f;
@@ -20,7 +18,7 @@
   --tabbar:#e4e0d8; --tab:#d9d5cc; --tab-h:#d2cdc3; --tint:#fffaf8; --tint-line:#f1d5cc; --danger-soft:#fde8e4;
   --shadow:rgba(0,0,0,.12); --ruler-bg:#f3f1ec; --ruler-band:#fff; --ruler-ink:#57606a; --ruler-tick:#8c959f;
   color-scheme:light;
-  --font:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+  --font:"PDFE Sans","Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
 }
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
@@ -83,7 +81,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .ribbon.icons-only .brand b{display:none}
 /* 設定 */
 .set-tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--line);margin:-4px 0 14px}
-.set-tabs button{border:0;background:none;padding:8px 14px;font-size:13.5px;color:var(--ink2);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.set-tabs button{flex:1 0 auto;border:0;background:none;padding:8px 9px;font-size:13.5px;color:var(--ink2);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
 .set-tabs button:hover{color:var(--ink);background:#fff3bf;border-radius:6px 6px 0 0}
 .set-tabs button.on{color:var(--seal-ink);border-bottom-color:var(--seal);font-weight:600}
 .set-pane{min-height:250px}
@@ -640,7 +638,7 @@ svg.dsvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;ov
 .lnk:hover{background:rgba(28,100,217,.18)}
 /* 文字辨識: the box stays marked while its result is shown */
 .ocrmark{position:absolute;border:2px dashed #1c64d9;background:rgba(28,100,217,.08);pointer-events:none;z-index:5;border-radius:2px}
-.ocrp{position:fixed;z-index:60;width:480px;max-width:calc(100vw - 24px);background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 36px rgba(0,0,0,.22);display:flex;flex-direction:column;font-size:13px}
+.ocrp{position:fixed;z-index:60;width:540px;max-width:calc(100vw - 24px);background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 36px rgba(0,0,0,.22);display:flex;flex-direction:column;font-size:13px}
 .ocr-hd{display:flex;align-items:center;gap:8px;padding:9px 10px 6px 12px;cursor:move;user-select:none}
 .ocr-hd b{font-size:13.5px}
 .ocr-src{font-size:11.5px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -652,6 +650,12 @@ svg.dsvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;ov
 .ocr-bar i{display:block;height:100%;width:0;background:#1c64d9;transition:width .2s}
 .ocr-tx{margin:0 12px;min-height:110px;max-height:46vh;height:150px;resize:vertical;padding:8px 9px;border:1px solid var(--line);border-radius:7px;background:var(--surface2);color:var(--ink);font:14px/1.6 "Noto Sans TC","Microsoft JhengHei",sans-serif;white-space:pre-wrap}
 .ocr-tx:focus{outline:2px solid rgba(28,100,217,.35);border-color:#1c64d9}
+#regionActions{position:fixed;z-index:61;bottom:44px;max-width:calc(100vw - 16px);display:flex;align-items:center;gap:10px;border-radius:12px;padding:12px 14px;background:var(--surface);color:var(--ink);border:1px solid var(--line);box-shadow:0 6px 22px rgba(0,0,0,.16);font-size:13px}
+body:has(#regionActions:not(.above)) .toasts{bottom:132px}
+#regionActions b{margin-right:8px;color:var(--seal)}
+#regionActions small{display:block;margin:4px 8px 0 0;color:var(--ink2);font-size:12px}
+#regionActions .btn{white-space:nowrap}
+#regionActions .btn:hover{background:#fff3bf;color:#1f2328}
 .ocr-engine{height:29px;max-width:100%;border:1px solid var(--line);border-radius:7px;padding:0 6px;color:var(--ink);background:var(--surface);font:inherit;cursor:pointer}
 .ocr-engine:hover{background:#fff3bf;color:#1f2328}
 .ocr-ft{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:9px 12px 11px}
@@ -1264,7 +1268,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const PX = 96 / 72;                // CSS px per PDF pt at 100%
 const GAP = 14, MARGIN = 26;
 const MIN_Z = 0.1, MAX_Z = 8;      // 10% – 800%
-const FONT = '"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif';
+const FONT = '"PDFE Sans","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif';
 
 /* ---------------- icons ---------------- */
 const ICONS = {
@@ -4263,7 +4267,7 @@ function updateUI(){
 const HINTS = {
   cropPage:'在頁面上拖曳，框出要保留的範圍；放開後選擇要套用到哪些頁面。框外的部分只是不顯示、不列印，內容仍在檔案裡（要刪除敏感內容請用「塗黑」）；可以復原或「還原整頁」',
   link:'在頁面上拖曳一個框（通常框住要點的那幾個字）建立連結：連到網址、本文件的某一頁或電子郵件。點一下已有的連結（藍色框）可以修改或刪除；任何工具下 Ctrl＋點連結都可以開啟它。',
-  ocr:'在頁面上拖曳框選要辨識的區塊：PDF 本身的文字會直接取出，掃描檔或圖片會用影像辨識（OCR）；辨識結果可以修改後再複製。結果視窗的「字型」頁會比對出可能的字型。',
+  ocr:'在頁面上拖曳框選要辨識的區塊：PDF 本身的文字會直接取出，掃描檔或圖片會用影像辨識（OCR）；辨識結果可以修改後再複製。按「原位改字」可在頁面上修改，並自動比對字型。',
   extract:'像截圖一樣，在頁面上拖曳框出要擷取的範圍（按住不放畫面會慢慢拉近）；放開後可拖曳把手調整，按 Enter 或「確定擷取」。也可以點紅框裡的圖片。整頁請用〔另存新檔〕；掃描頁的整張圖要刪除或更換請按兩下。',
   note:'在頁面上點一下新增便利貼並直接輸入文字；點頁面上的便利貼圖示可開啟、編輯。',
   hlText:'從文字上拖曳選取要高亮的文字。', strike:'從文字上拖曳選取要加刪除線的文字。', underline:'從文字上拖曳選取要加底線的文字。',
@@ -4274,7 +4278,7 @@ const HINTS = {
   polyline:'逐一點選各點，雙擊或按 Enter 完成；Backspace 刪除上一點，Esc 取消。', polygon:'逐一點選各點，點回第一點、雙擊或按 Enter 完成；Esc 取消。',
   fill:'點一下要填色的區塊（例如表格欄位、圖形內部）即自動填滿；也可以拖曳矩形，或改用套索圈出範圍。點在已畫好的圖形內則會改變它的填色。',
   pen:'按住拖曳即可手繪，停筆約 1 秒後自動儲存。', eraser:'在畫筆筆跡上拖曳即可擦除經過的部分。', stamp:'在頁面上點一下放置戳記，或拖曳決定大小。',
-  textbox:'點一下 PDF 上的文字即可修改那一行，拖曳可選取多行文字；點空白處在十字處新增文字；反白文字可修改字級、顏色、底色。',
+  textbox:'點一下 PDF 上的文字即可修改那一行，拖曳可選取文字，框選掃描圖片中的文字也能辨識後修改。點空白處可新增文字。',
   image:'在頁面上點一下放置圖片，或拖曳決定寬度；放好後可直接拖曳移動、拉把手調整大小。',
   highlight:'在頁面上拖曳要標示的範圍。',
   redact:'在頁面上拖曳框住要塗黑的地方（可以框很多處，框好後還能移動、調整、刪除）；全部框好後按「套用塗黑」，框內的內容會從檔案裡永久刪除。',
@@ -7386,7 +7390,7 @@ async function findTools(){
     grayPages:'灰階 黑白', protectPdf:'PDF 加密', readAloud:'朗讀 PDF', compare:'比對 PDF', marks:'新增書籤',
     images:'擷取 PDF 圖片 原圖', open:'Word Excel PowerPoint Office', splitPdf:'拆分', extractPages:'抽取頁面 選取多頁',
     exportText:'PDF 轉文字 TXT Markdown MD 複製', properties:'文件屬性 隱私 清除隱藏內容 作者 移除附件 XMP JavaScript 中繼資料',
-    deskew:'歪斜 黑邊', cropPage:'裁剪', ocr:'文字辨識 OCR 辨認', ocrPdf:'OCR 全文 掃描 文字辨識',
+    deskew:'歪斜 黑邊', cropPage:'裁剪', ocr:'文字辨識 OCR 辨認 原位改字 框選改字 修改原文 自動辨識字型', ocrPdf:'OCR 全文 掃描 文字辨識',
     pageMarks:'頁首頁尾 圖片浮水印', saveAsNew:'已開啟的加密文件 另存 移除密碼 解除 PDF 密碼', scanPdf:'相機 拍攝 去陰影',
     flattenPages:'扁平化 壓平 固定表單 註解', longImage:'拼接', textPdf:'文字轉PDF', signatureImage:'透明 簽名去背'
   };
@@ -8331,6 +8335,7 @@ function commitTextEditor(){
       })());
     }
   }
+  TBE.actions?.remove();
   const {i, id, x, y, el, veil, orig, edit} = TBE;
   const lines = htmlToRuns(el), box = {boxBg:el.dataset.boxbg || '', border:!!el.dataset.border}, ecs = getComputedStyle(el);
   const strut = {size:parseFloat(ecs.fontSize) || TB_STYLE.size, font:el.classList.contains('real') ? '' : firstFamily(ecs.fontFamily), bold:+ecs.fontWeight >= 600};
@@ -8379,7 +8384,8 @@ async function preparePageText(lines, box, edit, empty, strut){
 async function applyPageText(doc, i, x, y, prep, box, edit, empty, strut, {quiet = false} = {}){   // quiet: the caller says it
   let {lines, real, r} = prep, removed = 0;
   {
-    if (edit.block) removed = cutPageBlock(doc, i, edit.block) ? 1 : 0;
+    if (edit.scan) { coverScanText(doc,i,edit); removed = 1; }
+    else if (edit.block) removed = cutPageBlock(doc, i, edit.block) ? 1 : 0;
     else {
       if (edit.blocks && edit.blocks.length) {   // our own blocks inside the selection go as a whole
         const bytes = pageContentBytes(doc, doc.getPage(i)), list = bytes ? pdfeBlocksIn(bytes) : [];
@@ -8456,7 +8462,7 @@ function veilWithUnder(i, id, b){
   if (e.val) apply(e.val); else e.p.then(apply);
 }
 let tbCommittedAt = 0;
-document.addEventListener('pointerdown', e => { if (TBE && !TBE.el.contains(e.target) && !e.target.closest('#hint,#cpMenu,#ctx,#eyedrop,#fontMenu,#mask') && !(e.button === 2 && viewer.contains(e.target))) { if (e.button === 0) tbCommittedAt = performance.now(); commitTextEditor(); } }, true);
+document.addEventListener('pointerdown', e => { if (TBE && !TBE.el.contains(e.target) && !e.target.closest('#hint,#cpMenu,#ctx,#eyedrop,#fontMenu,#mask,#regionActions') && !(e.button === 2 && viewer.contains(e.target))) { if (e.button === 0) tbCommittedAt = performance.now(); commitTextEditor(); } }, true);
 async function textboxAt(i, e){
   const p = snapPoint(i, pagePoint(i, e), {mark:false});
   await tbSaving;
@@ -9600,7 +9606,8 @@ function sampleTextColors(i, v, src = null){
   const hx = a => '#' + a.map(v => pad2(v.toString(16))).join('');
   return {fg:hx(fg), bg:hx([br, bgc, bb])};
 }
-async function editPageText(i, items, {selectAll = false, all = null, plain = false} = {}){
+async function editPageText(i, items, {selectAll = false, all = null, plain = false, alias = false} = {}){
+  const page = S.pages[i];
   await tbSaving;
   if (!items.length || !S.pages[i]) return;
   let blocks = [];
@@ -9609,14 +9616,15 @@ async function editPageText(i, items, {selectAll = false, all = null, plain = fa
     if (ks.length === 1 && items.every(t => t.blk === ks[0])) return editOwnText(i, ks[0], all, {selectAll});
     if (ks.length) { items = [...new Set([...items, ...all.filter(t => ks.includes(t.blk))])]; blocks = ks; }
   }
-  const t = await pageTextEdit(i, items);
+  const t = await pageTextEdit(i, items, null, alias);
+  if (S.pages[i] !== page || S.tool !== 'textbox') return;
   openTextEditor(i, t.at.x, t.at.y, {lines:t.lines, box:{boxBg:'', border:false}, veilBox:{x:t.vU.x - 1, y:t.vU.y - 1, w:t.vU.w + 2, h:t.vU.h + 2}, veilColor:t.col.bg,
     edit:{U:t.U, bg:t.col.bg, orig:JSON.stringify(t.lines), blocks, rot:t.rot, vert:t.vert}, selectAll, real:true, rot:t.rot, vert:t.vert});
   clearTextMarks();
 }
 // what 修改原文 works out for some of the page's own text (also for 取代): its lines as runs, each piece in the font it was
 // written in; the box to take out (U, PDF space) and on screen (vU); its colours; the way it runs; where the editor sits
-async function pageTextEdit(i, items, src = null){
+async function pageTextEdit(i, items, src = null, alias = false){
   await realFontsReady();
   const way = items.find(t => !t.stacked) || items[0];   // text running different ways: keep to one of them
   items = items.filter(t => sameWay(t, way));
@@ -9635,6 +9643,7 @@ async function pageTextEdit(i, items, src = null){
       try { const f = pg.page.commonObjs.has(key) && pg.page.commonObjs.get(key); name = f ? f.name || '' : ''; flags = f ? (f.bold ? ' bold' : '') + (f.italic ? ' italic' : '') : ''; } catch (_) {}
       const bold = /bold|black|heavy|semibold|demi|w[6-9]\b/i.test(name + flags), italic = /italic|oblique/i.test(name + flags);
       let sys = matchSystemFont(name);
+      if (alias && !sys) sys = (STD_FONT_ALIAS[cleanFontName(name).split('-')[0]] || []).find(fontInstalled) || '';
       if (sys) { const fam = await ensureFontInfo(FONTCAT.fams.find(f => f.family === sys)); if (!fam || fam.embed !== 'ok' || fontBlockReason(fam, {real:true, vert})) sys = ''; }
       if (sys) { try { await realFontInfo(sys, bold); } catch (_) { sys = ''; } }
       return {bold, italic, ...(sys ? {font:sys} : {})};
@@ -9751,7 +9760,25 @@ function textboxDown(i, e){
     window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); band && band.remove();
     items = await itemsP;
     if (rect) picked = items.filter(t => boxHit(t.v, rect));
-    if (rect) { if (picked.length) editPageText(i, picked, {selectAll:true, all:items}); else clearTextMarks(); return; }
+    if (rect) {
+      clearTextMarks();
+      if (rect.w < 6 || rect.h < 6) return;
+      const pg = S.pages[i], d = activeDoc(), ver = S.version;
+      const pieces = await pickTextIn(i,rect);
+      if (pieces.length && !await lineHidden(i,{items:pieces.map(p => p.source)})) {
+        if (S.pages[i] !== pg || S.tool !== 'textbox') return;
+        const stale = () => S.pages[i] !== pg || S.tool !== 'textbox' || !!TBE;
+        try { await editNativeRegion(i,rect,items,pieces,stale); }
+        catch (err) { if (!stale()) toast(err.message || '無法編輯這段文字','err'); }
+      } else if (activeDoc() === d && S.version === ver && S.tool === 'textbox') {
+        if (blankImage(await ocrImage(i,rect)) || activeDoc() !== d || S.version !== ver || S.tool !== 'textbox') return;
+        setTool('ocr'); FONTID.tab = 'text';
+        const p = readRegion(i,rect,{image:true}), job = OCR.job;
+        await p;
+        if (job === OCR.job && OCR.panel && OCR.original) await editReadRegion();
+      }
+      return;
+    }
     // a plain click
     await tbSaving;
     const hit = (await getAnns(i)).filter(a => a.subtype === 'FreeText' && inBox(p0, a)).pop();
@@ -12988,7 +13015,7 @@ async function pickTextIn(i, box){
     const lo = Math.min(...along), hi = Math.max(...along), chars = [...t.str], step = (t.a1 - t.a0) / chars.length;
     const ks = chars.map((_, k) => k).filter(k => { const c = t.a0 + step * (k + .5); return c >= lo && c <= hi; });
     if (!ks.length) continue;
-    out.push({...t, str:chars.slice(ks[0], ks[ks.length - 1] + 1).join(''), a0:t.a0 + step * ks[0], a1:t.a0 + step * (ks[ks.length - 1] + 1)});
+    out.push({...t, source:t, from:chars.slice(0,ks[0]).join('').length, str:chars.slice(ks[0], ks[ks.length - 1] + 1).join(''), a0:t.a0 + step * ks[0], a1:t.a0 + step * (ks[ks.length - 1] + 1)});
   }
   return out;
 }
@@ -13082,7 +13109,7 @@ async function readRegion(i, box, {image = false, dir = null, turn = null} = {})
   ppCancel(OCR); OCR.turn = turn;
   let finished; OCR.readP = new Promise(r => { finished = r; }); OCR.glyphs = null; OCR.reading = job; OCR.pr = null;   // 字型 waits for this reading
   try {
-    ocrPanel(i, box);
+    OCR.original = ''; ocrPanel(i, box); OCR.panel.querySelector('.ocr-tx').readOnly = false;
     setOcr({status:'讀取中…', progress:null, text:'', busy:true});
     if (FONTID.tab === 'font') fontIdStart();
     let res = null;
@@ -13954,7 +13981,7 @@ function ocrPanel(i, box){
       <div class="ocr-st"><span class="ocr-msg"></span><i class="ocr-bar"><i></i></i></div>
       <textarea class="ocr-tx" spellcheck="false" placeholder="辨識出的文字會出現在這裡，可以直接修改"></textarea>
       <div class="ocr-ft">${engineSelect('ocrEngine')}<span class="tsw" title="文字的書寫方向"><button data-dir="h">橫書</button><button data-dir="v">直書</button></span>
-        <button data-o="image" title="不用 PDF 內的文字，改用影像辨識">影像辨識</button><span class="sp"></span><button class="pri" data-o="copy">複製文字</button></div>
+        <button data-o="image" title="不用 PDF 內的文字，改用影像辨識">影像辨識</button><span class="sp"></span><button data-o="copy">複製文字</button><button class="pri" data-o="edit" title="比對字型，在頁面上預覽與修改">原位改字</button></div>
       <div class="ocr-fonts"><div class="fi-st idle"><span class="fi-msg"></span><i class="fi-bar"><i></i></i></div><div class="fi-pdf"></div><div class="fi-img"></div><div class="fi-note" hidden>相似度是逐字比對字形的結果，掃描越清楚越準。</div></div>
       <div class="ocr-ft ocr-ft2"><label class="ocr-gf" title="需要網路。只會把要比對的幾個字（打散順序、不重複）送到 Google Fonts 下載字形，不會送出整段文字。"><input type="checkbox" data-o="gf">也比對 Google Fonts</label><span class="sp"></span><button data-o="refont">重新比對</button></div>`;
     document.body.appendChild(p); OCR.panel = p; paintOcrTab();
@@ -13971,6 +13998,7 @@ function ocrPanel(i, box){
       const b = e.target.closest('button'); if (!b || b.disabled) return;
       if (b.dataset.o === 'close') closeOcr();
       if (b.dataset.o === 'copy') copyOcr();
+      if (b.dataset.o === 'edit') editReadRegion();
       if (b.dataset.o === 'image') readRegion(OCR.i, OCR.box, {image:true, dir:OCR.dir, turn:OCR.turn});
       if (b.dataset.dir) readRegion(OCR.i, OCR.box, {image:true, dir:b.dataset.dir, turn:OCR.turn});
       if (b.dataset.ot) showOcrTab(b.dataset.ot);
@@ -13998,7 +14026,7 @@ window.addEventListener('keydown', e => { if (OCR.panel && e.key === 'Escape' &&
 window.addEventListener('resize', () => placeOcrPanel());
 function setOcr({text, src, status, progress, busy, canImage}){
   const p = OCR.panel; if (!p) return;
-  if (text != null) { const ta = p.querySelector('.ocr-tx'); ta.value = text; if (text) { ta.focus(); ta.select(); } }
+  if (text != null) { OCR.original = text.trim(); const ta = p.querySelector('.ocr-tx'); ta.value = text; if (text) { ta.focus(); ta.select(); } }
   if (src != null) p.querySelector('.ocr-src').textContent = src;
   if (status != null) p.querySelector('.ocr-msg').textContent = status;
   if (progress !== undefined) { const bar = p.querySelector('.ocr-bar'); bar.style.display = progress == null ? 'none' : ''; bar.firstChild.style.width = Math.round((progress || 0) * 100) + '%';
@@ -14009,6 +14037,205 @@ function setOcr({text, src, status, progress, busy, canImage}){
   const st = p.querySelector('.ocr-st'); st.style.display = p.querySelector('.ocr-msg').textContent || p.querySelector('.ocr-bar').style.display !== 'none' ? '' : 'none';   // no status: no empty row
   placeOcrPanel();
 }
+// One PDF drawing operation may appear as several pdf.js items. Rebuild the full
+// line, but keep the selection anchored to the exact occurrence inside it.
+function regionLine(all, pieces) {
+  const first = pieces[0].source, line = lineOf(all.filter(t => t.blk === first.blk),first);
+  const one = pieces.every(p => line.includes(p.source));
+  const items = one ? line : [];
+  if (!one) {
+    const seen = new Set();
+    for (const p of pieces) {
+      if (seen.has(p.source)) continue;
+      for (const t of lineOf(all.filter(t => t.blk === p.source.blk),p.source)) {
+        if (!seen.has(t)) { seen.add(t); items.push(t); }
+      }
+    }
+  }
+  const prior = first.blk == null ? 0 : all.slice(0,all.indexOf(items[0])).filter(t => t.blk === first.blk).reduce((n,t) => n+t.str.length,0);
+  const offset = prior + joinRowPieces(items).slice(0,items.indexOf(first)).reduce((n,t) => n+t.text.length,0)+pieces[0].from;
+  return {items,offset};
+}
+
+// Bridge the region reader and the existing page text editor. Keep the whole PDF
+// text operation editable, selecting only the characters inside the user's box.
+function selectRegionText(text, offset = 0) {
+  const t = TBE;
+  if (!t || !text) return false;
+  text = text.replace(/\n/g,'');
+  const it = document.createTreeWalker(t.el,NodeFilter.SHOW_TEXT), nodes = [];
+  let s = '', node;
+  while ((node = it.nextNode())) { nodes.push({node, at:s.length}); s += node.data; }
+  const hits = [];
+  for (let k = s.indexOf(text); k >= 0; k = s.indexOf(text,k+1)) hits.push(k);
+  if (!hits.length) return false;
+  const from = hits.sort((a,b) => Math.abs(a-offset)-Math.abs(b-offset))[0], to = from+text.length;
+  const a = nodes.find(n => n.at+n.node.length > from), b = nodes.find(n => n.at+n.node.length >= to);
+  if (!a || !b) return false;
+  const r = document.createRange();
+  r.setStart(a.node,from-a.at); r.setEnd(b.node,to-b.at);
+  const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  saveTBRange(); syncTBBar();
+  return true;
+}
+
+// Offer a way back before the existing editor commits. Buttons keep the caret and selection intact.
+function regionActions(note, warning) {
+  const t = TBE;
+  if (!t) return;
+  const bar = t.actions = document.createElement('div');
+  bar.id = 'regionActions';
+  bar.innerHTML = `<div><b>原位改字</b> <span></span><small></small></div>
+    <button type="button" class="btn" data-edit="cancel">取消</button>
+    <button type="button" class="btn pri" data-edit="apply" title="Ctrl + Enter">套用修改</button>`;
+  bar.querySelector('span').textContent = note;
+  bar.querySelector('small').textContent = warning || '直接輸入新文字。可在上方調整字型、字級與顏色。';
+  bar.onpointerdown = e => { e.preventDefault(); e.stopPropagation(); };
+  bar.onclick = e => {
+    if (TBE !== t || t.checking) return;
+    const action = e.target.closest('button')?.dataset.edit;
+    if (action === 'cancel') {
+      t.el.remove(); t.veil?.remove(); bar.remove();
+      if (S.els[t.i]) S.els[t.i].style.zIndex = '';
+      TBE = null; syncTBBar();
+    } else if (action === 'apply') commitTextEditor();
+  };
+  document.body.appendChild(bar);
+  const v = viewer.getBoundingClientRect();
+  bar.style.left = Math.max(8,Math.min(innerWidth-bar.offsetWidth-8,v.left+(v.width-bar.offsetWidth)/2)) + 'px';
+  if (t.el.getBoundingClientRect().bottom > bar.getBoundingClientRect().top-8) {
+    bar.classList.add('above'); bar.style.top = v.top+12+'px'; bar.style.bottom = 'auto';
+  }
+}
+
+// The scan has no font metadata. Compare only local, embeddable faces, with no remote font requests.
+async function scanFace(glyphs, vert, stale) {
+  await realFontsReady();
+  if (!glyphs || stale()) return null;
+  const set = FontId.glyphsFromImage(glyphs.img,glyphs.symbols);
+  const samples = set.cjk.length >= 3 ? set.cjk : set.latin.length >= 5 ? set.latin : null;
+  if (!samples) return null;
+  await loadFontCatalog();
+  const result = await FontId.identify(samples, localCands(), {stop:stale, onProgress:(n,m) => {
+    if (!stale()) setOcr({status:'比對本機字型…',progress:n/m});
+  }});
+  for (const match of result?.results || []) {
+    if (stale() || match.pct < 65) break;
+    const family = match.cand.family;
+    if (family) {
+      const info = await ensureFontInfo(FONTCAT.fams.find(f => f.family === family));
+      if (!info || info.embed !== 'ok' || fontBlockReason(info,{real:true,vert})) continue;
+      try { await realFontInfo(family,match.bold); } catch (_) { continue; }
+    }
+    return {font:family,bold:match.bold,pct:match.pct};
+  }
+  return null;
+}
+
+// Estimate the ink extent in page coordinates independently of each engine's padding and resampling.
+async function scanPlacement(i, box, text, face, vert) {
+  const img = await ocrImage(i,box), mask = inkMask(img, OCR_MARGIN), {W,H,ink} = mask;
+  const kx = box.w/W, ky = box.h/H;
+  let x0=W, y0=H, x1=0, y1=0;
+  const xs = new Uint32Array(W), ys = new Uint32Array(H);
+  for (let k=0; k<ink.length; k++) if (ink[k]) { xs[k%W]++; ys[Math.floor(k/W)]++; }
+  for (let x=0; x<W; x++) if (xs[x] >= 2) { x0=Math.min(x0,x); x1=x+1; }
+  for (let y=0; y<H; y++) if (ys[y] >= 2) { y0=Math.min(y0,y); y1=y+1; }
+  if (x1<=x0 || y1<=y0) throw Error('請重新框選文字，讓筆畫完整落在範圍內。');
+  const col = sampleTextColors(i,box), w = (x1-x0)*kx, h = (y1-y0)*ky;
+  const rows = text.split('\n'), font = face?.font || '', bold = !!face?.bold;
+  const g = img.getContext('2d'); g.font = (bold ? 'bold ' : '') + '100px ' + fontStack(font);
+  const metrics = rows.map(s => g.measureText(s)), first = metrics[0];
+  const along = vert ? h / Math.max(1,...rows.map(s => [...s].length)) : w*100/Math.max(1,...metrics.map(m => m.width));
+  const across = (vert ? w : h)*100 / Math.max(1, (vert ? 95 : first.actualBoundingBoxAscent+first.actualBoundingBoxDescent) + (rows.length-1)*REAL_LH*100);
+  const size = clamp(Math.round(Math.min(across,along*1.05)*10)/10,4,400);
+  const style = {font,size,bold,color:col.fg,italic:false,underline:false,bg:''};
+  const lines = rows.map(text => [{...style,text}]);
+  const base = vert ? 0 : (await layoutReal(lines)).rows[0].base;
+  const at = vert ? {x:box.x+x1*kx+TB_PAD+size*.15,y:box.y+y0*ky-TB_PAD} :
+    {x:box.x+x0*kx-TB_PAD+first.actualBoundingBoxLeft*size/100,y:box.y+y0*ky+first.actualBoundingBoxAscent*size/100-base};
+  return {lines,col,at,size};
+}
+
+// Cover just the selected part of the scan. The picture remains in the PDF. Only a
+// complete invisible text run inside the box can be removed without losing adjacent words.
+function coverScanText(doc, i, edit) {
+  const {x,y,w,h} = edit.scan;
+  const vp = S.pages[i].vp1, a = vp.convertToPdfPoint(x,y), b = vp.convertToPdfPoint(x+w,y+h);
+  const U = {x0:Math.min(a[0],b[0]), x1:Math.max(a[0],b[0]), y0:Math.min(a[1],b[1]), y1:Math.max(a[1],b[1])};
+  if (edit.hidden) removePageText(doc,i,U,{invisibleOnly:true,pick:r => boxShare(runBox(r),U) >= .9});
+  const rect = [U.x0,U.y0,U.x1-U.x0,U.y1-U.y0].map(n => n.toFixed(3)).join(' ');
+  appendPageContent(doc,i,`q ${hexRgb(edit.bg)} rg ${rect} re f Q`);
+}
+
+async function editNativeRegion(i, box, all, pieces, stale, value = null) {
+  const d = activeDoc(), version = S.version, items = pieces.map(p => p.source);
+  if (!items.every(t => sameWay(t,items[0]))) throw Error('框選範圍內有不同方向的文字，請分開修改。');
+  const fonts = await pdfFontsIn(i,box);
+  if (stale()) return;
+  const text = (await pdfTextIn(i,box)).text.trim();
+  if (stale()) return;
+  if (S.tool !== 'textbox') setTool('textbox');
+  const target = regionLine(all,pieces);
+  await editPageText(i,target.items,{all,selectAll:true,alias:true});
+  if (!TBE || TBE.i !== i || activeDoc() !== d || S.version !== version) return;
+  saveTBRange();
+  TBE.edit.orig = JSON.stringify(htmlToRuns(TBE.el));
+  const sel = selectRegionText(text,target.offset), whole = TBE.el.innerText.trim() === text;
+  const style = currentTBStyle(), font = fontLabel(style.font) || '思源黑體';
+  const name = fonts.fonts[0]?.name;
+  const label = name && name !== font ? '原字型 ' + name + '，目前使用 ' + font : font;
+  if (!sel && !whole) getSelection().collapseToEnd();
+  if (value != null && (sel || whole)) document.execCommand('insertText',false,value);
+  regionActions(label+' · '+fmtTBSize(style.size)+' pt', sel || whole ? '' : '已開啟完整文字區塊，請反白要替換的部分。');
+}
+
+async function editReadRegion() {
+  const {job, i, box, panel, original, glyphs} = OCR, d = activeDoc(), version = S.version;
+  if (!panel || OCR.reading || OCR.editing === job) return;
+  const value = panel.querySelector('.ocr-tx').value.trim(), vert = OCR.dir === 'v';
+  if (!value || !original) { toast('請先框選要修改的文字', 'err'); return; }
+  if (PIC_OCR) { toast('這是插入的圖片，請先將圖片轉成頁面，再框選改字。','err'); return; }
+  if (OCR.turn && Math.abs(OCR.turn.deg) > .5) { toast('請先把圖片轉正，再框選要修改的文字', 'err'); return; }
+  const stale = () => job !== OCR.job || panel !== OCR.panel || activeDoc() !== d || S.version !== version;
+  OCR.editing = job;
+  setOcr({status:'讀取字型與文字位置…',busy:true});
+  panel.querySelector('.ocr-tx').readOnly = true;
+  try {
+    const all = await pageTextItems(i), pieces = await pickTextIn(i,box);
+    const items = pieces.map(p => p.source);
+    const hidden = items.length && await lineHidden(i,{items});
+    if (stale()) return;
+    if (items.length && !hidden) {
+      await editNativeRegion(i,box,all,pieces,stale,value !== original ? value : null);
+      return;
+    }
+    if (hidden && pieces.some(p => p.str.trim() !== p.source.str.trim())) throw Error('此處有隱藏文字層，請框選完整文字行再修改。');
+    const anns = await getAnns(i);
+    if (anns.some(a => ['Stamp','FreeText'].includes(a.subtype) && boxHit(a,box))) throw Error('框選範圍有可編輯的圖片或文字方塊，請先移開物件或直接編輯物件。');
+    if (stale()) return;
+    const g = glyphs || await ocrGlyphsOnly(job);
+    if (stale()) return;
+    const face = await scanFace(g,vert,stale);
+    if (stale()) return;
+    const {at,col,lines,size} = await scanPlacement(i,box,original,face,vert);
+    if (stale()) return;
+    const label = (face ? '推測為 '+(fontLabel(face.font)||'思源黑體')+'（相似度 '+face.pct+'%）' : '字形不足或無相符字型，使用思源黑體')+' · '+size+' pt';
+    setTool('textbox');
+    openTextEditor(i,at.x,at.y,{lines,box:{boxBg:'',border:false},veilBox:box,veilColor:col.bg,
+      edit:{scan:box,hidden,bg:col.bg,orig:JSON.stringify(lines),rot:0,vert},selectAll:true,real:true,vert});
+    if (!TBE) return;
+    TBE.edit.orig = JSON.stringify(htmlToRuns(TBE.el));
+    if (value !== original) document.execCommand('insertText',false,value);
+    regionActions(label,'以底色遮蓋框選範圍，原圖仍保留。請勿用來遮蔽機密資料。');
+  } catch (err) {
+    if (!stale()) setOcr({status:err.message || '無法辨識字型，請重新框選',progress:null,busy:false});
+    else if (activeDoc() === d && job === OCR.job+1) toast('無法編輯這段文字','err');
+  } finally {
+    if (OCR.editing === job) { OCR.editing = null; panel.querySelector('.ocr-tx').readOnly = false; }
+  }
+}
+
 async function copyOcr(){
   const ta = OCR.panel && OCR.panel.querySelector('.ocr-tx'); if (!ta) return;
   const t = ta.value; if (!t.trim()) { toast('沒有可以複製的文字', 'err'); return; }

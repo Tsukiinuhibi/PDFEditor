@@ -71,4 +71,22 @@ try {
   console.log('重開後快速辨識',txt);
   assert.match(txt[0],/年度營運報告/); assert.match(txt[0],/12,345/);
   assert.equal(txt[1],'Native PDF text'); assert.deepEqual(fs.readFileSync(file),bytes);
+  // Editing the visible scan must also retire that line's old searchable text.
+  await win.waitForFunction(() => window.__pdfapp.S.st[0]?.rendered);
+  await win.click('[data-tool=ocr]');
+  await win.evaluate(() => window.__pdfapp.readRegion(0,{x:14,y:14,w:94,h:29}));
+  assert.match(await win.inputValue('.ocr-tx'),/年度營運報告/);
+  await win.click('[data-o=edit]');
+  await win.waitForSelector('#regionActions',{timeout:60000});
+  assert.match(await win.innerText('#regionActions'),/原圖仍保留/);
+  await win.keyboard.insertText('年度總結');
+  await win.evaluate(() => { window.beforeReplace = window.__pdfapp.S.pages[0].page; });
+  await win.click('#regionActions [data-edit=apply]');
+  await win.waitForFunction(() => window.__pdfapp.S.pages[0]?.page && window.__pdfapp.S.pages[0].page !== window.beforeReplace);
+  const after = await win.evaluate(async () => (await window.__pdfapp.S.pages[0].page.getTextContent()).items.map(t => t.str).join(''));
+  console.log('修改有文字層的掃描頁',after);
+  assert.match(after,/年度總結/);
+  assert.doesNotMatch(after,/年度營運報告/);
+  assert.match(after,/12,345/);
+  assert.deepEqual(fs.readFileSync(file),bytes);
 } finally { await exit(app); }

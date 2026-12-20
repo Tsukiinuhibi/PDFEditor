@@ -136,7 +136,7 @@ function decode({data, dims}, keys, box, vert, width) {
   return {text,confidence,words,bbox:{x0,x1,y0,y1},baseline:{x0,x1,y0:y1-h*.2,y1:y1-h*.2+w*slope}};
 }
 
-async function recognize({rec,keys}, image, box, vert) {
+async function recognize({rec,keys}, image, box, vert, placement = box) {
   const {x0,y0,x1,y1,slope} = box, w = x1-x0, h = y1-y0;
   const rotate = vert && h > 1.5*w;
   const width = Math.max(1, Math.min(2048, Math.ceil(48*(rotate ? h/w : w/h))));
@@ -146,8 +146,25 @@ async function recognize({rec,keys}, image, box, vert) {
   else g.setTransform(width/w,-slope*48/h,0,48/h,0,0);
   g.drawImage(image,-x0,-y0);
   const out = await run(rec,crop,false);
-  try { return decode(out,keys,box,vert,width); }
+  try { return decode(out,keys,placement,vert,width); }
   finally { out.dispose(); }
+}
+
+// Detector padding can clip small strokes. In careful mode, retry ambiguous lines
+// with more headroom. Preserve the original coordinates and never infer a symbol
+// from the surrounding text or choose a shorter result merely for higher confidence.
+async function readLine(models, image, box, vert, quick) {
+  const first = await recognize(models,image,box,vert);
+  if (!first || quick || vert) return first;
+  const chars = line => line.words.flatMap(w => w.symbols);
+  const symbols = chars(first), min = Math.min(...symbols.map(t => t.confidence));
+  if (min >= 85 && first.confidence >= 92) return first;
+  const pad = (box.y1-box.y0)*.08;
+  const wider = {...box, y0:Math.max(0,box.y0-pad), y1:Math.min(image.height,box.y1+pad)};
+  const next = await recognize(models,image,wider,vert,box);
+  if (!next || next.confidence <= first.confidence) return first;
+  const other = chars(next);
+  return other.length === symbols.length && other.every(t => t.confidence >= min) ? next : first;
 }
 
 self.onmessage = async ({data:{image,quick,vert,auto,margin}}) => {
@@ -178,7 +195,7 @@ self.onmessage = async ({data:{image,quick,vert,auto,margin}}) => {
     const lines = [];
     postMessage({progress:.4});
     for (const [i,box] of boxes.entries()) {
-      const line = await recognize(models,image,box,vert);
+      const line = await readLine(models,image,box,vert,quick);
       if (line) lines.push(line);
       postMessage({progress:.4+.6*(i+1)/boxes.length});
     }

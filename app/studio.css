@@ -68,6 +68,8 @@ html[data-theme=dark]{
 .status #stWrite{margin-left:auto}.status .sp{flex:0}
 .status #stVer{border-left:1px solid var(--line);padding-left:16px}
 .hint:not(.styl):not(.objbar){background:var(--tint);color:var(--seal-ink);border-bottom:1px solid var(--tint-line)}
+.hint:not(.styl):not(.objbar) button{color:var(--seal-ink);background:var(--surface);border-color:var(--tint-line)}
+.hint:not(.styl):not(.objbar) button:hover{color:#1f2328;background:#fff3bf}
 .ctx,.modal{border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 50px #101b3426,0 3px 10px #101b3414}
 .ctx button{border-radius:7px}
 :focus-visible{outline:2px solid var(--seal);outline-offset:1px}

@@ -1,6 +1,6 @@
 # PDF 工作台（PDFEditor）交接文件
 
-這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新為 2026-12-20，目前開發版本為 **v4.36.0**。
+這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新為 2026-12-20，目前開發版本為 **v4.37.0**。
 
 ---
 
@@ -828,6 +828,13 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 - tests/e2e/ppocr.mjs 跑真實模型、離線切換、搜尋、重新啟動和可搜尋 PDF。打包時請保留 ort.wasm.bundle.min.mjs 和 ort-wasm-simd-threaded.wasm。
 - 測試等待實際的編輯器、比對結果與渲染完成狀態。claude.mjs 保留模擬另存對話框的 Promise，避免重載前被垃圾回收提早結束 IPC。
 
+### 3.9.67 框選原位改字與本機字型比對（v4.37.0）
+- app/index.html 的 editReadRegion 從文字辨識視窗銜接既有文字編輯器。regionLine 還原同一行的項目，selectRegionText 反白框選部分。框選時可對 PDF 標準字型使用已安裝且能嵌入的對應字型。
+- 掃描件由 scanFace 比對本機字型，scanPlacement 依墨跡與字寬估算位置及字級。coverScanText 在既有 commitPageTextEdit 的 mutate 內蓋底並寫入新文字。底色僅適用於單色背景，圖片本身不會被刪除。跨方向、部分隱藏文字和圖片註解請分開處理。
+- PP-OCRv5 mobile 的 readLine 對信心度偏低的橫書文字行，增加上下留白再辨識。僅在非空白字數相同、平均信心度提高且最低字元信心度未下降時採用，仍保留第一次偵測的幾何範圍。快速模式略過此步驟。
+- 視窗與畫布使用現有 PDFE Sans，移除啟動時載入 Google Fonts 樣式表的請求。文字辨識的「字型」分頁保留原有線上字型比對選項。
+- tests/e2e/region-edit.mjs 驗證框內局部替換、取消、掃描頁拖曳改字與字型比對、復原及原檔未變。ppocr.mjs 另檢查修改後不再搜到舊的隱藏文字。
+
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
 - 檢視列（v1.0.25）：`#viewbar` 的項目不會被壓縮（`flex-shrink:0`）。`fitViewbar()`（ResizeObserver）在放不下時依序加上 `c1`～`c5`：拿掉「縮放」「檢視」小標籤、縮放按鈕只留圖示、檢視模式只留圖示（「封面單獨」→「封面」）、輔助工具與圖層只留圖示、縮小間距；還是放不下就用滾輪左右捲動（`wheelSideways`，和上方工具列共用）。按鈕文字包在 `<span class="vt">` 裡，新增按鈕時也要這樣包。
@@ -1048,6 +1055,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | 4.34.0 | 本機朗讀、文字檔轉 PDF、簽名去白底、打勾（見 3.9.64）|
 | 4.35.0 | 工作台改版、工具搜尋、拍照掃描與辨識強化（見 3.9.65）|
 | 4.36.0 | PP-OCRv5 mobile 與 Tesseract 雙引擎（見 3.9.66）|
+| 4.37.0 | 框選原位改字與本機字型比對（見 3.9.67）|
 
 ---
 
