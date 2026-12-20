@@ -1,6 +1,6 @@
 # PDF 工作台（PDFEditor）交接文件
 
-這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新為 2026-12-20，目前開發版本為 **v4.34.0**。
+這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新為 2026-12-20，目前開發版本為 **v4.35.0**。
 
 ---
 
@@ -816,6 +816,12 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 - readAloud 只使用 speechSynthesis 的 localService 語音，優先 zh-TW，逐頁拆句，關閉對話框即取消。importParagraphs 用未掛載的 template 解析 HTML，只讀文字。importTextPdf 用思源黑體子集排版。
 - signatureImage 先轉透明再 trimCanvas，沿用 placeSignature。checkmark 經 mutate、inkAnnotParts、addAnnot，支援復原與圖層。withDefaultBinds 保留使用者原有的 Ctrl+Shift+K 指派。測試見 reading-tools.mjs，朗讀用替身。
 
+### 3.9.65 工作台改版、工具搜尋、拍照掃描與辨識強化（v4.35.0）
+- app/studio.css 接續原樣式。findTools() 共用 ACTION_MENUS、actions、setTool()、showTab()，Ctrl+K 讓位給已自訂的按鍵。書籤和檔案資訊有跨工具入口。功能清單與邊界見 docs/pdf-tools.md。
+- scanPdf() 僅在使用者點按後請求相機，不取音訊。關閉或取消後停用串流、釋放縮圖，最多 50 頁，輸入長邊上限 3200 px。trimPages() 用低解析度預覽偵測白邊，visToPdf 轉回 CropBox。rasterPages() 共用灰階、彩色平面化，以上均經 mutate()，不負責安全塗黑。
+- ocrTitles() 對橫書細讀漏掉的標題做單行重讀並換算座標，ocrColumns() 判斷跨列欄距。保留既有離線引擎與直書路徑。
+- Windows 測試環境、字型套件與原 22 支測試修正見 tests/e2e/WINDOWS.md。
+
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
 - 檢視列（v1.0.25）：`#viewbar` 的項目不會被壓縮（`flex-shrink:0`）。`fitViewbar()`（ResizeObserver）在放不下時依序加上 `c1`～`c5`：拿掉「縮放」「檢視」小標籤、縮放按鈕只留圖示、檢視模式只留圖示（「封面單獨」→「封面」）、輔助工具與圖層只留圖示、縮小間距；還是放不下就用滾輪左右捲動（`wheelSideways`，和上方工具列共用）。按鈕文字包在 `<span class="vt">` 裡，新增按鈕時也要這樣包。
@@ -1034,6 +1040,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | 4.32.0 | 證件影本、灰階、紙張大小、文件屬性、轉存文字（見 3.9.62）|
 | 4.33.0 | 信紙抬頭、書籤目錄、修復、長圖、Bates 編號（見 3.9.63）|
 | 4.34.0 | 本機朗讀、文字檔轉 PDF、簽名去白底、打勾（見 3.9.64）|
+| 4.35.0 | 工作台改版、工具搜尋、拍照掃描與辨識強化（見 3.9.65）|
 
 ---
 

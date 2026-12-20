@@ -251,7 +251,7 @@ check('an object partly off the page: the box catches it by the part on the page
 await win.keyboard.press('Escape'); await win.waitForTimeout(300);
 await undo();
 // Shift+click on an object lying inside a selected one's outline: that object (what a plain click there picks)
-await see(0, 400, 650);
+await see(0, 350, 595);   // keep the previous row and both new boxes on screen
 await tool('rect'); await drag(await P(0, 300, 560), await P(0, 520, 760)); await drag(await P(0, 380, 620), await P(0, 430, 670));
 await tool('select');
 const big = (await anns(0)).find(a => a.sub === 'Square' && near(a.x, 300, 6) && near(a.y, 560, 6)), small = (await anns(0)).find(a => a.sub === 'Square' && near(a.x, 380, 6) && near(a.y, 620, 6));

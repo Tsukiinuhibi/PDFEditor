@@ -103,11 +103,15 @@ check('〔刪除〕: the rectangle is gone', !(await anns('Square')).length);
 await A(() => window.__pdfapp.mutate('test', doc => { const p = doc.getPage(0), H = p.getHeight();
   p.node.addAnnot(doc.context.register(doc.context.obj({Type:'Annot', Subtype:'Highlight', Rect:[100, H - 420, 250, H - 400], QuadPoints:[100, H - 400, 250, H - 400, 100, H - 420, 250, H - 420], C:[1, 1, 0]}))); }));
 await win.waitForTimeout(1500);
+await A(() => { const v = document.querySelector('#viewer'), a = window.__pdfapp;
+  v.scrollTop += a.S.els[0].getBoundingClientRect().top + 410 * a.S.scale - v.getBoundingClientRect().top - v.clientHeight / 2; });
+await win.waitForTimeout(400);
 await rclick(170, 410);
 m = await menu();
 check('right-click on a highlight: a menu with copy and delete', !!m && ['複製', '刪除'].every(l => m.items.some(t => t.startsWith(l))), m);
 await win.keyboard.press('Escape'); await win.waitForTimeout(300);
 
+await A(() => { document.querySelector('#viewer').scrollTop=0; }); await win.waitForTimeout(400);
 // a picture inserted here (from a file)
 await A(async () => { const c = document.createElement('canvas'); c.width = 80; c.height = 60; const g = c.getContext('2d'); g.fillStyle = '#2b8a3e'; g.fillRect(0, 0, 80, 60);
   const blob = await new Promise(r => c.toBlob(r, 'image/png')); await window.__pdfapp.pendImage(new File([blob], 'g.png', {type:'image/png'})); });

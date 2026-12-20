@@ -1,3 +1,4 @@
+import { fontRoot, useFixtureFonts } from './_fonts.mjs';
 // 字型辨識 in the 文字辨識 window: the 字型 tab names the font of a scanned piece of text (installed fonts, the
 // bundled 思源黑體, Google Fonts through a fake source), the fonts the PDF records for its own text, and 套用 /
 // 下載 / the font menu's 字型辨識結果 section.
@@ -17,7 +18,7 @@ const CJ = '中華民國臺灣字型辨識測試範例', LT = 'Quick brown fox R
 
 // ---- the scans: drawn in the app's window (blur 0.8 px, fixed-seed speckle), put into a PDF ----------------
 let { app } = await launch('fid-pics.pdf');
-let win = await app.firstWindow(); watch(win); await win.waitForTimeout(3000);
+let win = await app.firstWindow(); watch(win); await useFixtureFonts(win); await win.waitForTimeout(3000);
 const pics = await win.evaluate(async ({gf, CJ, LT}) => {
   const ff = new FontFace('PDFE GF Test', Uint8Array.from(atob(gf), c => c.charCodeAt(0))); await ff.load(); document.fonts.add(ff);
   await document.fonts.load('44px "PDFE Sans"', CJ);
@@ -61,7 +62,7 @@ const file = path.join(TMP, 'fid-scans.pdf'); fs.writeFileSync(file, await doc.s
 
 // ---- part 1: the 字型 tab on scans -------------------------------------------------------------------------
 ({ app } = await launchPath(file));
-win = await app.firstWindow(); watch(win); await win.waitForTimeout(3500);
+win = await app.firstWindow(); watch(win); await useFixtureFonts(win); await win.waitForTimeout(3500);
 let A = win.evaluate.bind(win), A2 = A;
 await A(() => window.__pdfapp.fontReady());   // the Chinese names of the installed fonts are read
 await win.click('[data-view="single"]'); await win.waitForTimeout(500);
@@ -175,7 +176,7 @@ await app.evaluate(({app}) => app.exit(0)).catch(() => {});
 
 // ---- part 2: the fonts the PDF records for its own text ----------------------------------------------------
 // one line per case; a font's recorded name is set with pdf-lib's customName (BaseFont and FontName)
-const DJV = fs.readFileSync('/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf');
+const DJV = fs.readFileSync(fontRoot + '/truetype/dejavu/DejaVuSerif.ttf');
 const d2 = await PDFDocument.create(); d2.registerFontkit(fontkit);
 const p2 = d2.addPage([595, 842]), LINE = {};
 const big5 = String.fromCharCode(0xB7, 0x73, 0xB2, 0xD3, 0xA9, 0xFA, 0xC5, 0xE9);   // 新細明體 in Big5
@@ -197,7 +198,7 @@ LINE.wqy = {x0:50, y0:565, x1:340, y1:609};
   LINE.ghost = {x0:36, y0:516, x1:40 + w + 4, y1:520 + h + 4}; }
 const file2 = path.join(TMP, 'fid-pdffonts.pdf'); fs.writeFileSync(file2, await d2.save());
 ({ app } = await launchPath(file2));
-win = await app.firstWindow(); watch(win); await win.waitForTimeout(3500);
+win = await app.firstWindow(); watch(win); await useFixtureFonts(win); await win.waitForTimeout(3500);
 await win.evaluate(() => window.__pdfapp.fontReady());
 await win.click('[data-view="single"]'); await win.waitForTimeout(500);
 await win.click('[data-tool="ocr"]'); await win.waitForTimeout(500);
@@ -240,7 +241,7 @@ await app.evaluate(({app}) => app.exit(0)).catch(() => {});
 const gfOnly = gf => window.__pdfapp.fontIdGoogle(async url => { const fams = new URL(url).searchParams.getAll('family').map(f => f.split(':')[0]);
   return {ok:true, status:200, text:async () => fams.filter(f => f === 'Gelasio').map(f => `@font-face {\n  font-family: '${f}';\n  font-weight: 400;\n  src: url(data:font/ttf;base64,${gf}) format('truetype');\n}\n`).join('')}; });
 ({ app } = await launchPath(file));
-win = await app.firstWindow(); watch(win); await win.waitForTimeout(3500);
+win = await app.firstWindow(); watch(win); await useFixtureFonts(win); await win.waitForTimeout(3500);
 await win.evaluate(() => window.__pdfapp.fontReady());
 await app.evaluate(({shell}) => { shell.openExternal = async u => { globalThis.__opened = u; }; });   // the browser is not opened
 await win.click('[data-view="single"]'); await win.waitForTimeout(500);
@@ -269,7 +270,7 @@ check('套用 思源黑體（內建）: back to the default font', (await A(() =
 await app.evaluate(({app}) => app.exit(0)).catch(() => {});
 // the PDF's Helvetica: 套用 takes its stand-in; the PDF's fonts lead the font menu's list
 ({ app } = await launchPath(file2));
-win = await app.firstWindow(); watch(win); await win.waitForTimeout(3500);
+win = await app.firstWindow(); watch(win); await useFixtureFonts(win); await win.waitForTimeout(3500);
 await win.evaluate(() => window.__pdfapp.fontReady());
 await win.click('[data-view="single"]'); await win.waitForTimeout(500);
 await win.click('[data-tool="ocr"]'); await win.waitForTimeout(500);
@@ -287,7 +288,7 @@ await app.evaluate(({app}) => app.exit(0)).catch(() => {});
 
 // ---- part 4: a high-DPI screen (Windows at 200%): the same results ------------------------------------------
 ({ app } = await launchPath(file, {args:['--force-device-scale-factor=2']}));
-win = await app.firstWindow(); watch(win); await win.waitForTimeout(3500);
+win = await app.firstWindow(); watch(win); await useFixtureFonts(win); await win.waitForTimeout(3500);
 await win.evaluate(() => window.__pdfapp.fontReady());
 await win.click('[data-view="single"]'); await win.waitForTimeout(500);
 await win.click('[data-tool="ocr"]'); await win.waitForTimeout(500);

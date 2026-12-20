@@ -65,10 +65,14 @@ await size(1366, 768); await win.waitForTimeout(1200);
 console.log('toolbar at 1366  ', JSON.stringify(await ribbon()));
 await size(1100, 760); await win.waitForTimeout(1200);
 console.log('toolbar at 1100  ', JSON.stringify(await ribbon()));
+// A compact toolbar can fit at 1100 now. Make the scroll area smaller than the controls.
+await A(() => { document.querySelector('#ribbon').style.maxWidth='680px'; });
 const rb = await win.locator('#ribbon').boundingBox();
 await win.mouse.move(rb.x + 600, rb.y + 30);
 const before = await A(() => document.querySelector('#ribbon').scrollLeft);
 await win.mouse.wheel(0, 240); await win.waitForTimeout(300);
-console.log('wheel scroll     ', before, '->', await A(() => document.querySelector('#ribbon').scrollLeft));
+const after = await A(() => document.querySelector('#ribbon').scrollLeft);
+console.log('wheel scroll     ', before, '->', after);
+if (!(after>before)) process.exitCode=1;
 await A(() => window.__pdfapp.setTheme('system')); await A(() => window.__pdfapp.setPageColor('original'));
 await app.evaluate(({app}) => app.exit(0)).catch(() => {});

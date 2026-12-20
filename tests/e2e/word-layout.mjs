@@ -3,7 +3,8 @@
 // turned, are one picture behind. The .docx is laid out by LibreOffice here and compared with the PDF: every word in the
 // same place (within 3 pt) and the page's pixels close.
 // - the choice is remembered; 一般段落 still makes paragraphs
-import { launchPath, TMP } from './_env.mjs';
+import { pathToFileURL } from 'url';
+import { launchPath, TMP, ROOT } from './_env.mjs';
 import { PDFDocument, StandardFonts, rgb, degrees } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { execFileSync } from 'child_process';
@@ -15,7 +16,7 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? '✔' : '✘'} ${
 
 const doc = await PDFDocument.create(); doc.registerFontkit(fontkit);
 const H = await doc.embedFont(StandardFonts.Helvetica), HB = await doc.embedFont(StandardFonts.HelveticaBold), TR = await doc.embedFont(StandardFonts.TimesRoman);
-const TC = await doc.embedFont(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '..', '..', 'app', 'fonts', 'NotoSansTC-Regular.ttf')), {subset:true});
+const TC = await doc.embedFont(fs.readFileSync(path.join(ROOT, 'app', 'fonts', 'NotoSansTC-Regular.ttf')), {subset:true});
 const p1 = doc.addPage([595, 842]);
 p1.drawRectangle({x:60, y:740, width:475, height:50, color:rgb(.85, .92, 1)});   // a band of colour behind the title
 p1.drawText('Quarterly Report 2026', {x:72, y:757, size:24, font:HB, color:rgb(.1, .2, .5)});
@@ -33,6 +34,11 @@ const page2 = doc.addPage([842, 595]); page2.drawText('Landscape page two', {x:7
 const PDF = path.join(TMP, 'layout.pdf'); fs.writeFileSync(PDF, await doc.save());
 
 const { app } = await launchPath(PDF);
+// Simulate a computer without Office while exercising the real IPC handlers.
+if (process.platform === 'win32') await app.evaluate(({app}) => {
+  const office = process.mainModule.require(app.getAppPath() + '/word.js');
+  office.officeVersion = office.wordVersion = async () => 0;
+});
 const win = await app.firstWindow(); win.on('pageerror', e => console.log('PAGEERR', e.message)); win.on('console', m => { if (m.type() === 'error') console.log('C', m.text().slice(0, 300)); });
 await win.waitForFunction(() => !!(window.__pdfapp && window.__pdfapp.S.pages.length === 2), null, {timeout:30000});
 await win.waitForTimeout(1500);
@@ -52,7 +58,7 @@ const exportTo = async (out, lay) => {
 const unzip = (f, part) => execFileSync('unzip', ['-p', f, part]).toString('utf8');
 // LibreOffice lays the .docx out as a PDF
 const toPdf = f => { const dir = path.join(TMP, 'lo-' + path.basename(f, '.docx')); fs.mkdirSync(dir, {recursive:true});
-  execFileSync('soffice', ['-env:UserInstallation=file://' + path.join(TMP, 'lo-profile'), '--headless', '--convert-to', 'pdf', '--outdir', dir, f], {timeout:180000, stdio:'ignore'});
+  execFileSync(process.platform === 'win32' ? 'soffice.com' : 'soffice', ['-env:UserInstallation=' + pathToFileURL(path.join(TMP, 'lo-profile')).href, '--headless', '--convert-to', 'pdf', '--outdir', dir, f], {timeout:180000, stdio:'ignore'});
   return path.join(dir, path.basename(f, '.docx') + '.pdf'); };
 // the words of a PDF with where they are: [{page, w, x, y}]
 const words = f => { const x = execFileSync('pdftotext', ['-bbox', f, '-']).toString('utf8'), out = []; let pg = -1;

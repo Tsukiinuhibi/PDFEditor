@@ -1,5 +1,6 @@
 import { launch, TMP } from './_env.mjs';
 import fs from 'fs';
+import assert from 'node:assert/strict';
 const { app, pdf: PDF } = await launch('sv.pdf');
 const before = fs.readFileSync(PDF);
 const win = await app.firstWindow(); win.on('pageerror', e => console.log('PAGEERR', e.message));
@@ -18,5 +19,9 @@ console.log('status', await win.evaluate(() => document.querySelector('#stWrite'
 await win.keyboard.press('Control+s'); await win.waitForTimeout(2500);
 console.log('calls', JSON.stringify(await app.evaluate(() => global.__calls)));
 console.log('original unchanged after save:', Buffer.compare(before, fs.readFileSync((TMP + '/sv.pdf'))) === 0, 'new exists', fs.existsSync((TMP + '/sv_new.pdf')), fs.existsSync((TMP + '/sv_new.pdf')) && fs.statSync((TMP + '/sv_new.pdf')).size);
-console.log('title', await win.title(), '| tab', await win.evaluate(() => document.querySelector('.tabbar .tab .nm, .tabs2 .nm')?.textContent));
+const tab = await win.textContent('#tabbar .dtab.on .nm');
+assert.equal(tab, 'sv_new.pdf');
+assert.deepEqual(fs.readFileSync(PDF), before);
+assert(fs.statSync(TMP + '/sv_new.pdf').size > 0);
+console.log('title', await win.title(), '| tab', tab);
 await app.close();

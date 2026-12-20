@@ -1,14 +1,14 @@
+import { fontRoot, useFixtureFonts } from './_fonts.mjs';
 // 字型辨識的比對引擎（app/fontid.js）: the blank fallback font, glyphs out of a scanned picture, glyph-by-glyph
 // matching against installed fonts, and the Google Fonts subset loader (with a fake source, no network).
 import { launch } from './_env.mjs';
-import { execFileSync } from 'child_process';
 import fs from 'fs';
 
 let failed = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? '✔' : '✘'} ${name}${detail !== '' ? '  ' + (typeof detail === 'string' ? detail : JSON.stringify(detail)) : ''}`); if (!ok) { failed++; process.exitCode = 1; } };
 const open = async name => {
   const { app } = await launch(name);
-  const win = await app.firstWindow(); win.on('pageerror', e => console.log('PAGEERR', e.message)); win.on('console', m => { if (m.type() === 'error') console.log('C', m.text().slice(0, 300)); });
+  const win = await app.firstWindow(); await useFixtureFonts(win); win.on('pageerror', e => console.log('PAGEERR', e.message)); win.on('console', m => { if (m.type() === 'error') console.log('C', m.text().slice(0, 300)); });
   await win.waitForTimeout(3000);
   return { app, win, A:win.evaluate.bind(win) };
 };
@@ -118,10 +118,10 @@ await app.close();
 
 // ---- part 3: matching a scan against the installed fonts ---------------------------------------
 // the candidates: every font family on this machine (as the app lists them) and the bundled 思源黑體
-const FAMS = [...new Set(execFileSync('fc-list', [':', 'family'], {encoding:'utf8'}).split('\n').map(l => l.split(',')[0].replace(/\\-/g, '-').trim()).filter(Boolean))].sort();
+({ app, win, A } = await open('fid3.pdf'));
+const FAMS = await A(async () => [...new Set((await window.queryLocalFonts()).map(f => f.family))].sort());
 const C = [...FAMS.map(f => ({key:f, css:'"' + f.replace(/["\\]/g, '\\$&') + '"', label:f, source:'local', family:f})), {key:'builtin', css:'"PDFE Sans"', label:'思源黑體（內建）', source:'builtin', family:''}];
 const L = 'Quick brown fox Rag 2025', CJ = '中華民國臺灣字型辨識測試範例永東國酬愛鬱靈鷹';
-({ app, win, A } = await open('fid3.pdf'));
 await A(SCAN_JS); await A(() => FontId.ready());
 await A(t => document.fonts.load('46px "PDFE Sans"', t), CJ);
 const top = (scan, cands) => A(async ([s, c]) => { const sc = __scan(s), set = FontId.glyphsFromImage(sc.canvas, sc.symbols);
@@ -146,7 +146,7 @@ r = await A(async c => { const sc = __scan({css:'"DejaVu Serif"', text:'Quick br
   return await FontId.identify(set.latin, c, {stop:() => true}); }, C);
 check('stop: null', r === null, r);
 // the same outlines once installed and once as a web font: one row, the installed one first
-const libSerif = fs.readFileSync('/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf').toString('base64');
+const libSerif = fs.readFileSync(fontRoot + '/truetype/liberation/LiberationSerif-Regular.ttf').toString('base64');
 r = await A(async b64 => { const ff = new FontFace('PDFE GF T', Uint8Array.from(atob(b64), c => c.charCodeAt(0))); await ff.load(); document.fonts.add(ff);
   const sc = __scan({css:'"Liberation Serif"', text:'Quick brown fox Rag 2025', px:42, seed:9}), set = FontId.glyphsFromImage(sc.canvas, sc.symbols);
   const a = await FontId.identify(set.latin, [{key:'local:Liberation Serif', css:'"Liberation Serif"', label:'Liberation Serif', source:'local'}]);
@@ -154,7 +154,7 @@ r = await A(async b64 => { const ff = new FontFace('PDFE GF T', Uint8Array.from(
   const m = FontId.mergeResults(g.results, a.results); return m.map(x => ({k:x.cand.key, twins:x.twins.map(t => t.key)})); }, libSerif);
 check('merge: one row, installed first', r.length === 1 && r[0].k === 'local:Liberation Serif' && r[0].twins.includes('google:Tinos'), r);
 // hundreds of fonts: quick enough, and the window keeps responding meanwhile
-r = await A(async c => { const many = []; for (let k = 0; k < 25; k++) for (const x of c) many.push({...x, key:x.key + '|' + k});
+r = await A(async c => { const many = []; for (let k = 0; k < Math.ceil(500 / c.length); k++) for (const x of c) many.push({...x, key:x.key + '|' + k});
   const sc = __scan({css:'"DejaVu Serif"', text:'Quick brown fox Rag 2025', px:42, seed:10}), set = FontId.glyphsFromImage(sc.canvas, sc.symbols);
   // the window keeps drawing: the longest time between two frames while matching runs (up to its end)
   let last = performance.now(), gap = 0, on = true, frames = 0; const tick = () => { const t = performance.now(); gap = Math.max(gap, t - last); last = t; frames++; if (on) requestAnimationFrame(tick); }; requestAnimationFrame(tick);
@@ -166,7 +166,7 @@ await app.close();
 // ---- part 4: Google Fonts (a fake source serving local font files, no network) -------------------
 ({ app, win, A } = await open('fid4.pdf'));
 await A(SCAN_JS); await A(() => FontId.ready());
-const LIB = f => fs.readFileSync('/usr/share/fonts/truetype/liberation/' + f).toString('base64');
+const LIB = f => fs.readFileSync(fontRoot + '/truetype/liberation/' + f).toString('base64');
 await A(fonts => {
   window.__gf = {urls:[], mode:'ok', fonts};
   // answers like fonts.googleapis.com/css2: one @font-face per family and weight, the files as data: URLs

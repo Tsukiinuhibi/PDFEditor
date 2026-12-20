@@ -47,7 +47,7 @@ const orderFaults = xml => {
 // page 1: a title, two English paragraphs, a Chinese one; page 2 landscape; page 3 turned by /Rotate 90 (a text box goes there)
 const doc = await PDFDocument.create(); doc.registerFontkit(fontkit);
 const H = await doc.embedFont(StandardFonts.Helvetica), HB = await doc.embedFont(StandardFonts.HelveticaBold);
-const TC = await doc.embedFont(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '..', '..', 'app', 'fonts', 'NotoSansTC-Regular.ttf')), {subset:true});
+const TC = await doc.embedFont(fs.readFileSync(path.join(ROOT, 'app', 'fonts', 'NotoSansTC-Regular.ttf')), {subset:true});
 // a small PNG: 40×20 px, red to blue
 const smallPng = (() => { const W = 40, Hh = 20, raw = Buffer.alloc((W * 3 + 1) * Hh);
   for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) { const o = y * (W * 3 + 1) + 1 + x * 3; raw[o] = 255 - x * 6; raw[o + 1] = 40; raw[o + 2] = x * 6; }
@@ -69,6 +69,11 @@ doc.addPage([595, 842]).setRotation({type:'degrees', angle:90});
 const PDF = path.join(TMP, 'word.pdf'); fs.writeFileSync(PDF, await doc.save());
 
 const { app } = await launchPath(PDF);
+// Simulate a computer without Office while exercising the real IPC handlers.
+if (process.platform === 'win32') await app.evaluate(({app}) => {
+  const office = process.mainModule.require(app.getAppPath() + '/word.js');
+  office.officeVersion = office.wordVersion = async () => 0;
+});
 const win = await app.firstWindow(); win.on('pageerror', e => console.log('PAGEERR', e.message)); win.on('console', m => { if (m.type() === 'error') console.log('C', m.text().slice(0, 300)); });
 await win.waitForTimeout(3000);
 await win.waitForFunction(() => !!(window.__pdfapp && window.__pdfapp.S.pages.length), null, {timeout:30000});

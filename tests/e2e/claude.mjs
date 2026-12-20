@@ -2,7 +2,7 @@
 // (.mcpb) with the port and key in it. Claude Desktop runs the extension's MCP server (app/claude/server/index.js) with its
 // own Node; here the test runs it the same way and talks MCP (JSON-RPC over stdio) to it, against the real app.
 import { launch, TMP, ROOT } from './_env.mjs';
-import { spawn } from 'child_process';
+import { spawn, execFileSync } from 'child_process';
 import zlib from 'zlib';
 import http from 'http';
 import net from 'net';
@@ -234,7 +234,13 @@ const toasts = () => Ev(() => window.__toasts.splice(0));
 const prof5 = JSON.parse(fs.readFileSync(profFile, 'utf8'));
 const s5 = mcp({PDFE_PORT:String(prof5.port), PDFE_KEY:prof5.key});
 await s5.request('initialize', {protocolVersion:'2025-06-18', capabilities:{}, clientInfo:{name:'test', version:'1'}});
-check('claude.json (it holds the key) can be read only by its owner', (fs.statSync(profFile).mode & 0o777) === 0o600, (fs.statSync(profFile).mode & 0o777).toString(8));
+// Windows reports 0666 regardless of ACL. Check read grants by SID, including inherited grants.
+const privateFile = process.platform === 'win32' ? execFileSync('powershell.exe', ['-NoProfile','-NonInteractive','-Command',
+  "$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; $acl = [IO.File]::GetAccessControl($env:PDFE_ACL_FILE); " +
+  "$read = @($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]) | Where-Object { $_.AccessControlType -eq 'Allow' -and ($_.FileSystemRights -band 1) } | ForEach-Object { $_.IdentityReference.Value }); " +
+  "($read -contains $me) -and (@($read | Where-Object { $_ -notin @($me,'S-1-5-18','S-1-5-32-544') }).Count -eq 0)"],
+  {env:{...process.env,PDFE_ACL_FILE:profFile},encoding:'utf8'}).trim() === 'True' : (fs.statSync(profFile).mode & 0o777) === 0o600;
+check('claude.json is private to the profile', privateFile);
 const evilHost = await post(prof5.port, {'X-PDFE-Key':prof5.key, Host:'evil.example.com'});
 check('a request whose Host is not this computer is refused (403)', evilHost === 403, evilHost);
 const batch = await s5.raw(JSON.stringify([{jsonrpc:'2.0', id:91, method:'ping'}]));
@@ -319,6 +325,7 @@ const typing7 = !!(await Ev(() => window.__pdfapp.TBE())), rep7 = await slowRep,
 await win.keyboard.press('Escape'); await win.waitForTimeout(500); await Ev(() => window.__pdfapp.setTool('select'));
 check('the person starts typing in a text box while Claude searches to replace: Claude is told it is busy; the box is not closed under them',
   typing7 && rep7.isError && /正在忙/.test(rep7.text) && tbe7, {r:rep7.text, typing7, tbe7});
+await win.waitForFunction(() => !window.__pdfapp.TBE() && !document.querySelector('#busy.show,#mask.show'), null, {timeout:30000});
 // (v1.0.49 fix pass) pdf_replace where a place cannot be done (the word alone inside a form object, emptied): Claude is told which
 { const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica), a = d.addPage([595, 842]), b = d.addPage([595, 842]);
   a.drawText('Alpha delta gamma', {x:72, y:700, size:16, font:f});

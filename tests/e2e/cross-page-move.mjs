@@ -12,7 +12,8 @@ await win.waitForFunction(() => !!(window.__pdfapp && window.__pdfapp.S.pages.le
 await win.waitForTimeout(1500);
 const A = win.evaluate.bind(win);
 await win.click('[data-view="continuous"]'); await win.waitForTimeout(500);
-await A(() => window.__pdfapp.zoomTo ? 0 : 0);
+// Leave room to drop 300 pt into page two with both page edges visible.
+await win.fill('#zIn', '65'); await win.press('#zIn','Enter'); await win.waitForTimeout(500);
 const at = (i, x, y) => A(([i, x, y]) => { const app = window.__pdfapp, e = app.S.els[i].getBoundingClientRect(); return {x:e.left + x * app.S.scale, y:e.top + y * app.S.scale}; }, [i, x, y]);
 const anns = (i, sub) => A(async ([i, sub]) => (await window.__pdfapp.getAnns(i)).filter(a => !sub || a.subtype === sub).map(a => ({id:a.id, sub:a.subtype, x:a.x, y:a.y, w:a.w, h:a.h})), [i, sub]);
 // page 1's bottom and page 2's top both on screen

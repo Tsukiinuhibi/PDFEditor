@@ -12,6 +12,11 @@ let failed = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? '✔' : '✘'} ${name}${detail !== '' ? '  ' + (typeof detail === 'string' ? detail : JSON.stringify(detail)) : ''}`); if (!ok) { failed++; process.exitCode = 1; } };
 
 const { app } = await launch('first.pdf');
+// Simulate a computer without Office while exercising the real IPC handlers.
+if (process.platform === 'win32') await app.evaluate(({app}) => {
+  const office = process.mainModule.require(app.getAppPath() + '/word.js');
+  office.officeVersion = office.wordVersion = async () => 0;
+});
 const win = await app.firstWindow(); win.on('pageerror', e => console.log('PAGEERR', e.message)); win.on('console', m => { if (m.type() === 'error') console.log('C', m.text().slice(0, 300)); });
 await win.waitForFunction(() => !!(window.__pdfapp && window.__pdfapp.S.pages.length), null, {timeout:30000});
 await win.waitForTimeout(1500);

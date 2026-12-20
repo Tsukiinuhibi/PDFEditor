@@ -49,6 +49,8 @@ try {
   assert.equal(image.readUInt32BE(16),1200);
   assert.equal(image.readUInt32BE(20),2700);
   const other = path.join(TMP,'copy.pdf'); fs.writeFileSync(other,original);
+  await run('longImage',async()=>{await w.fill('[name=range]','2');await w.selectOption('[name=format]','webp');});
+  assert.equal(fs.readFileSync(path.join(TMP,'tools_長圖.webp')).subarray(8,12).toString(),'WEBP');
   await run('bates',async () => {
     await w.setInputFiles('[name=sources]',[pdf,other]);
     await w.click('[data-i="1"][data-shift="-1"]');

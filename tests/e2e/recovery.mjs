@@ -27,7 +27,7 @@ check('a change not saved: backed up in the program\'s folder (not next to the f
 { const meta = JSON.parse(fs.readFileSync(path.join(dir, backups()[0].replace(/\.pdf$/, '.json')), 'utf8'));
   check('…with the file\'s name and place', meta.name === 'first.pdf' && meta.path === path.join(TMP, 'first.pdf'), meta); }
 const firstBefore = fs.readFileSync(path.join(TMP, 'first.pdf'));
-app.process().kill('SIGKILL'); await new Promise(r => setTimeout(r, 1500));
+await app.evaluate(() => process.kill(process.pid, 'SIGKILL')).catch(() => {}); await new Promise(r => setTimeout(r, 1500));
 check('the program stopped: the backup is still there', backups().length === 1);
 // left over from an earlier run: a half-written backup and a backup without its notes
 fs.writeFileSync(path.join(dir, 'old-run-1.pdf.0123456789abcdef0123456789abcdef.tmp'), 'half');
@@ -57,7 +57,7 @@ check('the tab closed without saving: its backup is deleted', n0 >= 1 && backups
 // ---- 全部捨棄 ----------------------------------------------------------------------------------------------------------
 await Ev(() => window.__pdfapp.actions.rotL()); await win.waitForTimeout(2500);
 await Ev(() => window.__pdfapp.backupNow()); await win.waitForTimeout(2000);
-app.process().kill('SIGKILL'); await new Promise(r => setTimeout(r, 1500));
+await app.evaluate(() => process.kill(process.pid, 'SIGKILL')).catch(() => {}); await new Promise(r => setTimeout(r, 1500));
 ({ app, win, Ev } = await start());
 await win.waitForTimeout(1500);
 await Ev(() => [...document.querySelectorAll('#modal .mf button')].find(b => /全部捨棄/.test(b.textContent)).click()); await win.waitForTimeout(1500);

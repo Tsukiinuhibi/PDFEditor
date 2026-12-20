@@ -148,7 +148,7 @@ await app.evaluate(({app}) => app.exit(0)).catch(() => {});
   const saved = fs.readFileSync(P('另存.pdf'));
   await w.evaluate(() => window.__pdfapp.actions.rotR()); await w.waitForTimeout(1500);
   await w.evaluate(() => window.__pdfapp.backupNow()); await w.waitForTimeout(1500);
-  r1.app.process().kill('SIGKILL'); await new Promise(r => setTimeout(r, 1500));   // (a crash: the backup stays)
+  await r1.app.evaluate(() => process.kill(process.pid, 'SIGKILL')).catch(() => {}); await new Promise(r => setTimeout(r, 1500));   // (a crash: the backup stays)
   const r2 = await launchPath(P('丙.pdf'), {keepRecovery:true}); const w3 = await r2.app.firstWindow();
   await w3.waitForFunction(() => !!(window.__pdfapp && window.__pdfapp.S.pages.length), null, {timeout:30000}); await w3.waitForTimeout(2500);
   if (await w3.evaluate(() => document.querySelector('#mask').classList.contains('show'))) { await w3.click('#modal .mf button:has-text("恢復")'); await w3.waitForTimeout(3000); }

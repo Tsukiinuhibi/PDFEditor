@@ -2,7 +2,7 @@
 // PDFE_HF, so it can be taken off or put again without doubling), upright on turned pages, in 思源黑體 (Chinese works):
 // a page number in a chosen place and format, header and footer texts with {頁碼} {總頁數} {日期} {檔名}, a watermark
 // (size, colour, opacity, angle, over or under the page), on all pages, a range, odd or even pages, the first left out.
-import { launchPath, TMP } from './_env.mjs';
+import { launchPath, TMP, ROOT } from './_env.mjs';
 import { PDFDocument, StandardFonts, degrees, PDFName, PDFDict, PDFArray, decodePDFRawStream } from 'pdf-lib';
 import fs from 'fs';
 import path from 'path';
@@ -19,7 +19,7 @@ const shape = async bytes => { const d = await PDFDocument.load(bytes), out = []
   for (const pg of d.getPages()) { const c = pg.node.lookup(PDFName.of('Contents')), list = c instanceof PDFArray ? c.asArray().map(r => d.context.lookup(r)) : [c];
     const text = list.map(st => Buffer.from(decodePDFRawStream(st).decode()).toString('latin1')).join('\n'), res = pg.node.Resources();
     const keys = k => { const v = res && res.lookup(PDFName.of(k)); return v instanceof PDFDict ? v.keys().map(String).sort() : []; };
-    out.push({q:(text.match(/(^|\s)q(?=\s)/g) || []).length, font:keys('Font'), gs:keys('ExtGState')}); }
+    out.push({q:(text.match(/(^|\s)q(?=\s)/g) || []).length, font:keys('Font'), gs:keys('ExtGState'),pics:keys('XObject').filter(k=>k.startsWith('/PDFE_HFI'))}); }
   return out; };
 const before = await shape(fs.readFileSync(file));
 const nowBytes = async () => Buffer.from(await Ev(() => { let s = ''; const b = window.__pdfapp.S.bytes; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); }), 'base64');
@@ -64,6 +64,15 @@ await open(); await set('#hfNumFmt', '{頁碼}'); await set('#hfSkipFirst', fals
 await press('套用'); await win.waitForTimeout(3500);
 t = await texts();
 check('put again (another format, every page, no watermark): replaced, nothing doubled', t.every((p, i) => p.filter(x => x.s.trim() === String(i + 1)).length === 1) && !t.some(p => p.some(x => /第 .* 頁|草稿|施工規範/.test(x.s))), t.map((_, i) => all(i)));
+
+// An image watermark on a rotated page is removed when the next set of marks replaces it.
+await open(); await set('#hfRange','some'); await set('#hfSome','3');
+await win.selectOption('#hfWmPos','br');
+await win.setInputFiles('#hfPic',path.join(ROOT,'app','img','logo.png'));
+await press('套用'); await win.waitForTimeout(3500);
+const imageMarks = await shape(await nowBytes());
+check('image watermark appears on the specified page only',imageMarks.every((v,i)=>v.pics.length===(i===2?1:0)),imageMarks);
+check('the photo is not remembered',await Ev(()=>!Object.values(localStorage).some(v=>v.includes('wmPic'))));
 
 // only odd pages, a range
 await open(); await set('#hfRange', 'odd'); await press('套用'); await win.waitForTimeout(3500);

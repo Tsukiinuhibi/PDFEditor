@@ -93,7 +93,10 @@ async function sweepTemp(now = Date.now()){
 const LOCKED = new Set(['EBUSY', 'EPERM', 'EACCES', 'EISDIR', 'EROFS']);
 const lockedMsg = out => `這個檔案正被其他程式（例如 Word）開著，或不能寫入：${path.basename(out)}。請先關閉它，或換一個檔名。`;
 async function targetLocked(out){
-  try { const h = await fs.open(out, 'r+'); await h.close(); return false; }   // (opened for writing, nothing written)
+  try {
+    if (!(await fs.stat(out)).isFile()) return true;
+    const h = await fs.open(out, 'r+'); await h.close(); return false;
+  }   // (opened for writing, nothing written)
   catch (err) { return !!(err && LOCKED.has(err.code)); }   // (not there yet: fine)
 }
 

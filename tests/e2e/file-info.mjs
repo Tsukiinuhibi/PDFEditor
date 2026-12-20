@@ -54,7 +54,7 @@ const t = body ? body.text : '';
 check('it names the file, its size and its pages', /資訊測試\.pdf/.test(t) && /3 頁/.test(t) && /MB|KB/.test(t), t.slice(0, 300));
 check('how long opening took, step by step (reading the file, the PDF\'s structure, the first page shown), in seconds', /從磁碟讀取檔案/.test(t) && /解析 PDF 結構/.test(t) && /顯示出第一個頁面/.test(t) && /\d+(\.\d+)? 秒/.test(t), t.slice(0, 500));
 check('where pages are drawn (in the background)', /背景/.test(t), t);
-check('(review) the first page: its own drawing time and the background\'s reading of the PDF, apart', /第 1 頁本身畫了 \d/.test(t) && /背景讀取 PDF \d/.test(t), t);
+check('(review) the first page: its own drawing time and the background\'s reading of the PDF, apart', t.includes('第 ' + (1 + await Ev(() => window.__pdfapp.S.timing.first.i)) + ' 頁本身畫了 ') && /頁本身畫了 \d/.test(t) && /背景讀取 PDF \d/.test(t), t);
 check('page 1\'s picture: JPEG, 1200 × 800', /第 1 頁[\s\S]{0,40}JPEG[\s\S]{0,60}1200 × 800/.test(t), t);
 check('page 2\'s picture inside a form: Flate (無失真壓縮), 300 × 200', /第 2 頁[\s\S]{0,40}無失真壓縮[\s\S]{0,60}300 × 200/.test(t), t);
 check('a JPEG 2000 explanation only when there is one (none here)', !/JPEG 2000/.test(t), t);

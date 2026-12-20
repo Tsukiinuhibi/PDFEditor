@@ -21,6 +21,8 @@ try {
   await w.click('[data-read]');
   await w.waitForFunction(()=>window.spoken);
   assert.deepEqual(await w.evaluate(()=>[spoken.text.includes('Sample Report'),spoken.voice.voiceURI]),[true,'test']);
+  await w.evaluate(()=>spoken.onboundary({charIndex:0,charLength:6}));
+  assert.equal(await w.textContent('#modal mark'),'Sample');
   await w.click('[data-pause]'); assert(await w.evaluate(()=>window.held));
   await w.click('[data-pause]'); assert(!await w.evaluate(()=>window.held));
   await w.click('[data-stop]'); assert(await w.evaluate(()=>window.stopped));

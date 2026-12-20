@@ -1,3 +1,4 @@
+import { fontRoot, useFixtureFonts } from './_fonts.mjs';
 // 修改原文選系統字型: the font catalogue knows each font's embedding rights and vertical data, system fonts (single
 // files, collections, bold faces, CFF) embed cleanly, and edited page text is written in the chosen font.
 import { launch, launchPath, TMP, ROOT } from './_env.mjs';
@@ -19,14 +20,14 @@ const withFsType = (file, v) => { const b = Buffer.from(fs.readFileSync(file)), 
     let sum = 0; for (let p = 0; p < len; p += 4) sum = (sum + ((((b[off + p] || 0) << 24) >>> 0) + ((p + 1 < len ? b[off + p + 1] : 0) << 16) + ((p + 2 < len ? b[off + p + 2] : 0) << 8) + (p + 3 < len ? b[off + p + 3] : 0))) >>> 0;
     b.writeUInt32BE(sum, o + 4); }
   return b.toString('base64'); };
-const INTER = '/usr/share/fonts/opentype/inter/Inter-Regular.otf';
+const INTER = fontRoot + '/opentype/inter/Inter-Regular.otf';
 // (in the page) the first family of a CSS font-family list
 const FIRST_FAMILY = `window.firstFamilyOf = s => { s = String(s).trim(); if (s[0] === '"') return s.slice(1, s.indexOf('"', 1)); return s.split(',')[0].trim(); };`;
 let failed = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? '✔' : '✘'} ${name}${detail !== '' ? '  ' + (typeof detail === 'string' ? detail : JSON.stringify(detail)) : ''}`); if (!ok) { failed++; process.exitCode = 1; } };
 const open = async (name, file = null) => {
   const { app } = file ? await launchPath(file) : await launch(name);
-  const win = await app.firstWindow(); win.on('pageerror', e => console.log('PAGEERR', e.message)); win.on('console', m => { if (m.type() === 'error') console.log('C', m.text().slice(0, 300)); });
+  const win = await app.firstWindow(); await useFixtureFonts(win); win.on('pageerror', e => console.log('PAGEERR', e.message)); win.on('console', m => { if (m.type() === 'error') console.log('C', m.text().slice(0, 300)); });
   await win.waitForTimeout(3000);
   return { app, win, A:win.evaluate.bind(win) };
 };
@@ -35,7 +36,7 @@ const open = async (name, file = null) => {
 let { app, win, A } = await open('rf1.pdf');
 await A(() => window.__pdfapp.fontReady());
 const an = (family, file) => A(a => window.__pdfapp.fontAnalyse(a), {family, ps:'', b64:b64Of(file)});
-const DV = '/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf';
+const DV = fontRoot + '/truetype/dejavu/DejaVuSerif.ttf';
 let r = await an('DejaVu Serif', DV);
 check('ok font', !!r && r.embed === 'ok' && r.vert === false, r);
 check('bytes counted', !!r && r.bytes === fs.statSync(DV).size, r && r.bytes);
@@ -55,7 +56,7 @@ check('face choice: no Regular → the normal-width face nearest 400; bold → n
   {style:'Light', synthetic:false}, {style:'Regular', synthetic:true}, {style:'Bold', synthetic:false}, {style:'Book', synthetic:false}]), fcs);
 r = await an('PDFE Vert Test', path.join(FIX, 'vert-test.ttf'));
 check('vertical data', !!r && r.vert === true, r);
-r = await an('WenQuanYi Zen Hei', '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc');
+r = await an('WenQuanYi Zen Hei', fontRoot + '/truetype/wqy/wqy-zenhei.ttc');
 check('vmtx without vert is not enough', !!r && r.vert === false, r);
 const dv = (await A(() => window.__pdfapp.fontCat())).fams.find(f => f.family === 'DejaVu Serif');
 check('faces listed', !!dv && Array.isArray(dv.faces) && dv.faces.some(x => /bold/i.test(x.style)) && dv.faces.some(x => /^(book|regular)$/i.test(x.style)), dv && dv.faces);
@@ -241,13 +242,13 @@ await fmt('font', '');   // (the default font for new text back to 思源黑體)
 await app.evaluate(({dialog}) => { dialog.showMessageBoxSync = () => 0; });   // (leave the edited page without asking)
 await A(() => { localStorage.removeItem('pdfeditor.fontcat.v3');
   localStorage.setItem('pdfeditor.fontcat.v2', JSON.stringify({'DejaVu Serif|DejaVuSerif':{name:'DejaVu Serif', cjk:false, embed:'no', vert:false, bytes:1}})); });
-await win.reload(); await win.waitForTimeout(3000);
+await win.reload(); await win.waitForTimeout(3000); await useFixtureFonts(win);
 await A(() => window.__pdfapp.fontReady());
 const stale = await A(() => { const f = window.__pdfapp.fontCat().fams.find(x => x.family === 'DejaVu Serif'); return {embed:f && f.embed, v2:localStorage.getItem('pdfeditor.fontcat.v2')}; });
 check('a font list an older version cached is read again (its licences as this version reads them)', stale.embed === 'ok' && stale.v2 === null, stale);
 // (v1.0.53) a cached entry keeps whether the font is variable and its default weight (greyed after a restart too)
 await A(() => { const k = 'pdfeditor.fontcat.v3', c = JSON.parse(localStorage.getItem(k)); c['DejaVu Serif|DejaVuSerif'] = {...c['DejaVu Serif|DejaVuSerif'], variable:true, weight:700}; localStorage.setItem(k, JSON.stringify(c)); });
-await win.reload(); await win.waitForTimeout(3000);
+await win.reload(); await win.waitForTimeout(3000); await useFixtureFonts(win);
 await A(() => window.__pdfapp.fontReady());
 const vc = await A(() => { const f = window.__pdfapp.fontCat().fams.find(x => x.family === 'DejaVu Serif'); return f && {variable:f.variable, weight:f.weight}; });
 await A(() => { const k = 'pdfeditor.fontcat.v3', c = JSON.parse(localStorage.getItem(k)); delete c['DejaVu Serif|DejaVuSerif']; localStorage.setItem(k, JSON.stringify(c)); });   // (read again next time)
@@ -260,7 +261,7 @@ await app.evaluate(({app}) => app.exit(0)).catch(() => {});
   const pg = d.addPage([595, 842]), helv = await d.embedFont(StandardFonts.Helvetica), dvf = await d.embedFont(fs.readFileSync(DV), {subset:true});
   pg.drawText('Plain line here', {x:60, y:760, size:20, font:helv});
   pg.drawText('Match me', {x:60, y:700, size:20, font:dvf});
-  pg.drawText('Count reads', {x:60, y:620, size:20, font:await d.embedFont(fs.readFileSync('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'), {subset:true})});
+  pg.drawText('Count reads', {x:60, y:620, size:20, font:await d.embedFont(fs.readFileSync(fontRoot + '/truetype/dejavu/DejaVuSans.ttf'), {subset:true})});
   fs.writeFileSync(path.join(TMP, 'rf4.pdf'), await d.save());
 }
 ({ app, win, A } = await open('', path.join(TMP, 'rf4.pdf')));
@@ -449,7 +450,7 @@ gc = await glyphCheck();
 const ns = gc.find(g => /PDFENoSubsetTest/.test(g.font));
 check('no-subsetting font goes in whole', !!ns && ns.glyphs >= 8, ns);
 // (9) a collection face is found by its family when the PostScript name does not match
-check('collection face by family', await A(b64 => window.__pdfapp.collectionFace(b64, 'NoSuchPostScriptName', 'WenQuanYi Zen Hei Mono'), b64Of('/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc')) === 'WenQuanYiZenHeiMono');
+check('collection face by family', await A(b64 => window.__pdfapp.collectionFace(b64, 'NoSuchPostScriptName', 'WenQuanYi Zen Hei Mono'), b64Of(fontRoot + '/truetype/wqy/wqy-zenhei.ttc')) === 'WenQuanYiZenHeiMono');
 // (6) variable fonts: bold from a default-regular file is a fake bold; a file whose default is not regular is greyed
 await A(b64 => window.__pdfapp.registerTestFont({family:'PDFE Var Test', b64}), b64Of(path.join(FIX, 'var-test.ttf')));
 await A(b64 => window.__pdfapp.registerTestFont({family:'PDFE Var Test', b64, style:'Bold'}), b64Of(path.join(FIX, 'var-test.ttf')));

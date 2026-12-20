@@ -1,3 +1,4 @@
+import { fontRoot, useFixtureFonts } from './_fonts.mjs';
 // 文字方塊選字型: the system fonts are listed (Chinese names read from the font files, cached), a text box run can
 // carry a font, and the font menu in the format bar picks one.
 import { launch, TMP, ROOT } from './_env.mjs';
@@ -8,7 +9,7 @@ let failed = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? '✔' : '✘'} ${name}${detail !== '' ? '  ' + (typeof detail === 'string' ? detail : JSON.stringify(detail)) : ''}`); if (!ok) { failed++; process.exitCode = 1; } };
 const open = async name => {
   const { app } = await launch(name);
-  const win = await app.firstWindow(); win.on('pageerror', e => console.log('PAGEERR', e.message)); win.on('console', m => { if (m.type() === 'error') console.log('C', m.text().slice(0, 300)); });
+  const win = await app.firstWindow(); await useFixtureFonts(win); win.on('pageerror', e => console.log('PAGEERR', e.message)); win.on('console', m => { if (m.type() === 'error') console.log('C', m.text().slice(0, 300)); });
   await win.waitForTimeout(3000);
   return { app, win, A:win.evaluate.bind(win) };
 };
@@ -202,9 +203,9 @@ console.log('   screenshots in', TMP);
 const an = (family, ps, file) => A(a => window.__pdfapp.fontAnalyse(a), {family, ps, b64:fs.readFileSync(file).toString('base64')});
 let fr = await an('Noto Sans TC', 'NotoSansTC-Regular', path.join(ROOT, 'app/fonts/NotoSansTC-Regular.ttf'));
 check('single .ttf: a Chinese font is read', !!fr && fr.cjk === true && fr.name === 'Noto Sans TC', fr);
-fr = await an('DejaVu Serif', 'DejaVuSerif', '/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf');
+fr = await an('DejaVu Serif', 'DejaVuSerif', fontRoot + '/truetype/dejavu/DejaVuSerif.ttf');
 check('single .ttf: a Latin font is read', !!fr && fr.cjk === false && fr.name === 'DejaVu Serif', fr);
-fr = await an('WenQuanYi Zen Hei Mono', 'NoSuchPostScriptName', '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc');
+fr = await an('WenQuanYi Zen Hei Mono', 'NoSuchPostScriptName', fontRoot + '/truetype/wqy/wqy-zenhei.ttc');
 check('collection: the face is found by its family', !!fr && fr.name === '文泉驛等寬正黑' && fr.cjk === true, fr);
 fr = await an('PDFE Name Test', 'PDFENameTest-Regular', path.join(ROOT, 'tests/e2e/fixtures/name-order.ttf'));
 check('the Chinese family name wins over an English-only typographic name', !!fr && fr.name === '名稱測試黑體' && fr.cjk === true, fr);

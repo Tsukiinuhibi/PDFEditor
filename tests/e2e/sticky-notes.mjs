@@ -132,7 +132,7 @@ check('a new note: written by the name chosen in it', fresh?.author === '李大�
 // the delete button: a new note is dropped, a saved one deleted (and undone)
 const count = async () => (await anns(0, 'Text')).length;
 let c0 = await count();
-await tool('note'); await win.mouse.click(...(await P(0, 400, 500))); await win.waitForTimeout(400);
+await tool('note'); await win.mouse.click(...(await see(0, 400, 500))); await win.waitForTimeout(400);
 await win.keyboard.type('不要了');
 const delBtn = await A(() => { const b = document.querySelector('.npop .ndel'); return b ? {title:b.title, svg:!!b.querySelector('svg')} : null; });
 check('a new note has the delete button too', !!delBtn && delBtn.title === '刪除這張便利貼' && delBtn.svg, delBtn);

@@ -1,3 +1,4 @@
+import { useFixtureFonts } from './_fonts.mjs';
 // 選到物件時工具列（v1.0.34）: text boxes, stamps, pictures and area fills selected with the select tool show their own
 // settings in the bar above the pages; a change there is applied to that object (one undo step, still selected).
 import { launchPath, TMP } from './_env.mjs';
@@ -22,7 +23,7 @@ pg2.drawEllipse({x:300, y:420, xScale:120, yScale:60, borderColor:rgb(0, 0, 0), 
 const PDF = path.join(TMP, 'os2.pdf'); fs.writeFileSync(PDF, await doc.save());
 
 const { app } = await launchPath(PDF);
-const win = await app.firstWindow(); win.on('pageerror', e => console.log('PAGEERR', e.message)); win.on('console', m => { if (m.type() === 'error') console.log('C', m.text().slice(0, 300)); });
+const win = await app.firstWindow(); await useFixtureFonts(win); win.on('pageerror', e => console.log('PAGEERR', e.message)); win.on('console', m => { if (m.type() === 'error') console.log('C', m.text().slice(0, 300)); });
 await win.waitForTimeout(3000);
 const A = win.evaluate.bind(win);
 const P = (i, x, y) => A(([i, x, y]) => { const r = window.__pdfapp.S.els[i].getBoundingClientRect(), s = window.__pdfapp.S.scale; return [r.left + x * s, r.top + y * s]; }, [i, x, y]);

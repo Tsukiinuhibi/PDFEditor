@@ -6,6 +6,9 @@ import fs from 'node:fs';
 const N = PDFName.of;
 const doc = await PDFDocument.create(), ctx = doc.context;
 const first = doc.addPage([400,300]); first.drawText('Document test', {x:50,y:150});
+first.drawText('Overview', {x:50,y:220,size:42});
+first.drawText('- First', {x:50,y:110,size:12});
+first.drawText('- Second', {x:50,y:90,size:12});
 const second = doc.addPage([600,400]); second.setRotation(degrees(90));
 doc.setAuthor('old'); doc.addJavaScript('demo','void(0)');
 await doc.attach(new Uint8Array([1,2,3]),'data.txt');
@@ -44,6 +47,7 @@ try {
   assert.equal(sized.getPage(1).getHeight(),419.53);
   await run('exportText', () => w.selectOption('[name=format]','md'));
   assert.match(fs.readFileSync(path.join(TMP,'tools.md'),'utf8'),/## 第 1 頁[\s\S]*Document test/);
+  assert.match(fs.readFileSync(path.join(TMP,'tools.md'),'utf8'),/### Overview[\s\S]*- First\r?\n- Second/);
   await run('exportText');
   assert.match(fs.readFileSync(path.join(TMP,'tools.txt'),'utf8'),/Document test/);
   console.log('A5 portrait and landscape, TXT, Markdown');

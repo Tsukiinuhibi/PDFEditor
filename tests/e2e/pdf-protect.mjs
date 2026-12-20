@@ -31,7 +31,7 @@ const press = label => Ev(l => [...document.querySelectorAll('#modal .mf button'
 const pdfjs = await import('../../node_modules/pdfjs-dist/legacy/build/pdf.mjs');
 const open = async (p, password) => pdfjs.getDocument({data:new Uint8Array(fs.readFileSync(p)), password, verbosity:0}).promise;
 const textOf = async d => (await (await d.getPage(1)).getTextContent()).items.map(t => t.str).join('');
-const pike = (p, pw) => { const r = spawnSync('python3', ['-I', '-c', `import pikepdf,sys\np=pikepdf.open(sys.argv[1], password=sys.argv[2])\nprint(p.is_encrypted, p.encryption.R, p.encryption.bits, str(p.encryption.stream_method).split('.')[-1], len(p.pages), p.allow.print_highres, p.allow.extract, p.allow.modify_other, p.owner_password_matched)`, p, pw], {encoding:'utf8'});
+const pike = (p, pw) => { const r = spawnSync(process.env.PDFE_PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), ['-I', '-c', `import pikepdf,sys\np=pikepdf.open(sys.argv[1], password=sys.argv[2])\nprint(p.is_encrypted, p.encryption.R, p.encryption.bits, str(p.encryption.stream_method).split('.')[-1], len(p.pages), p.allow.print_highres, p.allow.extract, p.allow.modify_other, p.owner_password_matched)`, p, pw], {encoding:'utf8'});
   return r.status === 0 ? r.stdout.trim() : 'ERR ' + (r.stderr || '').trim().split('\n').pop(); };
 
 check('輸出 ▾ has 加密另存', await Ev(() => window.__pdfapp.menuItems('output').some(x => /加密/.test(x))), await Ev(() => window.__pdfapp.menuItems('output')));
