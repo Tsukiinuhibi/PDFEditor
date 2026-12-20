@@ -122,6 +122,20 @@ function decode({data, dims}, keys, box, vert, width) {
     }
     last = k;
   }
+  // Only pair existing parentheses. Leave Latin text and numeric ranges intact.
+  const opens = [];
+  for (const [i,t] of tokens.entries()) {
+    if (t.text === '(' || t.text === '（') opens.push(i);
+    if ((t.text !== ')' && t.text !== '）') || !opens.length) continue;
+    const j = opens.pop(), inside = tokens.slice(j+1,i).map(v => v.text).join('').trim();
+    const paired = tokens[j].text === '（' || t.text === '）';
+    let before = j-1;
+    while (before >= 0 && !tokens[before].text.trim()) before--;
+    if (/\p{Script=Han}/u.test(inside) && (paired ||
+        (/^\p{Script=Han}/u.test(inside) && /\p{Script=Han}/u.test(tokens[before]?.text)))) {
+      tokens[j].text = '（'; t.text = '）';
+    }
+  }
   const text = tokens.map(t => t.text).join('').trim(), confidence = sum / tokens.length;
   if (!text || confidence < 50) return null;
   const {x0,y0,x1,y1,slope} = box, w = x1-x0, h = y1-y0;
@@ -144,7 +158,7 @@ function decode({data, dims}, keys, box, vert, width) {
   return {text,confidence,words,bbox:{x0,x1,y0,y1},baseline:{x0,x1,y0:y1-h*.2,y1:y1-h*.2+w*slope}};
 }
 
-async function recognize({rec,keys}, image, box, vert, placement = box) {
+async function recognize({rec,keys}, image, box, vert, placement = box, filter) {
   const {x0,y0,x1,y1,slope} = box, w = x1-x0, h = y1-y0;
   const rotate = vert && h > 1.5*w;
   const width = Math.max(1, Math.min(2048, Math.ceil(48*(rotate ? h/w : w/h))));
@@ -152,7 +166,9 @@ async function recognize({rec,keys}, image, box, vert, placement = box) {
   g.fillStyle = '#fff'; g.fillRect(0,0,width,48);
   if (rotate) g.setTransform(0,-48/w,width/h,0,0,48);
   else g.setTransform(width/w,-slope*48/h,0,48/h,0,0);
+  if (filter === 'contrast') g.filter = 'contrast(175%)';
   g.drawImage(image,-x0,-y0);
+  if (filter === 'sharp') sharpen(g,width);
   const out = await run(rec,crop,false);
   try { return decode(out,keys,placement,vert,width); }
   finally { out.dispose(); }
@@ -176,6 +192,143 @@ async function readLine(models, image, box, vert, quick) {
   const stronger = (t,i) => t.text === symbols[i].text ||
     (t.confidence >= 75 && t.confidence > symbols[i].confidence);
   return other.length === symbols.length && other.every((t,i) => t.confidence >= min && stronger(t,i)) ? next : first;
+}
+
+// DB can stop at the last large glyph even when there is a small mark after it.
+// Inspect a narrow strip at a fixed scale. Require a compact cluster of ink,
+// separated from the previous glyph, and stop before a neighbouring column.
+function trailingInk(image, box, boxes) {
+  const {x0,x1,y0,y1,slope} = box, h = y1-y0, y = y0+(x1-x0)*slope;
+  if (h < 10 || x1-x0 < 1.5*h || image.width-x1 < .15*h) return null;
+  let edge = Math.min(image.width,x1+h*1.1);
+  for (const b of boxes) {
+    if (b !== box && b.x0 >= x1 && b.x0 < edge && b.y0 < y+h && b.y1 > y) edge = b.x0;
+  }
+  if (edge-x1 < .15*h) return null;
+  // The original right edge maps to column 24. Leave a little more than
+  // one line height of context for the recognizer, but not for hit testing.
+  const c = new OffscreenCanvas(64,32), g = c.getContext('2d'), k = 32/h;
+  g.setTransform(k,-slope*k,0,k,24,0);
+  g.drawImage(image,-x1,-y);
+  const pixels = g.getImageData(0,0,64,32).data, gray = new Uint8Array(64*32);
+  for (let i=0; i<gray.length; i++) {
+    const j = i*4;
+    gray[i] = pixels[j+3] ? (pixels[j]+2*pixels[j+1]+pixels[j+2])/4 : 255;
+  }
+  const bg = gray.slice().sort()[gray.length/2];
+  let start = 0, top = 32, bottom = 0, count = 0;
+  const limit = Math.floor(24+(edge-x1)*k);
+  for (let x=0; x<=limit; x++) {
+    let hits = 0;
+    if (x < limit) for (let r=1; r<31; r++) {
+      if (Math.abs(gray[r*64+x]-bg) < 60) continue;
+      if (!count) start = x;
+      count++; hits++;
+      top = Math.min(top,r); bottom = Math.max(bottom,r);
+    }
+    if (!hits && count) {
+      const w = x-start, height = bottom-top+1;
+      if (start >= 2 && start <= 44 && x >= 17 && w >= 2 && w <= 16 &&
+          height >= 3 && height <= 17 && count >= 8 && top >= 2 && bottom <= 29) {
+        return {...box,x1:edge,inkRight:Math.min(edge,x1+Math.max(0,x-24+3)/k)};
+      }
+      count = bottom = 0; top = 32;
+    }
+  }
+  return null;
+}
+
+// Strengthen small strokes lost to interpolation or JPEG compression. Work
+// only on the 48-pixel recognition strip, never on the original page.
+function sharpen(g, width) {
+  const patch = g.getImageData(0,0,width,48), d = patch.data;
+  const gray = new Float32Array(width*48);
+  for (let i=0; i<gray.length; i++) gray[i] = (d[4*i]+2*d[4*i+1]+d[4*i+2])/4;
+  for (let y=2; y<46; y++) for (let x=2; x<width-2; x++) {
+    const i = y*width+x, c = gray[i];
+    const avg = (gray[i-2]+gray[i+2]+gray[i-2*width]+gray[i+2*width])/4;
+    d[4*i] = d[4*i+1] = d[4*i+2] = c+(c-avg)*.6;
+  }
+  g.putImageData(patch,0,0);
+}
+
+const glyphs = line => line.words.flatMap(w => w.symbols);
+const han = ch => /\p{Script=Han}/u.test(ch);
+const foldMark = ch => /[，：；！？（）]/.test(ch) ? ch.normalize('NFKC') : ch;
+
+// A missing mark leaves unusually wide boxes on both sides of a gap. Reread
+// only suspicious lines, and require the recognizer to agree on the rest.
+async function readMarks(models, image, box, line, boxes) {
+  if (!line) return line;
+  const h = box.y1-box.y0, base = glyphs(line);
+  const gap = i => i > 0 && i < base.length && han(base[i-1].text) && han(base[i].text) &&
+    base[i].bbox.x1-base[i-1].bbox.x0 > 1.95*h;
+  const gaps = base.some((_,i) => gap(i));
+  const compact = line.text.replace(/\s/g,'');
+  const amount = /S\d+[,.]\d{2,3}(?!\d)/.test(compact);
+  const percent = /\d[:：]\d+[%％]/.test(compact);
+  const closed = /[。！？!?.,;:，；：]$/.test(line.text);
+  if (closed && !gaps && !amount && !percent) return line;
+  const wider = trailingInk(image,box,boxes);
+  if (!wider && !gaps && !amount && !percent) return line;
+  const area = wider || box;
+  const retry = (extra,filter) => {
+    const pad = h*extra;
+    return recognize(models,image,{...area,y0:Math.max(0,box.y0-pad),y1:Math.min(image.height,box.y1+pad)},false,area,filter);
+  };
+  const modes = [];
+  if (percent) modes.push([0,'contrast']);
+  if (amount) modes.push([.08]);
+  if (gaps) modes.push([.08,'sharp']);
+  if (wider && !closed) {
+    if (!percent) modes.push([0,'contrast']);
+    modes.push([0]);
+  }
+  for (const mode of modes) {
+    const next = await retry(...mode);
+    if (!next) continue;
+    const other = glyphs(next);
+    let i = 0, recovered = false, numeric = -1;
+    for (const [j,t] of other.entries()) {
+      if (i < base.length && foldMark(t.text) === foldMark(base[i].text)) { i++; continue; }
+      if (wider && !closed && i === base.length && j === other.length-1 &&
+          t.confidence >= 50 && /^[。！？，、；：!?.,;:]$/.test(t.text)) {
+        recovered = true;
+      } else if (gap(i) && han(other[j-1]?.text) && han(other[j+1]?.text) && t.confidence >= 60 && /^[、，：；]$/.test(t.text)) {
+        recovered = true;
+      } else if (amount && numeric < 0 && base[i]?.text === 'S' && t.text === '$' && t.confidence >= 80) {
+        numeric = j; i++;
+      } else if (percent && numeric < 0 && /[:：]/.test(base[i]?.text) && t.text === '.' &&
+                 t.confidence >= 90 && t.confidence > base[i].confidence) {
+        numeric = j; i++;
+      } else { i = -1; break; }
+    }
+    if (i !== base.length) continue;
+    if (numeric >= 0) {
+      // Protect identifiers and times. A symbol within a number needs both
+      // a matching format and a second reading at a different crop height.
+      const mark = other[numeric].text, money = mark === '$';
+      const tail = other.slice(numeric+1).map(t => t.text).join('');
+      if (money ? !/^\d+[,.]\d{2,3}(?!\d)/.test(tail) :
+          (!/\d/.test(other[numeric-1]?.text) || !/^\d+[%％]/.test(tail))) continue;
+      const check = money ? await retry(.04) : await retry(.08,'contrast');
+      if (!check || check.text.replace(/\D/g,'') !== next.text.replace(/\D/g,'')) continue;
+      const confirm = glyphs(check)[numeric];
+      if (!confirm || confirm.text !== mark || confirm.confidence < (money ? 60 : 90)) continue;
+      recovered = true;
+    }
+    if (recovered) {
+      if (wider) {
+        const last = other.at(-1).bbox;
+        const right = Math.min(last.x1,Math.max(wider.inkRight,last.x0+h*.1));
+        next.bbox.x1 = next.words.at(-1).bbox.x1 = last.x1 = right;
+        next.baseline.y1 += box.slope*(right-next.baseline.x1);
+        next.baseline.x1 = right;
+      }
+      return next;
+    }
+  }
+  return line;
 }
 
 self.onmessage = async ({data:{image,quick,vert,auto,margin}}) => {
@@ -226,7 +379,8 @@ self.onmessage = async ({data:{image,quick,vert,auto,margin}}) => {
       // A single vertical strip selected in horizontal mode still needs rotation
       // for recognition. Return one horizontal row per glyph at its original y.
       const stacked = !vert && box.y1-box.y0 > 1.5*(box.x1-box.x0);
-      const line = await readLine(models,image,box,vert || stacked,quick);
+      let line = await readLine(models,image,box,vert || stacked,quick);
+      if (!quick && !vert && !stacked) line = await readMarks(models,image,box,line,boxes);
       if (line && stacked) {
         for (const {symbols} of line.words) for (const symbol of symbols) {
           const {bbox,text,confidence} = symbol, {x0,x1,y0,y1} = bbox, y = y1-(y1-y0)*.2;

@@ -1,5 +1,6 @@
 // 文字辨識: drag a box; the PDF's own text comes out exactly, pictures of text (scans) are read by OCR
 // (horizontal Chinese + English, vertical Chinese); the result can be copied.
+import assert from 'node:assert/strict';
 import { launch, launchPath, TMP, ROOT } from './_env.mjs';
 import { createRequire } from 'module';
 import path from 'path';
@@ -100,7 +101,9 @@ await win.screenshot({path:TMP + '/ocr_vt.png'});
 await dragPdfBox(55, 412, 395, 482);
 r = await result();
 console.log('poor scan      ', JSON.stringify(r.text), '|', r.src);
-console.log('   read', score(r.text, '會議紀錄：本週五下午三點於二樓會議室舉行。請攜帶筆電與上月的報表（共12頁）。'), 'of the characters');
+const noisyText = '會議紀錄：本週五下午三點於二樓會議室舉行。請攜帶筆電與上月的報表（共12頁）。';
+console.log('   read', score(r.text, noisyText), 'of the characters');
+const noisyResult = r.text.replace(/\s/g, '');
 await win.screenshot({path:TMP + '/ocr_poor.png'});
 
 // the real-text box again, forced through OCR
@@ -110,3 +113,5 @@ console.log('real via OCR   ', JSON.stringify(r.text), '|', r.src, '| read', sco
 await win.keyboard.press('Escape'); await win.waitForTimeout(300);
 console.log('closed by Esc  ', await A(() => !document.querySelector('#ocrPanel') && !document.querySelector('.ocrmark')));
 await app.evaluate(({app}) => app.exit(0)).catch(() => {});
+
+assert.equal(noisyResult, noisyText);
