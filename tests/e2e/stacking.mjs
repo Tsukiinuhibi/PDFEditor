@@ -122,7 +122,7 @@ const panel = () => Ev(() => [...document.querySelectorAll('#p-layers .ly-row:no
 }));
 const marked = () => Ev(() => [...document.querySelectorAll('#p-layers .ly-obj.sel')].map(r => r.dataset.oid));
 const row = id => win.locator(`#p-layers .ly-obj[data-oid="${id}"]`);
-await win.click('[data-act="layers"]'); await win.waitForTimeout(900);
+await win.click('#side [data-tab="layers"]'); await win.waitForTimeout(900);
 let pn = await panel();
 check('the panel lists the objects without opening anything: 第 1 頁, 第 2 頁, 第 3 頁; on page 1 the topmost first',
   pn.length === 1 && pn[0].pages.map(p => p.h).join() === '第 1 頁,第 2 頁,第 3 頁' && JSON.stringify(pn[0].pages[0].ids) === JSON.stringify(await front(0)), {pn, front:await front(0)});

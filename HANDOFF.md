@@ -1,6 +1,6 @@
 # PDF 工作台（PDFEditor）交接文件
 
-這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新為 2026-12-23，目前開發版本為 **v4.37.7**。
+這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新為 2026-12-23，目前開發版本為 **v4.37.8**。
 
 ---
 
@@ -877,7 +877,14 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 - 朗讀在〔輔助工具 ▾〕（`showAidsMenu` 的 `data-v="read"`），Bates 只在〔輸出 ▾〕。
 - `studio.css`：`.viewer:focus-visible{outline:none}`。
 - 測試：`ui-polish.mjs`（Chromium＋替身）。這版在沒有 Electron 的環境製作，只跑了用 Chromium 的 8 支測試和 `pdf-decrypt.mjs`，需要 Electron 的測試沒有執行。
-- 檢查時另外發現、還沒做：視窗窄於約 890 px 時右側工具超出畫面且沒有提示；部分下拉選單和數字欄仍是系統樣式；左側搜尋面板沒有輸入框；復原／重做／複製頁按鈕偏小；圖層按鈕在左側和右上各有一個。
+- 檢查時另外發現的 4 項在 v4.37.8 完成（3.9.75）。
+
+### 3.9.75 介面整理之二：更多選單、欄位樣式、搜尋面板（v4.37.8）
+- **更多 ▾**：`hideUntilFits(bar, items)` 依序替放不下的按鈕加上 `.ovf`（隱藏），直到放得下。工具列由 `fitRibbon` 從最右邊開始收；檢視列由 `fitViewbar` 先走原本的 c1～c5，再依 `VB_MORE` 的順序收。`ResizeObserver` 看著兩條列和每個 `.grp`（▾ 按鈕的字會隨上次用的功能改變寬度）。`showMoreMenu` 用 `#toolMenu` 列出 `.ovf` 的按鈕，做的事和原按鈕一樣，▾ 按鈕的選單列在標題下（`MORE_HEADS`）。新增工具列按鈕會自動納入；檢視列要另外寫進 `VB_MORE`。
+- **欄位樣式**：`studio.css` 的 `:where(select, input…)` 是沒有權重的基本樣式，只影響沒有自己樣式的欄位。不要在這裡加 min-height，會把已有樣式的欄位（例如頁碼框）撐高。
+- **搜尋面板**：`#p-find` 固定有 `.fd-head`（`#fdQ`、`data-fd` 按鈕、`.fd-n`），結果畫在 `#fdList`。`#fdQ` 與 `#findQ` 內容同步；在面板輸入會把 `FIND.open` 設為 true，但不打開搜尋列。離開面板（`leaveFind`）時如果搜尋列沒開，就結束搜尋並清掉標示。輸入法選字中的 Enter、Esc 不處理。
+- 檢視列的圖層按鈕拿掉，測試改點 `#side [data-tab="layers"]`；`actions.layers` 還在。貼上頁改成一般的 `.rb`。
+- 測試：`ui-narrow.mjs`（Chromium＋替身）。`layers`、`layers-nested`、`layers-drag-undo`、`stacking`、`viewbar-narrow` 配合改過，但這版一樣沒有 Electron 環境，沒有執行；下次有環境時請先跑這五支和 `find.mjs`。
 
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
@@ -976,6 +983,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | compress-target | 壓到指定大小以下：本來就夠小 → 提示不壓；3 MB → 最好的畫質；0.8 MB → 貼近上限（85～100%）、顯示用了幾 %；記住大小；壓不到 → 改用每頁一張圖、仍要另存（Chromium＋替身）|
 | keep-password | 有密碼的 PDF 存檔保留開啟密碼：問一次、另存／直接儲存／壓縮都加密、不要密碼、權限密碼開的只能不要密碼、密碼不進 localStorage（Chromium＋替身＋真的 pdfcrypt.js）|
 | ui-polish | 浮水印選圖按鈕與檔名、文字欄寬度；頁面區沒有焦點框；選單分組、不重複、上次用的功能不變；朗讀在輔助工具（Chromium＋替身）|
+| ui-narrow | 600～1366 寬度工具列與檢視列不超出、更多 ▾ 的各項有作用；欄位沒有系統樣式；搜尋面板輸入與 Ctrl+F 同步；按鈕高度；圖層按鈕只有一個（Chromium＋替身）|
 | word-layout | 轉存 Word 保留原本版面：每行一個文字方塊、表格每格分開、樣式與顏色、斜放的字留在背景、頁面大小；LibreOffice 排版後每個字在 3 pt 內、像素相近；記住選擇、一般段落照舊 |
 | office-main | word.js 的 officeToPdf：種類、PowerPoint 與 Excel 腳本、副本、有密碼的 zip 格式直接說（權限保護檔、改名的舊檔不算）、程式忙碌的訊息、取消與逾時關掉對的程式（有視窗的不關）|
 | ocr | 文字辨識：PDF 文字一字不差、剪貼簿內容、乾淨掃描（橫書、直書）與低品質掃描的辨識率、強制影像辨識、Esc 關閉 |
@@ -1101,6 +1109,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | 4.35.0 | 工作台改版、工具搜尋、拍照掃描與辨識強化（見 3.9.65）|
 | 4.36.0 | PP-OCRv5 mobile 與 Tesseract 雙引擎（見 3.9.66）|
 | 4.37.0 | 框選原位改字與本機字型比對（見 3.9.67）|
+| 4.37.8 | 介面整理之二：更多選單、欄位樣式、搜尋面板（見 3.9.75）|
 | 4.37.7 | 介面整理：浮水印選圖、選單分組、焦點框（見 3.9.74）|
 | 4.37.6 | 模糊負金額的整筆複核與千分位逗號修正（見 3.9.73）|
 | 4.37.5 | 模糊金額的單字元複核（見 3.9.72）|

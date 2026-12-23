@@ -1,6 +1,6 @@
-// The view bar (page, zoom, view mode, aids, layers) never squashes its buttons into each other: as the window gets
-// narrower it drops the small labels, then shows icons only, group by group; if it still does not fit, the
-// mouse wheel scrolls it sideways.
+// The view bar (page, zoom, view mode, aids) never squashes its buttons into each other: as the window gets
+// narrower it drops the small labels, then shows icons only, group by group, and puts what still does not fit in
+// 更多 ▾ (ui-narrow.mjs); narrower than that, the mouse wheel scrolls it sideways.
 import { launch, TMP } from './_env.mjs';
 let failed = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? '✔' : '✘'} ${name}${detail !== '' ? '  ' + (typeof detail === 'string' ? detail : JSON.stringify(detail)) : ''}`); if (!ok) { failed++; process.exitCode = 1; } };
@@ -16,7 +16,7 @@ const bar = () => A(() => {
   const overlap = []; for (let k = 1; k < kids.length; k++) { const a = kids[k - 1].getBoundingClientRect(), b = kids[k].getBoundingClientRect(); if (b.left < a.right - .5) overlap.push((kids[k - 1].textContent.trim() || kids[k - 1].title).slice(0, 4) + '/' + (kids[k].textContent.trim() || kids[k].title).slice(0, 4)); }
   const shown = s => { const e = v.querySelector(s); return !!e && e.offsetParent !== null && e.getBoundingClientRect().width > 0 && getComputedStyle(e).display !== 'none'; };
   const labelShown = s => { const b = v.querySelector(s); return !!b && /[一-鿿]/.test(b.innerText); };
-  return {w:v.clientWidth, need:v.scrollWidth, squashed, overlap, lbl:shown('.lbl'), fitText:labelShown('[data-zoom="fit-width"]'), viewText:labelShown('[data-view="single"]'), layersText:labelShown('[data-act="layers"]')};
+  return {w:v.clientWidth, need:v.scrollWidth, squashed, overlap, lbl:shown('.lbl'), fitText:labelShown('[data-zoom="fit-width"]'), viewText:labelShown('[data-view="single"]'), aidsText:labelShown('#bAids')};
 });
 for (const w of [1500, 1100, 900]) {
   await size(w); await win.waitForTimeout(800);
@@ -28,7 +28,7 @@ for (const w of [1500, 1100, 900]) {
 }
 await size(1500); await win.waitForTimeout(800);
 const wide = await bar();
-check('wide: every label shows', wide.lbl && wide.fitText && wide.viewText && wide.layersText, wide);
+check('wide: every label shows', wide.lbl && wide.fitText && wide.viewText && wide.aidsText, wide);
 await size(900); await win.waitForTimeout(800);
 const narrow = await bar();
 check('narrow: labels dropped, icons only', !narrow.lbl && !narrow.fitText && !narrow.viewText, narrow);

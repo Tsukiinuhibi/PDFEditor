@@ -13,7 +13,7 @@ await win.click('#hint [data-s="mode"][data-v="rect"]'); await win.waitForTimeou
 await win.click('#hint .pchip[title="黃色"]').catch(() => {});
 await rectAt(80, 80, 150, 80);
 console.log('A', await anns());
-await win.click('[data-act="layers"]'); await win.waitForTimeout(800);
+await win.click('#side [data-tab="layers"]'); await win.waitForTimeout(800);
 console.log('rows0', await rows());
 await win.click('#p-layers [data-ly="add"]'); await win.waitForTimeout(2500);
 console.log('rows1', await rows());

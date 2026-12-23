@@ -37,7 +37,8 @@ html[data-theme=dark]{
 .ribbon:not(.icons-only) .rb{font-size:12px;min-width:40px;padding:4px;gap:4px;border-radius:8px}
 .ribbon:not(.icons-only) .rb.split{padding:0}
 .rb.split .sp-main{gap:4px}
-.ribbon .rs{font-size:11.5px;height:17px;padding:1px 6px}
+.ribbon .rs,.ribbon.icons-only .rs{height:26px}
+.ribbon .rs{font-size:11.5px;padding:1px 6px}
 .ribbon .rs svg.i{width:15px;height:15px}
 .ribbon .rb:not(:hover) svg,.ribbon .rs:not(:hover) svg{stroke:var(--glyph);stroke-width:1.75}
 .ribbon [data-amenu=savem],.ribbon [data-tool=extract],.ribbon [data-tool=ocr],.ribbon [data-amenu=insert],.ribbon [data-amenu=sign]{--glyph:var(--jade)}
@@ -47,7 +48,23 @@ html[data-theme=dark]{
 .ribbon .rb.on:not(:hover),.viewbar .vb.on:not(:hover){background:var(--seal-soft);color:var(--seal-ink);box-shadow:none;border-color:transparent}
 .viewbar{padding:5px 12px;gap:5px;background:var(--bar);border-color:var(--line)}
 .viewbar .sep{height:16px;margin:0 6px}
-.viewbar [data-act=layers]{margin-left:auto}
+.viewbar .more-btn{margin-left:auto}
+.ovf,.more-btn[hidden]{display:none!important}
+.ribbon .grp:has(+.more-btn){border-right:0}
+.ribbon:not(.icons-only) .more-btn.rb,.ribbon.icons-only .more-btn.rb{font-size:12px;min-width:52px}
+.ribbon:has(.ovf.on) .more-btn,.viewbar:has(.ovf.on) .more-btn{background:var(--seal-soft);color:var(--seal-ink)}
+/* a select, a text or number field without a style of its own (:where weighs nothing: any rule elsewhere wins) */
+:where(select,input:not([type]),input[type=text],input[type=number],input[type=password],input[type=search],input[type=url]){font:inherit;font-size:13px;color:var(--ink);background:var(--surface);border:1px solid var(--line2);border-radius:7px;padding:4px 7px}
+:where(input[type=number]){padding-right:3px}
+:where(input[type=color]){height:30px;width:44px;padding:3px;background:var(--surface);border:1px solid var(--line2);border-radius:7px;cursor:pointer}
+#toolMenu{max-height:calc(100vh - 165px)}
+.viewbar select{height:28px;padding:0 5px;font-size:12.5px}
+.fd-head{position:sticky;top:-12px;z-index:2;margin:-12px -10px 8px;padding:12px 10px 7px;background:var(--panel);border-bottom:1px solid var(--line)}
+.fd-row{display:flex;align-items:center;gap:4px}.fd-row+.fd-row{margin-top:5px;min-height:26px}
+.fd-row input{flex:1;min-width:0}
+.fd-n{flex:1;min-width:0;font-size:12px;color:var(--ink2)}
+.fd-row button{border:0;background:none;border-radius:6px;min-height:26px;padding:3px 7px;font:inherit;font-size:12px;color:var(--seal-ink);cursor:pointer;white-space:nowrap}
+.fd-row button:hover{background:#ffe066;color:#3d2a00}
 .side{width:232px;flex-direction:row;border-color:var(--line2)}
 .side .tabs{background:var(--paper);flex-direction:column;gap:4px;padding:10px 5px;border-right:1px solid var(--line);border-bottom:0;overflow:auto;scrollbar-width:none}
 .side .tab{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;width:43px;height:50px;gap:4px;border:0;border-radius:9px;font-size:11px;padding:0}
@@ -150,7 +167,6 @@ body:has(#tabbar.hide) #viewer{overflow:hidden}
  .ribbon .grp .btns{align-items:center}
  .ribbon .grp .rb{align-self:stretch;justify-content:center}
  .ribbon .grp .sp-main{justify-content:center}
- .ribbon .grp .rs{height:17px}
 }
 @media(max-width:990px){
  .viewbar{padding:4px 6px;gap:2px}

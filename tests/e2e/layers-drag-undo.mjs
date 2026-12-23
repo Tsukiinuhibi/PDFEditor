@@ -3,7 +3,7 @@ const { app, pdf: PDF } = await launch('ly3.pdf');
 const win = await app.firstWindow(); win.on('pageerror', e => console.log('PAGEERR', e.message)); win.on('console', m => { if (m.type() === 'error') console.log('CERR', m.text().slice(0, 300)); });
 await win.waitForTimeout(3500);
 await win.click('[data-view="single"]'); await win.waitForTimeout(500);
-await win.click('[data-act="layers"]'); await win.waitForTimeout(600);
+await win.click('#side [data-tab="layers"]'); await win.waitForTimeout(600);
 const rows = async () => JSON.stringify(await win.evaluate(() => [...document.querySelectorAll('#p-layers .ly-row')].map(r => [r.dataset.id, r.querySelector('.ly-name')?.textContent, r.querySelector('.ly-n')?.textContent, r.className.replace('ly-row', '').trim()])));
 // hide the virtual layer → materialises
 await win.click('#p-layers .ly-row[data-id="__v"] .ly-eye'); await win.waitForTimeout(2500);

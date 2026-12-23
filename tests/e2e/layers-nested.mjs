@@ -25,7 +25,7 @@ const { app } = await launchPath(file);
 const win = await app.firstWindow(); win.on('pageerror', e => console.log('PAGEERR', e.message)); win.on('console', m => { if (m.type() === 'error') console.log('CERR', m.text().slice(0, 300)); });
 await win.waitForTimeout(3500);
 await win.click('[data-view="single"]'); await win.waitForTimeout(500);
-await win.click('[data-act="layers"]'); await win.waitForTimeout(1000);
+await win.click('#side [data-tab="layers"]'); await win.waitForTimeout(1000);
 const A = win.evaluate.bind(win);
 // the panel as text: indentation by depth, (name) for a group, ~ hidden, # locked, * current
 const rows = () => A(() => [...document.querySelectorAll('#p-layers .ly-row:not(.base):not(.loose)')].map(r => '  '.repeat(+(r.style.getPropertyValue('--d') || 0)) +

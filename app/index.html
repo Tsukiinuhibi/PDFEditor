@@ -150,7 +150,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .viewbar.c2 [data-zoom] .vt{display:none}
 .viewbar.c3 [data-view] .vt,.viewbar.c3 .chk .vt{display:none}
 .viewbar.c3 .chk .vt2{display:inline}
-.viewbar.c4 #bAids .vt,.viewbar.c4 [data-act="layers"] .vt{display:none}
+.viewbar.c4 #bAids .vt{display:none}
 .viewbar.c5{gap:3px;padding:5px 6px}
 .viewbar.c5 .sep{margin:0 2px}
 .vb{height:28px;min-width:28px;padding:0 8px;display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid transparent;background:transparent;border-radius:6px;cursor:pointer;font-size:12.5px}
@@ -1092,8 +1092,8 @@ input.bm-ren{flex:1;min-width:0;font:inherit;margin-right:4px}
     <div class="rstack">
       <button class="rs" data-act="copyPages" data-need title="複製選取的頁面 (Ctrl+C)，可在任何分頁貼上"><i data-i="copy"></i>複製頁</button>
       <button class="rs" data-act="cutPages" data-need title="剪下選取的頁面 (Ctrl+X)"><i data-i="cut"></i>剪下頁</button>
-      <button class="rs" data-act="pastePages" data-need id="bPaste" title="貼上頁面到目前頁之後 (Ctrl+V)"><i data-i="paste"></i>貼上頁</button>
     </div>
+    <button class="rb" data-act="pastePages" data-need id="bPaste" title="貼上頁面到目前頁之後 (Ctrl+V)"><i data-i="paste"></i>貼上頁</button>
   </div><div class="cap">頁面</div></div>
   <div class="grp"><div class="btns">
     <button class="rb" data-tool="select" data-need title="選取 / 查看註解"><i data-i="select"></i>選取</button>
@@ -1115,6 +1115,7 @@ input.bm-ren{flex:1;min-width:0;font:inherit;margin-right:4px}
   <div class="grp"><div class="btns">
     <button class="rb split" data-amenu="sign" data-need title="簽署與附件：點按使用，點 ▾ 選擇（手寫簽名、數位簽章、附加檔案）"><span class="sp-main"></span><span class="sp-arr">▾</span></button>
   </div><div class="cap">簽署</div></div>
+  <button class="rb more-btn" data-more="ribbon" title="放不下的工具" hidden>更多 ▾</button>
 </div>
 
 <!-- view bar -->
@@ -1142,7 +1143,7 @@ input.bm-ren{flex:1;min-width:0;font:inherit;margin-right:4px}
   <label class="chk" title="只顯示單數頁或雙數頁（只改變檢視，不會改到檔案；列印、轉存仍是全部頁面）"><span class="vt">頁面</span><select id="pageFilter" data-need><option value="all">全部</option><option value="odd">單數頁</option><option value="even">雙數頁</option></select></label>
   <span class="sep"></span>
   <button class="vb" id="bAids" data-act="aids" data-need title="網格、輔助線、標尺與貼齊"><i data-i="gridI"></i><span class="vt">輔助工具</span> ▾</button>
-  <button class="vb" data-act="layers" data-need title="圖層面板：顯示／隱藏、鎖定、排列與管理圖層"><i data-i="layers"></i><span class="vt">圖層</span></button>
+  <button class="vb more-btn" data-more="viewbar" title="放不下的檢視選項" hidden>更多 ▾</button>
 </div>
 
 <div class="updbar" id="updBar"></div>
@@ -1156,7 +1157,7 @@ input.bm-ren{flex:1;min-width:0;font:inherit;margin-right:4px}
       <button class="tab" data-tab="images"><svg class="i" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM3 17l5-6 4 4 3-3 6 6M15 8h1"/></svg>圖片</button>
       <button class="tab" data-tab="anns"><svg class="i" viewBox="0 0 24 24"><path d="M4 4h16v13h-9l-5 4v-4H4zM8 9h8M8 12h4"/></svg>註解</button>
       <button class="tab" data-tab="atts"><svg class="i" viewBox="0 0 24 24"><path d="M18 11l-7 7a5 5 0 01-7-7l8-8a4 4 0 016 6l-8 8a2 2 0 01-3-3l7-7"/></svg>附件</button>
-      <button class="tab" data-tab="layers"><svg class="i" viewBox="0 0 24 24"><path d="M12 3L2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>圖層</button>
+      <button class="tab" data-tab="layers" title="圖層：顯示／隱藏、鎖定、排列與管理圖層"><svg class="i" viewBox="0 0 24 24"><path d="M12 3L2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>圖層</button>
       <button class="tab" data-tab="find"><svg class="i" viewBox="0 0 24 24"><path d="M15 15l6 6M17 10a7 7 0 11-14 0 7 7 0 0114 0"/></svg>搜尋</button>
     </div>
     <div class="panel on" id="p-thumbs"></div>
@@ -1165,7 +1166,11 @@ input.bm-ren{flex:1;min-width:0;font:inherit;margin-right:4px}
     <div class="panel" id="p-anns"></div>
     <div class="panel" id="p-atts"></div>
     <div class="panel" id="p-layers"></div>
-    <div class="panel" id="p-find"></div>
+    <div class="panel" id="p-find">
+      <div class="fd-head"><div class="fd-row"><input type="text" id="fdQ" placeholder="在這份文件裡搜尋" aria-label="在這份文件裡搜尋" spellcheck="false" autocomplete="off"><button data-fd="prev" title="上一筆（Shift+Enter）">▲</button><button data-fd="next" title="下一筆（Enter）">▼</button></div>
+        <div class="fd-row"><span class="fd-n"></span><button data-fd="stop" title="停止辨識其餘的掃描頁" hidden>停止辨識</button><button data-fd="more" title="大小寫、全字、掃描頁、取代（Ctrl+F）">選項與取代…</button></div></div>
+      <div id="fdList"></div>
+    </div>
   </aside>
   <div class="vwrap" id="vwrap"><canvas class="ruler h" id="rulerH"></canvas><canvas class="ruler v" id="rulerV"></canvas><div class="rcorner"></div>
   <div class="findbar" id="findBar" hidden>
@@ -1381,7 +1386,7 @@ const isTyping = e => { const t = e.target; return t && (t.tagName === 'INPUT' |
 let modalResolve = null;
 function openModal({title, body, buttons, width, onOpen}){
   if (modalResolve) { const r = modalResolve; modalResolve = null; r(undefined); }   // a window not answered, replaced by this one: as if cancelled
-  const ae = document.activeElement; if (ae && ae.closest && ae.closest('#findBar')) ae.blur();   // (typing goes to the window, not the find box under it)
+  const ae = document.activeElement; if (ae && ae.closest && ae.closest('#findBar,.fd-head')) ae.blur();   // (typing goes to the window, not the find box under it)
   const m = $('#modal'); m.style.width = width ? width + 'px' : '';
   m.innerHTML = `<div class="mh">${esc(title)}</div><div class="mb"></div><div class="mf"></div>`;
   const mb = m.querySelector('.mb');
@@ -2755,7 +2760,7 @@ async function hfMarkDoc(doc, o, seen, name){
 async function showPageMarks({settingsOnly = false} = {}){
   if (!S.pdf && !settingsOnly) { toast('請先開啟檔案'); return; }
   const L = hfLast(), opt = (v, t, cur) => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(t)}</option>`;
-  const body = document.createElement('div'); body.className = 'hf-dlg'; body.style.cssText = 'width:min(600px,86vw);display:grid;gap:10px';
+  const body = document.createElement('div'); body.className = 'hf-dlg'; body.style.cssText = 'width:min(650px,86vw);display:grid;gap:10px';
   body.innerHTML = `
     <div class="set-h" style="margin:0">頁碼</div>
     <div class="hf-row"><label class="set-opt"><input type="checkbox" id="hfNumOn"${L.numOn !== false ? ' checked' : ''}>加頁碼</label>
@@ -4721,7 +4726,7 @@ function showAidsMenu(){
     <button data-v="clear"${ng ? '' : ' disabled'}><span class="ck"></span>清除所有輔助線${ng ? `（${ng} 條）` : ''}</button>
     <hr><button data-v="read"><span class="ck"></span>${icon('speaker')}朗讀 PDF…</button>
     <div class="aid-tip">從標尺往頁面拖曳可建立輔助線；拖曳輔助線可移動，拖出頁面或雙擊即刪除。開啟「貼齊」時，框選與放置會自動對齊頁面邊緣、網格、輔助線與圖片邊緣。</div>`;
-  const b = $('#bAids').getBoundingClientRect();
+  const b = ($('#bAids').offsetParent ? $('#bAids') : $('#viewbar .more-btn')).getBoundingClientRect();   // (the button itself may be in 更多 ▾)
   m.style.display = 'block';
   m.style.left = Math.min(b.left, innerWidth - m.offsetWidth - 8) + 'px'; m.style.top = (b.bottom + 4) + 'px';
   m.onclick = e => {
@@ -7696,7 +7701,7 @@ const actions = {
   attach(){ $('#fAttach').click(); },
   prev(){ goPage(-1); }, next(){ goPage(1); },
   zoomIn(){ zoomTo(nextZoom(1)); }, zoomOut(){ zoomTo(nextZoom(-1)); },
-  sidebar(){ $('#side').classList.toggle('hide'); },
+  sidebar(){ leaveFind(); $('#side').classList.toggle('hide'); },
 };
 const STEPS = [10, 25, 33, 50, 67, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500, 600, 800];
 function nextZoom(dir){
@@ -11251,7 +11256,7 @@ function showToolMenu(btn, which){
   m.style.left = Math.min(r.left, innerWidth - m.offsetWidth - 8) + 'px'; m.style.top = (r.bottom + 2) + 'px';
   m.onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; m.style.display = 'none'; setTool(b.dataset.t); };
 }
-document.addEventListener('pointerdown', e => { const m = $('#toolMenu'); if (m.style.display === 'block' && !m.contains(e.target) && !e.target.closest('[data-menu],[data-amenu]')) m.style.display = 'none'; }, true);
+document.addEventListener('pointerdown', e => { const m = $('#toolMenu'); if (m.style.display === 'block' && !m.contains(e.target) && !e.target.closest('[data-menu],[data-amenu],[data-more]')) m.style.display = 'none'; }, true);
 /* buttons that gather a few related actions (加頁、旋轉、簽署): the main part repeats the one used last, ▾ lists them all */
 const ACTION_MENUS = {
   savem:[{act:'saveAsNew', ic:'save', label:'另存新檔', long:'另存新檔…（存成新的檔案，原檔不變）'}, {act:'saveOver', ic:'save', label:'儲存', long:'儲存（直接覆蓋原本的檔案，原檔會先備份）'}, {act:'compressPdf', ic:'save', label:'壓縮另存', long:'壓縮另存（輕量化：縮小檔案大小，另存新檔）…'}],
@@ -11320,6 +11325,41 @@ function showActionMenu(btn, m){
   const r = btn.getBoundingClientRect(); box.style.display = 'block';
   box.style.left = Math.min(r.left, innerWidth - box.offsetWidth - 8) + 'px'; box.style.top = (r.bottom + 2) + 'px';
   box.onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; box.style.display = 'none'; runActionItem(m, ACTION_MENUS[m][+b.dataset.k]); };
+}
+
+/* 更多 ▾: in a window too narrow for them, the buttons that do not fit are taken off the toolbar (from the right) and the
+   view bar (VB_MORE, in that order) and listed here, a ▾ button's own menu under a heading; each does what the hidden
+   button does. fitRibbon / fitViewbar decide, each time the bar or a button in it changes size */
+const MORE_HEADS = {openm:'開啟', savem:'存檔', output:'輸出', pageAdd:'頁面', rotate:'旋轉', insert:'插入', sign:'簽署與附件', markText:'文字標記', drawMenu:'繪圖'};
+const VB_MORE = ['#coverChk', '#pageFilter', '[data-view="two-continuous"]', '[data-view="two"]', '[data-zoom="actual"]', '[data-zoom="fit-page"]', '#bAids'];
+function hideUntilFits(bar, items){
+  const more = bar.querySelector('.more-btn'), fits = () => bar.scrollWidth <= bar.clientWidth + 1;
+  bar.querySelectorAll('.ovf').forEach(b => b.classList.remove('ovf')); more.hidden = true;
+  if (!bar.clientWidth || fits()) return;
+  more.hidden = false;
+  for (const b of items) { b.classList.add('ovf'); const g = b.closest('.grp'); if (g && !g.querySelector('.btns button:not(.ovf)')) g.classList.add('ovf'); if (fits()) break; }
+}
+function fitRibbon(){ const r = $('#ribbon'); hideUntilFits(r, [...r.querySelectorAll('.btns button')].reverse()); }
+function showMoreMenu(btn, which){
+  const box = $('#toolMenu'), key = 'more-' + which, bar = $('#' + which);
+  if (box.style.display === 'block' && box.dataset.w === key) { box.style.display = 'none'; return; }
+  const run = [], one = (svg, label, f, on = false, off = false) => { run.push(f); return `<button data-k="${run.length - 1}" class="${on ? 'on' : ''}"${off ? ' disabled' : ''}>${svg}${label}</button>`; };
+  const svgOf = b => (b.querySelector('svg') || {}).outerHTML || '';
+  let plain = '', subs = '';
+  for (const b of bar.querySelectorAll('button.ovf,label.ovf')) {
+    const m = b.dataset.amenu, w = b.dataset.menu;
+    if (m) subs += `<div class="hd">${MORE_HEADS[m]}</div>` + menuGroups(m).flatMap(g => g[1]).map(k => { const it = ACTION_MENUS[m][k]; return one(icon(it.ic), it.long, () => runActionItem(m, it), !!it.tool && it.tool === S.tool, b.disabled); }).join('');
+    else if (w) subs += `<div class="hd">${MORE_HEADS[w]}</div>` + TOOL_MENUS[w].map(t => one(icon(toolIcon(t)), toolLabel(t), () => setTool(t), t === S.tool, b.disabled)).join('');
+    else if (b.id === 'bAids') plain += one(svgOf(b), '輔助工具…', () => showAidsMenu(), false, b.disabled);
+    else if (b.contains($('#coverChk'))) { const c = $('#coverChk'); plain += one(icon('vTwo'), '封面單獨' + (c.checked ? ' ✓' : ''), () => c.click(), c.checked, c.disabled); }
+    else if (b.contains($('#pageFilter'))) { const f = $('#pageFilter'), names = {all:'顯示全部頁面', odd:'只看單數頁', even:'只看雙數頁'};
+      subs += '<div class="hd">顯示的頁面</div>' + [...f.options].map(x => one(icon('vSingle'), names[x.value], () => { f.value = x.value; f.dispatchEvent(new Event('change')); }, x.value === f.value, f.disabled || x.disabled)).join(''); }
+    else plain += one(svgOf(b), esc((b.querySelector('.vt') || b).textContent.trim()), () => b.click(), b.classList.contains('on'), b.disabled);
+  }
+  box.dataset.w = key; box.innerHTML = plain + subs;
+  const r = btn.getBoundingClientRect(); box.style.display = 'block';
+  box.style.left = Math.max(4, Math.min(r.left, innerWidth - box.offsetWidth - 8)) + 'px'; box.style.top = (r.bottom + 2) + 'px';
+  box.onclick = e => { const b = e.target.closest('[data-k]'); if (!b || b.disabled) return; box.style.display = 'none'; run[+b.dataset.k](); };
 }
 
 /* ====================================================================
@@ -14468,7 +14508,10 @@ function renderFontRows(el, results, sample){
 /* ====================================================================
    Sidebar
    ==================================================================== */
+// a search made in the 搜尋 panel (the bar not open) ends when the panel is left: its marks would stay with nothing to close them
+const leaveFind = () => { if (FIND.open && $('#findBar').hidden) closeFind(); };
 function showTab(t){
+  if (t !== 'find') leaveFind();
   $$('.tab').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
   $$('.panel').forEach(p => p.classList.toggle('on', p.id === 'p-' + t));
   $('#side').classList.remove('hide');
@@ -14477,7 +14520,7 @@ function showTab(t){
   if (t === 'atts') buildAttsPanel();
   if (t === 'marks') buildMarksPanel();
   if (t === 'layers') buildLayersPanel();
-  if (t === 'find') buildFindPanel();
+  if (t === 'find') { buildFindPanel(); if (S.pdf) $('#fdQ').focus({preventScroll:true}); }
   if (t === 'thumbs') updatePager();
 }
 $$('.tab').forEach(b => b.onclick = () => showTab(b.dataset.tab));
@@ -16226,8 +16269,9 @@ async function searchDoc(){
   } finally { if (FIND.scanSeq === seq) { FIND.scanNote = ''; if (seq === FIND.seq) paintFind(); } }   // (a newer search shows its own label)
 }
 function buildFindPanel(){
-  const p = $('#p-find'); if (!p || !p.classList.contains('on')) return;
-  if (!FIND.open || !FIND.q || !S.pdf) { p.innerHTML = '<div class="empty-note">按 Ctrl+F 輸入要找的字，符合的地方會列在這裡。</div>'; return; }
+  if (!$('#p-find').classList.contains('on')) return;
+  const p = $('#fdList'), q = $('#fdQ'); if (q.value !== FIND.q) q.value = FIND.q;
+  if (!FIND.open || !FIND.q || !S.pdf) { setFindLabel(''); p.innerHTML = '<div class="empty-note">在上面輸入要找的字，也可以按 Ctrl+F。符合的地方會列在這裡。</div>'; return; }
   if (!FIND.hits.length) { p.innerHTML = `<div class="empty-note">找不到「${esc(FIND.q)}」。</div>`; return; }
   let pg = -1;
   p.innerHTML = `<div class="fd-sum">「${esc(FIND.q)}」共 ${FIND.hits.length} 筆</div>` + FIND.hits.map((h, k) => {
@@ -16354,8 +16398,9 @@ function scheduleFind(ms = 150){ clearTimeout(FIND.timer); FIND.timer = setTimeo
 function setFindLabel(t){   // (while scans are read for this search, their progress stays at the end, and 〔停止辨識〕 shows)
   const live = !!FIND.scanNote && FIND.scanSeq === FIND.seq, n = $('#findN'), b = $('#findBar [data-fa="stopocr"]');
   const tail = !live && FIND.tailNote && FIND.tailSeq === FIND.seq ? FIND.tailNote : '';   // (stopped: how many scans were not read)
-  if (n) n.textContent = live ? (t ? t + ' · ' : '') + FIND.scanNote : tail ? (t ? t + ' · ' : '') + tail : t;
+  if (n) $('.fd-n').textContent = n.textContent = live ? (t ? t + ' · ' : '') + FIND.scanNote : tail ? (t ? t + ' · ' : '') + tail : t;
   if (b) b.hidden = !live;
+  const b2 = $('#p-find [data-fd="stop"]'); b2.hidden = !live; if (b) { b2.disabled = b.disabled; b2.textContent = b.textContent; }
 }
 function paintFind(){
   $$('.fhit').forEach(d => d.remove());
@@ -16392,6 +16437,7 @@ function openFind(){
   if (!S.pdf) return;
   const bar = $('#findBar'), q = $('#findQ'); FIND.open = true; bar.hidden = false;
   bar.querySelectorAll('[data-fo]').forEach(b => b.classList.toggle('on', !!FIND.opts[b.dataset.fo]));
+  if (q.value !== FIND.q) q.value = FIND.q || '';   // (typed in the 搜尋 panel)
   q.focus(); q.select();
   if (FIND.q) searchDoc();
 }
@@ -16405,13 +16451,26 @@ function closeFind(){
 }
 (() => {
   const bar = $('#findBar'), q = $('#findQ');
-  q.addEventListener('input', () => { FIND.q = q.value; FIND.ocrStopped = null; scheduleFind(250); });
-  q.addEventListener('keydown', e => {
-    if (progKey(e) || $('#mask').classList.contains('show')) return;   // (Ctrl+S / O / P: the program's, as everywhere; a window open over the bar has the keys)
-    e.stopPropagation();   // the app's own keys stay out of the box
-    if (e.key === 'Enter') { e.preventDefault(); clearTimeout(FIND.timer); FIND.q = q.value; if (FIND.done !== findKey()) searchDoc(); else stepFind(e.shiftKey ? -1 : 1); }
-    if (e.key === 'Escape') { e.preventDefault(); closeFind(); }
-    if (e.key === 'F3') { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1); }
+  // the bar's box and the 搜尋 panel's (fdQ): the same words in both. Typing in the panel searches without opening the bar
+  const pq = $('#fdQ');
+  for (const [box, other] of [[q, pq], [pq, q]]) {
+    const take = () => { FIND.q = other.value = box.value; if (S.pdf) FIND.open = true; };
+    box.addEventListener('input', () => { take(); FIND.ocrStopped = null; scheduleFind(250); });
+    box.addEventListener('keydown', e => {
+      if (progKey(e) || $('#mask').classList.contains('show')) return;   // (Ctrl+S / O / P: the program's, as everywhere; a window open over the bar has the keys)
+      e.stopPropagation();   // the app's own keys stay out of the box
+      if (e.isComposing) return;   // (Enter or Esc for the input method's own list)
+      if (box === pq && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.code === 'KeyF') { e.preventDefault(); openFind(); return; }
+      if (e.key === 'Enter') { e.preventDefault(); clearTimeout(FIND.timer); take(); if (FIND.done !== findKey()) searchDoc(); else stepFind(e.shiftKey ? -1 : 1); }
+      if (e.key === 'Escape') { e.preventDefault(); closeFind(); }
+      if (e.key === 'F3') { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1); }
+    });
+  }
+  $('.fd-head').addEventListener('click', e => {
+    const b = e.target.closest('[data-fd]'); if (!b) return; const k = b.dataset.fd;
+    if (k === 'more') openFind();
+    else if (k === 'stop') bar.querySelector('[data-fa="stopocr"]').click(), b.disabled = true, b.textContent = '停止中…';
+    else stepFind(k === 'next' ? 1 : -1);
   });
   // Enter replaces and keeps the box for the next one; after 〔取代〕 the focus stays on the button, so Ctrl+Z undoes the change
   $('#findR').addEventListener('keydown', e => {
@@ -17687,6 +17746,7 @@ async function makeSample(){
    Wiring
    ==================================================================== */
 document.addEventListener('click', e => {
+  const mo = e.target.closest('[data-more]'); if (mo) { showMoreMenu(mo, mo.dataset.more); return; }
   const am = e.target.closest('[data-amenu]'); if (am && !am.disabled) { if (e.target.closest('.sp-arr')) showActionMenu(am, am.dataset.amenu); else runActionItem(am.dataset.amenu, lastActOf(am.dataset.amenu)); return; }
   const mb = e.target.closest('[data-menu]'); if (mb && !mb.disabled) { if (e.target.closest('.sp-arr')) showToolMenu(mb, mb.dataset.menu); else setTool(lastToolOf(mb.dataset.menu)); return; }
   const b = e.target.closest('[data-act],[data-tool],[data-zoom],[data-view]'); if (!b || b.disabled) return;
@@ -18137,18 +18197,20 @@ $('#ribbon').addEventListener('wheel', wheelSideways, {passive:false});
 $('#viewbar').addEventListener('wheel', wheelSideways, {passive:false});
 $('#tabbar').addEventListener('wheel', wheelSideways, {passive:false});   // (many files open: the tabs scrolled with the wheel)
 // a narrow view bar drops its words step by step: the labels, then the zoom buttons', the view modes', the last two;
-// last of all it closes up the gaps
+// then it closes up the gaps, and last of all what still does not fit goes into 更多 ▾
 const VB_STEPS = ['c1', 'c2', 'c3', 'c4', 'c5'];
 function fitViewbar(){
-  const v = $('#viewbar'); v.classList.remove(...VB_STEPS);
+  const v = $('#viewbar'); v.classList.remove(...VB_STEPS); hideUntilFits(v, []); v.querySelector('.more-btn').hidden = true;
   for (const c of VB_STEPS) { if (v.scrollWidth <= v.clientWidth + 1) break; v.classList.add(c); }
+  hideUntilFits(v, VB_MORE.map(q => { const b = v.querySelector(q); return b.closest('label') || b; }));
 }
 new ResizeObserver(() => fitViewbar()).observe($('#viewbar'));
+{ const ro = new ResizeObserver(() => fitRibbon()); ro.observe($('#ribbon')); $$('#ribbon .grp').forEach(g => ro.observe(g)); }   // (a group: a ▾ button's words change with the last one used)
 // the bar above the pages (a tool's settings, a selected object's bar) appearing, changing or going: the pages scrolled by as
 // much, so they stay where they are on the screen (a double-click on an object lands where it was aimed)
 { const hint = $('#hint'); let hh = hint.offsetHeight;
   new ResizeObserver(() => { const h = hint.offsetHeight, d = h - hh; hh = h; if (d && S.pdf) viewer.scrollTop += d; }).observe(hint); }
-document.fonts.ready.then(fitViewbar);
+document.fonts.ready.then(() => { fitViewbar(); fitRibbon(); });
 
 /* ====================================================================
    版本記錄 (what's new): app/CHANGELOG.md, one section per version ("## PDF 工作台 vX.Y.Z"), newest first. Shown once
