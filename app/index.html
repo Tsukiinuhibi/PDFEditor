@@ -274,7 +274,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .guide.v{top:-14px;bottom:-14px;width:0;border-left:1px solid #00a3ff;cursor:col-resize}
 .guide.h::before{content:"";position:absolute;left:0;right:0;top:-5px;height:9px}
 .guide.v::before{content:"";position:absolute;top:0;bottom:0;left:-5px;width:9px}
-.guide:hover{border-color:#c8371d}
+.guide:hover{border-color:var(--seal)}
 .guide-ghost{position:fixed;z-index:96;pointer-events:none}
 .guide-ghost.h{height:0;border-top:1px dashed #00a3ff}
 .guide-ghost.v{width:0;border-left:1px dashed #00a3ff}
@@ -283,7 +283,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .snapline{position:absolute;pointer-events:none}
 .snapline.h{left:0;right:0;border-top:1px solid #e0279b}
 .snapline.v{top:0;bottom:0;border-left:1px solid #e0279b}
-.xsel{position:absolute;outline:2px solid var(--seal);background:rgba(200,55,29,.07);cursor:move;z-index:4;box-shadow:0 0 0 1px rgba(255,255,255,.8) inset}
+.xsel{position:absolute;outline:2px solid var(--seal);background:color-mix(in srgb,var(--seal) 7%,transparent);cursor:move;z-index:4;box-shadow:0 0 0 1px rgba(255,255,255,.8) inset}
 .xsel .h{position:absolute;width:12px;height:12px;background:#fff;border:2px solid var(--seal);border-radius:3px;margin:-6px 0 0 -6px}
 .xsel .h[data-d=n],.xsel .h[data-d=s]{cursor:ns-resize}
 .xsel .h[data-d=e],.xsel .h[data-d=w]{cursor:ew-resize}
@@ -365,6 +365,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
   .psheet:not(:last-child){break-after:page}
   .psheet img{display:block}
 }
+@media (max-width:820px){ .ex-grid{grid-template-columns:minmax(0,1fr)} .ex-pages{max-height:40vh} }
 .ex-h{font-weight:700;font-size:13px;margin-bottom:8px;color:var(--ink)}
 .ex-pages{max-height:min(62vh,640px);--tw:104px}
 .ex-fmts{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
@@ -420,7 +421,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .kcell:hover{border-color:var(--ink3)}
 .kcell.empty span{color:var(--ink3)}
 .kcell.rec{border-color:var(--seal);background:var(--tint);color:var(--seal-ink);animation:krec 1s ease-in-out infinite}
-@keyframes krec{50%{box-shadow:0 0 0 3px rgba(200,55,29,.18)}}
+@keyframes krec{50%{box-shadow:0 0 0 3px color-mix(in srgb,var(--seal) 18%,transparent)}}
 .kx{border:0;background:transparent;color:var(--ink3);cursor:pointer;font-size:15px;line-height:1;border-radius:4px;width:20px;height:20px}
 .kx:hover{background:var(--seal-soft);color:var(--seal-ink)}
 .tool-note .annhit.txt{display:block}
@@ -433,7 +434,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .nhd .ndt{flex:1;text-align:right;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nhd button{border:0;background:transparent;cursor:pointer;width:22px;height:22px;border-radius:50%;flex:none;font-size:13px;line-height:1;color:#4a4500}
 .nhd .nx{background:#fff7a8;border:1px solid #8a7f00;font-size:15px;font-weight:700}
-.nhd button:hover{background:#fff;color:#c8371d}
+.nhd button:hover{background:#fff;color:var(--seal)}
 .nhd .nau{width:auto;height:24px;max-width:150px;border-radius:5px;padding:0 4px 0 6px;display:flex;align-items:center;gap:3px;font-weight:600;font-size:13px;color:#2b2a00;border:1px solid transparent}
 .nhd .nau:hover{background:#fff7a8;color:#2b2a00;border-color:#b8ac00}
 .nhd .nau-n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -491,9 +492,10 @@ svg.dsvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;ov
 .doc-options{display:grid;gap:14px;width:min(445px,80vw);line-height:1.55}
 .doc-options>label{display:flex;align-items:center;gap:10px}
 .doc-options input[type=number],.doc-options input[type=text],.doc-options select{min-width:0;flex:1;padding:6px 9px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:inherit}
-.doc-options input[type=file]{display:block;min-width:0;max-width:80%;color:inherit}
-.doc-options input::file-selector-button{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
-.doc-options input::file-selector-button:hover{background:#ffdf73;color:#222}
+.btn.file-pick{min-height:32px;padding:5px 12px;font-size:12.5px;flex:none}
+.file-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;color:var(--ink3)}
+.file-name.has{color:var(--ink)}
+.file-row{display:flex;align-items:center;gap:8px}
 .doc-options [role=status]{overflow-wrap:anywhere;max-height:24vh;overflow:auto}
 .doc-options small{color:var(--ink2);font-size:12px}
 .toolmenu button svg.i{width:17px;height:17px}
@@ -705,9 +707,9 @@ html[data-theme="dark"] .fi-pct{color:#7fb3ff}
 html[data-theme="dark"] .fi-hint{color:#f2a65a}
 .tool-hand .page{cursor:grab}
 
-.imgbox{position:absolute;display:none;border:2px solid var(--seal);background:rgba(200,55,29,.10);cursor:pointer;border-radius:2px}
+.imgbox{position:absolute;display:none;border:2px solid var(--seal);background:color-mix(in srgb,var(--seal) 10%,transparent);cursor:pointer;border-radius:2px}
 .imgbox span{position:absolute;left:-2px;top:-20px;background:var(--seal);color:#fff;font-size:11px;padding:1px 6px;border-radius:3px 3px 0 0;white-space:nowrap}
-.imgbox:hover{background:rgba(200,55,29,.22)}
+.imgbox:hover{background:color-mix(in srgb,var(--seal) 22%,transparent)}
 .tool-extract .imgbox{display:block}
 .tab-ghost{position:fixed;z-index:120;pointer-events:none;padding:5px 10px;border-radius:6px;background:var(--surface);color:var(--ink);border:1px solid var(--line);box-shadow:0 6px 18px rgba(0,0,0,.2);font-size:12.5px;white-space:nowrap;max-width:60vw;overflow:hidden;text-overflow:ellipsis}
 .tab-ghost.out{background:#1c64d9;color:#fff;border-color:#1c64d9}
@@ -731,10 +733,10 @@ html[data-theme="dark"] .fi-hint{color:#f2a65a}
 .ff-row label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ff-row textarea{min-height:54px;resize:vertical}
 .tool-select .annhit{display:block}
-.annhit:hover{outline:2px solid rgba(200,55,29,.55);outline-offset:1px}
+.annhit:hover{outline:2px solid color-mix(in srgb,var(--seal) 55%,transparent);outline-offset:1px}
 .annhit.noap{background:#ffd43b;border:1px solid #b38600;width:18px!important;height:18px!important;border-radius:3px}
 .annhit.sig{outline:1.5px dashed var(--ok)}
-.draft{position:absolute;border:1.5px dashed var(--seal);background:rgba(200,55,29,.08);pointer-events:none}
+.draft{position:absolute;border:1.5px dashed var(--seal);background:color-mix(in srgb,var(--seal) 8%,transparent);pointer-events:none}
 .draft.hl{border:0;background:rgba(255,212,59,.45);mix-blend-mode:multiply}
 
 .tip{position:fixed;z-index:60;max-width:280px;background:#22262b;color:#fff;padding:7px 10px;border-radius:7px;font-size:12px;line-height:1.55;pointer-events:none;box-shadow:0 6px 20px rgba(0,0,0,.25);white-space:pre-wrap;display:none}
@@ -785,7 +787,7 @@ kbd{font-family:inherit;background:var(--surface);border:1px solid var(--line2);
 .field label,.flab{font-size:12px;color:var(--ink2)}
 .field input[type=text],.field input[type=password],.field input[type=number],.field textarea,.field select{font:inherit;border:1px solid var(--line2);border-radius:7px;padding:7px 9px;font-size:13.5px;background:var(--surface)}
 .field textarea{resize:vertical;min-height:90px}
-.field input:focus,.field textarea:focus,.field select:focus{outline:2px solid rgba(200,55,29,.25);border-color:var(--seal)}
+.field input:focus,.field textarea:focus,.field select:focus{outline:2px solid color-mix(in srgb,var(--seal) 25%,transparent);border-color:var(--seal)}
 .frow{display:flex;gap:10px}
 .frow>.field{flex:1}
 .radio{display:flex;gap:8px;align-items:flex-start;padding:9px 10px;border:1px solid var(--line2);border-radius:8px;margin-bottom:8px;cursor:pointer}
@@ -820,6 +822,7 @@ kbd{font-family:inherit;background:var(--surface);border:1px solid var(--line2);
 
 /* toast & busy */
 .toasts{position:fixed;bottom:40px;left:50%;transform:translateX(-50%);z-index:90;display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none}
+body:has(.ctx[style*="display: block"]) .toasts{z-index:69}   /* (an open menu is in front of the notices, not under them) */
 .toast{background:#22262b;color:#fff;padding:8px 16px;border-radius:20px;font-size:12.5px;box-shadow:0 6px 18px rgba(0,0,0,.2);animation:tin .2s ease-out}
 .toast.err{background:var(--seal-ink)}
 @keyframes tin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
@@ -1279,6 +1282,16 @@ const FONT = '"PDFE Sans","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans
 const ICONS = {
   tick:'M4 12l5 6L21 5',
   speaker:'M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14',
+  star:'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z',
+  clock:'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3.5 2',
+  often:'M4 20.5h16M6.5 17v-4M12 17V5M17.5 17V9',
+  newWin:'M3 8.5h13v11H3zM3 12h13M8 5h13v10.5',
+  camera:'M4 8h3.5L9 5.5h6L16.5 8H20a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM12 10a3.3 3.3 0 1 0 0 6.6a3.3 3.3 0 1 0 0-6.6',
+  idCard:'M3 5.5h18v13H3zM8.2 9a1.8 1.8 0 1 0 0 3.6a1.8 1.8 0 1 0 0-3.6M5.4 15.8q2.8-2.4 5.6 0M14 10h4M14 13.5h4',
+  info:'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 11v5.5M12 7.6h.01',
+  docInfo:'M6 3h8l4 4v14H6zM14 3v4h4M9 11.5h6M9 15h6',
+  compare:'M3.5 4.5h7v15h-7zM13.5 4.5h7v15h-7zM6 8.5h2M6 12h2M16 8.5h2M16 12h2',
+  wrench:'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z',
   open:'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   save:'M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14',
   link:'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
@@ -1370,6 +1383,7 @@ const viewer = $('#viewer'), pagesEl = $('#pages');
 function toast(msg, kind){
   [...$('#toasts').children].filter(x => x.textContent === msg).forEach(x => x.remove());   // (already showing — e.g. a font notice for every line of a replace all: the newer one takes its place)
   const t = document.createElement('div'); t.className = 'toast' + (kind === 'err' ? ' err' : ''); t.textContent = msg;
+  if (kind === 'hint') { $$('.toast.hintmsg').forEach(x => x.remove()); t.classList.add('hintmsg'); }   // (tools changed quickly: only the last one's)
   $('#toasts').appendChild(t); setTimeout(() => t.remove(), kind === 'long' ? 6500 : kind === 'err' ? 4200 : 2400);
 }
 let busyT = 0;
@@ -1383,12 +1397,13 @@ function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','
 function fmtSize(n){ return n < 1024 ? n + ' B' : n < 1048576 ? (n/1024).toFixed(1) + ' KB' : (n/1048576).toFixed(2) + ' MB'; }
 const isTyping = e => { const t = e.target; return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable); };
 
-let modalResolve = null;
+let modalResolve = null, modalFrom = null;   // modalFrom: what had the focus before the window, given it back when it closes
 function openModal({title, body, buttons, width, onOpen}){
   if (modalResolve) { const r = modalResolve; modalResolve = null; r(undefined); }   // a window not answered, replaced by this one: as if cancelled
-  const ae = document.activeElement; if (ae && ae.closest && ae.closest('#findBar,.fd-head')) ae.blur();   // (typing goes to the window, not the find box under it)
+  const ae = document.activeElement; if (ae && ae.closest && ae.closest('#findBar,.fd-head')) ae.blur(); else if (ae && !$('#modal').contains(ae)) modalFrom = ae;   // (typing goes to the window, not the find box under it)
   const m = $('#modal'); m.style.width = width ? width + 'px' : '';
-  m.innerHTML = `<div class="mh">${esc(title)}</div><div class="mb"></div><div class="mf"></div>`;
+  m.tabIndex = -1; m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); m.setAttribute('aria-labelledby', 'modalTitle');
+  m.innerHTML = `<div class="mh" id="modalTitle">${esc(title)}</div><div class="mb"></div><div class="mf"></div>`;
   const mb = m.querySelector('.mb');
   if (typeof body === 'string') mb.innerHTML = body; else if (body) mb.appendChild(body);
   const mf = m.querySelector('.mf');
@@ -1406,9 +1421,20 @@ function openModal({title, body, buttons, width, onOpen}){
     });
     $('#mask').classList.add('show');
     onOpen && onOpen(mb, mf);
+    // the keys go to the window: into its first field when that is one to type in, else to the window itself (Tab: its first control)
+    if (!m.contains(document.activeElement)) {
+      const f = [...mb.querySelectorAll('input:not([type=file]),select,textarea')].find(x => !x.disabled && !x.readOnly && x.getClientRects().length);
+      const typed = f && f.matches('textarea,input:not([type]),input[type=text],input[type=number],input[type=password],input[type=search],input[type=url]');
+      (typed ? f : m).focus({preventScroll:true}); if (typed && f.select) { f.select(); mb.scrollTop = 0; }   // (selecting its words scrolls to it: the window still starts at its top)
+    }
   });
 }
-function closeModal(v){ $('#mask').classList.remove('show'); const r = modalResolve; modalResolve = null; r && r(v); }
+function closeModal(v){
+  const at = document.activeElement, from = modalFrom; modalFrom = null;
+  $('#mask').classList.remove('show');
+  if (at && $('#modal').contains(at)) { if (from && from !== document.body && from.isConnected && from.getClientRects().length) from.focus({preventScroll:true}); else at.blur(); }
+  const r = modalResolve; modalResolve = null; r && r(v);
+}
 $('#mask').addEventListener('pointerdown', e => { if (e.target.id === 'mask' && !S.exporting) closeModal(undefined); });
 function confirmDlg(title, msg, okLabel = '確定'){ return openModal({title, body:`<div style="max-width:380px">${esc(msg)}</div>`, buttons:[{label:'取消', value:false},{label:okLabel, value:true, primary:true}]}).then(v => !!v); }
 
@@ -2834,7 +2860,7 @@ async function showSplit(){
   let dir = await DESK.exportImages.defaultDir(S.handle && S.handle.path, null);
   const body = document.createElement('div'); body.style.cssText = 'width:min(520px,84vw);display:grid;gap:10px';
   body.innerHTML = `<div>「${esc(S.name)}」共 ${n} 頁，分割成幾個檔案：</div>
-    <label class="set-opt"><input type="radio" name="spm" id="spEvery" checked> 每 <input type="number" id="spN" min="1" max="${n}" value="${Math.min(n, 10)}" style="width:64px"> 頁一個檔案</label>
+    <label class="set-opt"><input type="radio" name="spm" id="spEvery" checked> 每 <input type="number" id="spN" min="1" max="${n}" value="${n > 10 ? 10 : Math.ceil(n / 2)}" style="width:64px"> 頁一個檔案</label>
     <label class="set-opt"><input type="radio" name="spm" id="spEach"> 每一頁各一個檔案</label>
     <label class="set-opt"><input type="radio" name="spm" id="spRanges"> 依範圍：<input id="spR" class="ex-in" placeholder="例如 1-3, 4-6, 7-" style="width:200px"></label>
     <div class="note">檔名會加上頁碼，例如「${esc(base)}_第1-3頁.pdf」；同名的檔案不會被覆蓋。書籤、表單欄位和圖層不會帶到分割後的檔案。</div>
@@ -4323,7 +4349,7 @@ function setTool(t){
     h.classList.add('styl');
     h.innerHTML = `<b class="sb-t" title="${esc(HINTS[t])}">${icon('text')}文字方塊</b><span class="sb-q" title="${esc(HINTS[t])}">?</span><span class="sb-row">${textBarHTML()}</span><span class="sp"></span><button data-h="done" title="回到選取工具（Esc，或在頁面空白處按右鍵）">完成 (Esc)</button>`;
     h.classList.add('show');
-    if (S.lastHintTool !== t) { S.lastHintTool = t; toast(HINTS[t]); }
+    if (S.lastHintTool !== t) { S.lastHintTool = t; toast(HINTS[t], 'hint'); }
     return;
   }
   if (t === 'image') {
@@ -4335,7 +4361,7 @@ function setTool(t){
     const sw = toolSwitcher(t);
     h.innerHTML = `${sw || `<b class="sb-t" title="${esc(HINTS[t])}">${icon(DRAW_TOOLS[t].ic)}${DRAW_TOOLS[t].label}</b>`}<span class="sb-q" title="${esc(HINTS[t])}">?</span><span class="sb-row">${DRAW_TOOLS[t].measure ? measureBarHTML() : ''}${styleBar(t)}</span><span class="sp"></span><button data-h="done" title="回到選取工具（Esc，或在頁面空白處按右鍵）">完成 (Esc)</button>`;
     h.classList.add('show');
-    if (S.lastHintTool !== t) { S.lastHintTool = t; toast(HINTS[t]); }
+    if (S.lastHintTool !== t) { S.lastHintTool = t; toast(HINTS[t], 'hint'); }
     if (t === 'stamp') { let picked = false; try { picked = !!localStorage.getItem('pdfeditor.stamp.v1'); } catch (_) {} if (!picked) setTimeout(openStampPicker, 0); }
     if (t === 'stamp') ensureStampFont().then(() => { const c = $('#stampCur'); if (c) { const {canvas} = drawStamp(STAMP_SEL, 2); canvas.style.height = '26px'; c.innerHTML = ''; c.appendChild(canvas); } });
     return;
@@ -4408,6 +4434,37 @@ new ResizeObserver(() => {
   scheduleRender(80);
 }).observe(viewer);
 
+/* keys in the ▾ menus (and 更多, 輔助工具): ↑ ↓ Home End go through the items, Enter takes one, Esc closes the menu and goes
+   back to its button (↓ there opens it again); another key closes it, then does what it does. In a window, Tab goes round
+   its own fields, never to the page under it */
+let menuBtn = null;   // the button the open menu came from
+document.addEventListener('pointerdown', e => { const b = e.target.closest && e.target.closest('[data-amenu],[data-menu],[data-more],#bAids,[data-an="export"]'); if (b) menuBtn = b; }, true);
+window.addEventListener('keydown', e => {
+  const m = [$('#toolMenu'), $('#aidMenu')].find(x => x.style.display === 'block'), at = document.activeElement, stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+  if (!m) {
+    const b = e.key === 'ArrowDown' && at && at.matches('#ribbon [data-amenu],#ribbon [data-menu],[data-more],#bAids') && !$('#mask').classList.contains('show') && at;
+    if (b) { stop(); menuBtn = b; (b.querySelector('.sp-arr') || b).click(); const x = $$('#toolMenu button:not(:disabled),#aidMenu button:not(:disabled)').find(y => y.offsetParent); if (x) x.focus(); return; }
+    if (e.key === 'Tab' && $('#mask').classList.contains('show')) {
+      const w = $('#modal'), all = [...w.querySelectorAll('button,input,select,textarea,a[href],[tabindex="0"]')].filter(x => !x.disabled && x.tabIndex >= 0 && x.getClientRects().length);
+      if (!all.length) { stop(); w.focus(); return; }
+      if (at && at.closest('.ctx,#cpMenu,#fontMenu')) return;   // (a menu of the window's own)
+      const first = all[0], last = all[all.length - 1], out = !w.contains(at);
+      // (radio buttons of one name are one stop: the last stop may be any of them)
+      const same = (a, b) => a === b || (a && a.type === 'radio' && b.type === 'radio' && a.name === b.name);
+      if (e.shiftKey ? out || at === w || same(at, first) : out || same(at, last)) { stop(); (e.shiftKey ? last : first).focus(); }
+    }
+    return;
+  }
+  if (/^(Shift|Control|Alt|Meta)$/.test(e.key)) return;
+  const close = () => { m.style.display = 'none'; };
+  if (e.key === 'Escape') { stop(); close(); if (menuBtn && menuBtn.offsetParent) menuBtn.focus(); return; }
+  if (at && at.tagName === 'SELECT' && m.contains(at)) return;
+  const items = [...m.querySelectorAll('button:not(:disabled)')], k = items.indexOf(at), go = {ArrowDown:k + 1, ArrowUp:k < 0 ? items.length - 1 : k - 1, Home:0, End:items.length - 1}[e.key];
+  if (go !== undefined) { stop(); const x = items[(go + items.length) % items.length]; if (x) x.focus(); return; }
+  if (e.key === 'Tab' && m.id === 'aidMenu' && m.contains(at)) return;
+  if ((e.key === 'Enter' || e.key === ' ') && k >= 0) { stop(); at.click(); return; }
+  close();
+}, true);
 window.addEventListener('keydown', e => {
   if ($('#mask').classList.contains('show')) {
     if (e.key === 'Escape' && !S.exporting && !capture) closeModal(undefined);
@@ -4693,7 +4750,7 @@ function paintRulers(){
     // mouse position
     if (rulerPtr) {
       const v = horiz ? rulerPtr.x - vr.left : rulerPtr.y - vr.top;
-      g.strokeStyle = '#c8371d'; g.beginPath();
+      g.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--seal').trim() || '#1767cc'; g.beginPath();
       if (horiz) { g.moveTo(v + .5, 0); g.lineTo(v + .5, T); } else { g.moveTo(0, v + .5); g.lineTo(T, v + .5); } g.stroke();
     }
   };
@@ -5495,6 +5552,8 @@ async function openExportImages(format){
   const $b = q => body.querySelector(q);
   // ---- page grid (the pages of file F; rebuilt when another file's name is clicked)
   const grid = $b('#exGrid'); let cards = [], obs = null;
+  // (the list of pages itself is scrolled, never the window round it)
+  const showCur = () => { const c = cards[F.current]; if (c) { const g = grid.getBoundingClientRect(), r = c.getBoundingClientRect(); grid.scrollTop += r.top + r.height / 2 - g.top - g.height / 2; } };
   const picked = () => { if (F.sel.size) F.on = true; refresh(); };   // (pages chosen for a file that is not checked: it is checked, not left out)
   const thumbs = new Map();   // other files' small pictures: this dialog's own cache, gone with it
   const thumbOf = (f, i) => {
@@ -5552,7 +5611,7 @@ async function openExportImages(format){
       if (!e.target.closest('.nm')) return;
       const f = files[+e.target.closest('.ex-file').dataset.f]; if (f === F) return;
       F = f; last = -1; buildGrid(); refresh();
-      setTimeout(() => cards[F.current] && cards[F.current].scrollIntoView({block:'center'}), 30);
+      setTimeout(showCur, 30);
     });
   }
   // ---- settings
@@ -5695,7 +5754,7 @@ async function openExportImages(format){
       });
       return jobs.length ? jobs : undefined;
     }}],
-    onOpen:(mb, mf) => { okBtn = mf.querySelector('#exOk'); refresh(); setTimeout(() => cards[F.current] && cards[F.current].scrollIntoView({block:'center'}), 30); }});
+    onOpen:(mb, mf) => { okBtn = mf.querySelector('#exOk'); refresh(); setTimeout(showCur, 30); }});
   if (obs) obs.disconnect();
   thumbs.clear();
   if (!res) return;
@@ -6796,15 +6855,27 @@ function showNoteMenu(e, i, a){
 /* Document tools. Keep all changes (including creating a separate document) behind mutate. */
 const PAPER_PT = {A3:[841.89,1190.55], A4:[595.28,841.89], A5:[419.53,595.28], Letter:[612,792], Legal:[612,1008]};
 const rangeField = () => '<label class="hf-row">頁面 <input name="range" type="text" placeholder="全部，或輸入 1-3、5" style="flex:1"></label>';
+// a file field: the input itself is hidden (every file input is); a button in the app's look opens it, the name of the file beside it
+function dressFiles(box){
+  box.querySelectorAll('input[type=file]').forEach(inp => {
+    const b = document.createElement('button'), t = document.createElement('span'), none = inp.multiple ? '還沒有選檔案（可以一次選多個）' : '還沒有選檔案';
+    b.type = 'button'; b.className = 'btn file-pick'; b.textContent = '選擇檔案…'; t.className = 'file-name'; t.textContent = none;
+    b.onclick = () => inp.click();
+    inp.addEventListener('change', () => { const f = [...inp.files]; t.textContent = !f.length ? none : f.length === 1 ? f[0].name : `已選 ${f.length} 個檔案`; t.title = f.map(x => x.name).join('\n'); t.classList.toggle('has', !!f.length); });
+    inp.before(b, t);   // (before it: in a <label>, a click on the words goes to the button)
+  });
+}
 async function toolDialog(title, html, label, setup){
   const form = document.createElement('form');
-  form.className = 'doc-options'; form.innerHTML = html;
+  form.className = 'doc-options'; form.innerHTML = html; dressFiles(form);
   const ocrLink=form.querySelector('[data-go-ocr]');
   if(ocrLink) ocrLink.onclick=()=>closeModal('recognize');
   form.onsubmit = e => { e.preventDefault(); $('#modal .pri').click(); };
   const version = S.version;
   const ok = await openModal({title, body:form, onOpen:() => setup?.(form),
     buttons:[{label:'取消', value:false}, {label, primary:true, handler:() => {
+      const miss = [...form.querySelectorAll('input[type=file][required]')].find(x => !x.files.length);   // (hidden: the browser cannot point at it)
+      if (miss) { const n = miss.parentElement.firstChild; toast(`請先選擇檔案（${(n && n.nodeType === 3 && n.data.trim()) || '檔案'}）`, 'err'); miss.parentElement.querySelector('.file-pick').focus(); return; }
       if (!form.reportValidity()) return;
       const range = form.elements.namedItem('range');
       if (range) {
@@ -11261,13 +11332,13 @@ document.addEventListener('pointerdown', e => { const m = $('#toolMenu'); if (m.
 const ACTION_MENUS = {
   savem:[{act:'saveAsNew', ic:'save', label:'另存新檔', long:'另存新檔…（存成新的檔案，原檔不變）'}, {act:'saveOver', ic:'save', label:'儲存', long:'儲存（直接覆蓋原本的檔案，原檔會先備份）'}, {act:'compressPdf', ic:'save', label:'壓縮另存', long:'壓縮另存（輕量化：縮小檔案大小，另存新檔）…'}],
   insert:[{tool:'image', ic:'insImg', label:'插入圖片', long:'插入圖片…（也可以把圖片檔拖到頁面上）'}, {tool:'link', ic:'link', label:'連結', long:'連結（網址、本文件的頁面、電子郵件）'}, {act:'imageUrl', ic:'web', label:'網址圖片', long:'從網址插入圖片…'}],   // (new items at the end: the last action is kept by its place)
-  openm:[{act:'open', ic:'open', label:'開啟', long:'開啟檔案…（Ctrl+O）'}, {act:'favorites', ic:'open', label:'我的最愛', long:'我的最愛（自己選的檔案，點一下就打開）…'}, {act:'frequent', ic:'open', label:'常用文件', long:'常用文件（最常開的檔案）…'}, {act:'recent', ic:'open', label:'最近開啟', long:'最近開啟的檔案…'}, {act:'newWindow', ic:'open', label:'新視窗', long:'開新視窗（分頁也可以拉出來成為新視窗，左右並排對照）'}, {act:'imagesToPdf', ic:'insImg', label:'圖片轉PDF', long:'用圖片建立 PDF…'}, {act:'compare', ic:'open', label:'比對版本', long:'和另一個版本比對…'}, {act:'openUrl', ic:'web', label:'從網址', long:'從網址開啟…（Ctrl+Shift+O）'}, {act:'fileInfo', ic:'image', label:'檔案資訊', long:'檔案資訊（開啟花的時間、圖片格式）…'},
-    {act:'idCopy', ic:'insImg', label:'證件影本', long:'證件影本（正反面排在 A4）…'},
-    {act:'properties', ic:'image', label:'文件屬性', long:'文件屬性與清除隱藏資料…'},
-    {act:'repair', ic:'pageIns', label:'修復 PDF', long:'修復 PDF（重建交叉參照表）…'},
+  openm:[{act:'open', ic:'open', label:'開啟', long:'開啟檔案…（Ctrl+O）'}, {act:'favorites', ic:'star', label:'我的最愛', long:'我的最愛（自己選的檔案，點一下就打開）…'}, {act:'frequent', ic:'often', label:'常用文件', long:'常用文件（最常開的檔案）…'}, {act:'recent', ic:'clock', label:'最近開啟', long:'最近開啟的檔案…'}, {act:'newWindow', ic:'newWin', label:'新視窗', long:'開新視窗（分頁也可以拉出來成為新視窗，左右並排對照）'}, {act:'imagesToPdf', ic:'insImg', label:'圖片轉PDF', long:'用圖片建立 PDF…'}, {act:'compare', ic:'compare', label:'比對版本', long:'和另一個版本比對…'}, {act:'openUrl', ic:'web', label:'從網址', long:'從網址開啟…（Ctrl+Shift+O）'}, {act:'fileInfo', ic:'info', label:'檔案資訊', long:'檔案資訊（開啟花的時間、圖片格式）…'},
+    {act:'idCopy', ic:'idCard', label:'證件影本', long:'證件影本（正反面排在 A4）…'},
+    {act:'properties', ic:'docInfo', label:'文件屬性', long:'文件屬性與清除隱藏資料…'},
+    {act:'repair', ic:'wrench', label:'修復 PDF', long:'修復 PDF（重建交叉參照表）…'},
     {act:'textPdf', ic:'text', label:'文字檔轉PDF', long:'文字檔轉 PDF（TXT／Markdown／HTML）…'},
     {act:'readAloud', ic:'speaker', label:'朗讀', long:'朗讀 PDF…', menu:false},   // (shown in 輔助工具 ▾; here for 搜尋工具)
-    {act:'scanPdf', ic:'image', label:'拍照掃描', long:'拍照掃描成 PDF（相機或照片）…'}],
+    {act:'scanPdf', ic:'camera', label:'拍照掃描', long:'拍照掃描成 PDF（相機或照片）…'}],
   output:[{act:'print', ic:'print', label:'列印', long:'列印…（Ctrl+P）'}, {act:'exportImages', ic:'toImage', label:'轉存圖片', long:'將頁面轉存成圖片…'}, {act:'batch', ic:'copy', label:'批次處理', long:'批次處理多個檔案（頁碼浮水印、壓縮、加密、辨識或扶正掃描頁）…'}, {act:'protectPdf', ic:'shield', label:'加密另存', long:'加密另存（設定開啟密碼、限制列印或複製）…'}, {act:'exportWord', ic:'word', label:'轉存 Word', long:'轉存成 Word 檔（.docx，可保留原本版面）…'}, {act:'compressPdf', ic:'toImage', label:'壓縮另存', long:'另存一份比較小的檔案…'}, {act:'ocrPdf', ic:'ocr', label:'可搜尋PDF', long:'可搜尋 PDF：把掃描頁辨識成文字（存檔後可以搜尋、複製）…'},
     {act:'exportText', ic:'text', label:'轉存文字', long:'轉存文字／Markdown…'},
     {act:'longImage', ic:'toImage', label:'轉長圖', long:'PDF 轉長圖（PNG／JPEG／WebP）…'},
@@ -12911,7 +12982,7 @@ async function openDigiSign(i, box){
   <div class="flab" style="margin-bottom:6px">簽章憑證</div>
   <label class="radio"><input type="radio" name="cm" value="p12" checked><div><b>使用我的憑證檔 (.p12 / .pfx)</b><small>例如自然人憑證匯出檔、公司核發的數位憑證</small></div></label>
   <div id="p12box" style="padding:0 0 8px 26px"><div class="frow">
-    <div class="field"><label>憑證檔</label><input type="file" id="p12f" accept=".p12,.pfx" style="display:block;font-size:12px"></div>
+    <div class="field"><label>憑證檔</label><div class="file-row"><input type="file" id="p12f" accept=".p12,.pfx"></div></div>
     <div class="field"><label>憑證密碼</label><input type="password" id="p12pw" autocomplete="off"></div></div></div>
   <label class="radio"><input type="radio" name="cm" value="self"><div><b>產生測試用自簽憑證</b><small>可正常簽署與驗證完整性，但 Adobe 等軟體會顯示「簽署者身分未知」</small></div></label>
   <div class="frow" style="margin-top:6px">
@@ -12922,6 +12993,7 @@ async function openDigiSign(i, box){
     <div class="field"><label>聯絡方式</label><input type="text" id="dsContact" placeholder="選填"></div></div>
   <label class="chk" style="padding:0;${S.sigImg ? '' : 'display:none'}"><input type="checkbox" id="dsHand" checked> 簽章外觀加上我的手寫簽名</label>
   <div class="note warn" style="margin-top:10px">數位簽章必須是最後一個步驟：簽署後若再修改文件，簽章就會失效。簽署完成後會另存成新的 PDF 檔，原檔不會被修改。</div>`;
+  dressFiles(f);
   primeWrite();
   const res = await openModal({title:'數位簽章', body:f, width:560, buttons:[{label:'取消', value:false}, {label:'簽署並另存新檔', primary:true, id:'dsGo', handler:async btn => {
     const mode = f.querySelector('input[name=cm]:checked').value;

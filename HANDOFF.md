@@ -1,6 +1,6 @@
 # PDF 工作台（PDFEditor）交接文件
 
-這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新為 2026-12-23，目前開發版本為 **v4.37.8**。
+這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新為 2026-12-23，目前開發版本為 **v4.37.9**。
 
 ---
 
@@ -886,6 +886,15 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 - 檢視列的圖層按鈕拿掉，測試改點 `#side [data-tab="layers"]`；`actions.layers` 還在。貼上頁改成一般的 `.rb`。
 - 測試：`ui-narrow.mjs`（Chromium＋替身）。`layers`、`layers-nested`、`layers-drag-undo`、`stacking`、`viewbar-narrow` 配合改過，但這版一樣沒有 Electron 環境，沒有執行；下次有環境時請先跑這五支和 `find.mjs`。
 
+### 3.9.76 介面整理之三：選單鍵盤、視窗游標、選檔按鈕（v4.37.9）
+- **提示與選單**：`.ctx` 顯示時（`style` 含 `display: block`）`.toasts` 的 z-index 降到 69，選單在上面。選單要用 `style.display = 'block'` 打開，這條規則才認得。`toast(msg, 'hint')` 是工具提示，同時只留一則。
+- **▾ 選單的鍵盤**：window 的 keydown（capture）處理 `#toolMenu` 與 `#aidMenu`：↑ ↓ Home End Enter Esc；其他鍵先關選單再照常執行。`menuBtn` 記住是哪個按鈕打開的，Esc 後焦點回到它；焦點在 ▾ 按鈕上按 ↓ 會打開選單。
+- **視窗的焦點**：`openModal` 在 `onOpen` 之後，如果焦點還不在視窗裡，第一個欄位是文字類就放進去並全選，否則放在 `#modal` 本身（避免 Enter 誤按主要按鈕）。同一個 capture keydown 讓 Tab 不離開視窗。`modalFrom` 記住原本的焦點，`closeModal` 還回去。
+- **選檔**：`input[type=file]` 一律隱藏，`dressFiles(box)` 補上〔選擇檔案…〕與檔名；`toolDialog` 自動套用，其他視窗要自己呼叫。隱藏的必填欄位瀏覽器無法提示，由 `toolDialog` 檢查 `required`。
+- **轉存成圖片**：820px 以下改成單欄；`showCur` 只捲頁面清單，不要用 `scrollIntoView`，會連外面的視窗一起捲。
+- **顏色**：樣式裡的舊紅色改用 `var(--seal)` 或 `color-mix`；只有 `.pp-del` 和 `.guide-ghost.del`（刪除）保留紅色。
+- 測試：`ui-details.mjs`（Chromium＋替身）。這版一樣沒有執行 Electron 測試；下次有環境時除了 3.9.75 列的，也請跑 `document-tools`、`publishing-tools`、`reading-tools`、`export-images`、`split-merge`。
+
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
 - 檢視列（v1.0.25）：`#viewbar` 的項目不會被壓縮（`flex-shrink:0`）。`fitViewbar()`（ResizeObserver）在放不下時依序加上 `c1`～`c5`：拿掉「縮放」「檢視」小標籤、縮放按鈕只留圖示、檢視模式只留圖示（「封面單獨」→「封面」）、輔助工具與圖層只留圖示、縮小間距；還是放不下就用滾輪左右捲動（`wheelSideways`，和上方工具列共用）。按鈕文字包在 `<span class="vt">` 裡，新增按鈕時也要這樣包。
@@ -984,6 +993,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | keep-password | 有密碼的 PDF 存檔保留開啟密碼：問一次、另存／直接儲存／壓縮都加密、不要密碼、權限密碼開的只能不要密碼、密碼不進 localStorage（Chromium＋替身＋真的 pdfcrypt.js）|
 | ui-polish | 浮水印選圖按鈕與檔名、文字欄寬度；頁面區沒有焦點框；選單分組、不重複、上次用的功能不變；朗讀在輔助工具（Chromium＋替身）|
 | ui-narrow | 600～1366 寬度工具列與檢視列不超出、更多 ▾ 的各項有作用；欄位沒有系統樣式；搜尋面板輸入與 Ctrl+F 同步；按鈕高度；圖層按鈕只有一個（Chromium＋替身）|
+| ui-details | 選單在提示上面、▾ 選單的鍵盤操作、每個視窗打開時焦點在裡面且 Tab 不離開、選檔按鈕、分割預設值、小視窗的轉存成圖片、沒有舊紅色（Chromium＋替身）|
 | word-layout | 轉存 Word 保留原本版面：每行一個文字方塊、表格每格分開、樣式與顏色、斜放的字留在背景、頁面大小；LibreOffice 排版後每個字在 3 pt 內、像素相近；記住選擇、一般段落照舊 |
 | office-main | word.js 的 officeToPdf：種類、PowerPoint 與 Excel 腳本、副本、有密碼的 zip 格式直接說（權限保護檔、改名的舊檔不算）、程式忙碌的訊息、取消與逾時關掉對的程式（有視窗的不關）|
 | ocr | 文字辨識：PDF 文字一字不差、剪貼簿內容、乾淨掃描（橫書、直書）與低品質掃描的辨識率、強制影像辨識、Esc 關閉 |
@@ -1109,6 +1119,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | 4.35.0 | 工作台改版、工具搜尋、拍照掃描與辨識強化（見 3.9.65）|
 | 4.36.0 | PP-OCRv5 mobile 與 Tesseract 雙引擎（見 3.9.66）|
 | 4.37.0 | 框選原位改字與本機字型比對（見 3.9.67）|
+| 4.37.9 | 介面整理之三：選單鍵盤、視窗游標、選檔按鈕（見 3.9.76）|
 | 4.37.8 | 介面整理之二：更多選單、欄位樣式、搜尋面板（見 3.9.75）|
 | 4.37.7 | 介面整理：浮水印選圖、選單分組、焦點框（見 3.9.74）|
 | 4.37.6 | 模糊負金額的整筆複核與千分位逗號修正（見 3.9.73）|
