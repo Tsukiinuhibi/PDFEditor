@@ -60,7 +60,7 @@ try {
   await run('idCopy', async () => {
     for (const side of ['front','back']) await w.setInputFiles('[name='+side+']',path.join(ROOT,'app','img','logo.png'));
     await w.fill('[name=mark]','僅供測試');
-    assert(await w.isVisible('[name=front]'));
+    assert.equal(await w.locator('#modal .file-pick').count(),2); assert.equal(await w.textContent('#modal .file-name'),'logo.png');
     if (process.env.PDFE_SCREEN) {
       await w.waitForTimeout(4400);
       await w.screenshot({path:path.join(process.env.PDFE_SCREEN,'id.png')});

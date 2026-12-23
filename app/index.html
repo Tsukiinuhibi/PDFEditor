@@ -337,6 +337,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .fd-hit b{color:var(--ink);background:rgba(255,212,59,.55);font-weight:600;border-radius:2px}
 .fd-ocr{font-size:10px;color:#b35c00;border:1px solid #f0c088;border-radius:3px;padding:0 3px;margin-left:4px}
 .pr-grid{display:grid;grid-template-columns:minmax(320px,1.15fr) minmax(330px,1fr);gap:20px}
+@media (max-width:820px){ .pr-grid{grid-template-columns:minmax(0,1fr)} .pr-grid .pr-prev{height:42vh} .pr-grid .pr-right{max-height:none;overflow:visible} }
 .pr-prev{height:min(60vh,600px);display:flex;align-items:center;justify-content:center;background:var(--desk);border-radius:8px;overflow:hidden}
 .pr-prev canvas{box-shadow:0 2px 12px rgba(0,0,0,.28);background:#fff}
 .pr-nav{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:8px;font-size:13px;color:var(--ink2)}
@@ -824,6 +825,7 @@ kbd{font-family:inherit;background:var(--surface);border:1px solid var(--line2);
 /* toast & busy */
 .toasts{position:fixed;bottom:40px;left:50%;transform:translateX(-50%);z-index:90;display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none}
 body:has(.ctx[style*="display: block"]) .toasts{z-index:69}   /* (an open menu is in front of the notices, not under them) */
+body:has(#mask.show) .toasts,body:has(.mask.pw-ask) .toasts{bottom:auto;top:6px}   /* (a window's buttons are at its foot) */
 .toast{background:#22262b;color:#fff;padding:8px 16px;border-radius:20px;font-size:12.5px;box-shadow:0 6px 18px rgba(0,0,0,.2);animation:tin .2s ease-out}
 .toast.err{background:var(--danger)}
 @keyframes tin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
@@ -3676,7 +3678,9 @@ function fitScale(mode){
   const pw = (isTwo() ? 2 : 1) * Math.max(...laid.map(p => S.pages[p].w));
   const ph = Math.max(...row.map(p => S.pages[p].h));
   const aw = viewer.clientWidth - 2 * MARGIN - (isTwo() ? GAP : 0) - (mode === 'fit-width' ? 2 : 0);
-  const ah = viewer.clientHeight - 2 * MARGIN;
+  // (the bar that comes and goes above the pages is left out: an object picked in 符合頁面 made the pages smaller under the
+  //  mouse, and the second click of a double-click missed it)
+  const bar = $('#hint'), ah = viewer.clientHeight + (bar.offsetParent ? bar.offsetHeight : 0) - 2 * MARGIN;
   const sw = aw / pw;
   return clamp(mode === 'fit-width' ? sw : Math.min(sw, ah / ph), MIN_Z * PX, MAX_Z * PX);
 }
@@ -4119,7 +4123,7 @@ async function ensureOverlay(i){
     if (a.subtype === 'Text') {
       if (a.noap) d.innerHTML = NOTE_SVG;
       d.title = (a.author ? a.author + '：' : '') + (a.contents || '').slice(0, 80);
-      d.addEventListener('pointerdown', ev => { if ((S.tool === 'select' || S.tool === 'note') && !S.spaceDown && ev.button === 0) { ev.stopPropagation(); if (S.tool === 'select') { if (ev.shiftKey) toggleMulti(i, a); else noteIconDown(ev, i, a); } } });
+      d.addEventListener('pointerdown', ev => { if ((S.tool === 'select' || S.tool === 'note') && !S.spaceDown && ev.button === 0) { ev.stopPropagation(); if (S.tool === 'select') { if (addKey(ev)) toggleMulti(i, a); else noteIconDown(ev, i, a); } } });
       d.addEventListener('click', ev => { if (S.tool === 'note' && !S.spaceDown) { ev.stopPropagation(); if (NP && NP.note.id === a.id) return; closeNote(true); openNoteById(i, a.id); } });
       ovl.appendChild(d); return;
     }
@@ -4132,7 +4136,7 @@ async function ensureOverlay(i){
       if (S.tool !== 'select' || S.spaceDown || ev.button !== 0) return;
       ev.stopPropagation(); hideTip();
       if (a.sig) return;
-      if (ev.shiftKey && movableAnn(a)) { toggleMulti(i, a); return; }
+      if (addKey(ev) && movableAnn(a)) { toggleMulti(i, a); return; }
       const g = movableAnn(a) && grpOf(i, a.id);
       const mem = g ? anns.filter(x => grpOf(i, x.id) === g && movableAnn(x)) : [];
       { const all = g && groupsNow(i), n = all ? [...all.values()].filter(x => x === g).length : 0;   // (members not shown: on a hidden or locked layer, or hidden themselves)
@@ -4474,7 +4478,18 @@ window.addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && k >= 0) { stop(); at.click(); return; }
   close();
 }, true);
+// Ctrl+A: every object of the page in view (Chromium's own would mark all the words of the interface)
+async function selectAllObjects(){
+  const i = S.current; if (!S.pages[i]) return;
+  if (S.tool !== 'select') setTool('select');
+  if (NUDGE) await flushNudge();
+  const all = await getAnns(i), list = all.filter(movableAnn);
+  if (S.tool !== 'select' || !S.els[i]) return;
+  if (!list.length) { toast(`第 ${i + 1} 頁沒有可以選取的物件`); return; }
+  setMulti(i, withGroups(i, all, list));
+}
 window.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'a' && !isTyping(e)) e.preventDefault();   // (in a window, or with no file open, too)
   if ($('#mask').classList.contains('show')) {
     if (e.key === 'Escape' && !S.exporting && !capture) closeModal(undefined);
     else if (e.key === 'Escape' && PR && PR.job) { PR.job.cancel = true; if (PR.job.wake) PR.job.wake(); }   // (printing: Esc is 〔取消〕)
@@ -4515,6 +4530,7 @@ window.addEventListener('keydown', e => {
   if (mod && e.shiftKey && e.key.toLowerCase() === 'v' && LAST_CLIP === 'objs' && OBJ_CLIP) { e.preventDefault(); pasteObjects({inPlace:true}); return; }   // 貼在原位置
   if (mod && !e.shiftKey && e.key.toLowerCase() === 'v') { e.preventDefault(); if (LAST_CLIP === 'note' && NOTE_CLIP) pasteNote(); else if (LAST_CLIP === 'objs' && OBJ_CLIP) pasteObjects(); else pasteClip(); return; }
   if (mod && e.key.toLowerCase() === 'a' && document.activeElement && document.activeElement.closest && document.activeElement.closest('#side')) { e.preventDefault(); S.thumbSel = new Set(S.pages.map((_, i) => i)); paintThumbSel(); return; }
+  if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAllObjects(); return; }
   if (e.key === 'Delete' && document.activeElement && document.activeElement.closest && document.activeElement.closest('#side')) { e.preventDefault(); actions.delPage(); return; }
   if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); actions.undo(); return; }
   if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); actions.redo(); return; }
@@ -5161,13 +5177,16 @@ async function backToSelect(){   // → whether a drawing was finished
   } else { deselectAnnot(); clearMulti(); }
   return drew;
 }
+// a press on the pages takes the focus from the side panel (the tools keep the browser from doing it): Delete, Ctrl+A and Ctrl+C
+// are about what is on the page again, not about the pages picked in the thumbnails
+viewer.addEventListener('pointerdown', () => { const at = document.activeElement; if (at && at.closest('#side')) at.blur(); }, true);
 pagesEl.addEventListener('pointermove', e => textboxHover(e));
 pagesEl.addEventListener('pointerleave', () => { if (S.tool === 'textbox') clearTextMarks(); });
 pagesEl.addEventListener('pointerdown', e => {
   if (S.panning || S.spaceDown || e.button !== 0) return;
   const pel0 = S.tool === 'select' && e.target.closest('.page'), at = pel0 ? pagePoint(+pel0.dataset.i, e) : null;   // (before the selection, and the bar above the pages with it, goes: the pages move up then)
-  if (AS && !e.shiftKey && !(e.target.closest && e.target.closest('.asel,.abar'))) deselectAnnot();
-  if (MS && !e.shiftKey && !(e.target.closest && e.target.closest('.asel'))) clearMulti();
+  if (AS && !addKey(e) && !(e.target.closest && e.target.closest('.asel,.abar'))) deselectAnnot();
+  if (MS && !addKey(e) && !(e.target.closest && e.target.closest('.asel'))) clearMulti();
   const pel = e.target.closest('.page'); if (!pel) return;
   const i = +pel.dataset.i;
   if (S.current !== i) { S.current = i; updatePager(); }
@@ -5177,7 +5196,7 @@ pagesEl.addEventListener('pointerdown', e => {
   if (t === 'checkmark') { e.preventDefault(); placeCheck(i,pagePoint(i,e)); return; }
   if (t === 'signature') { const p = snapPoint(i, pagePoint(i, e), {mark:false}); placeSignature(i, p.x, p.y); return; }
   if (t === 'extract') { e.preventDefault(); startExtractDraw(i, e); return; }
-  if (t === 'select') { e.preventDefault(); startMarquee(i, e, e.shiftKey, at); return; }
+  if (t === 'select') { e.preventDefault(); startMarquee(i, e, addKey(e), at); return; }
   if (t === 'ocr') { e.preventDefault(); startOcrDraw(i, e); return; }
   if (t === 'link') { e.preventDefault(); startLinkDraw(i, e); return; }
   if (t === 'textbox') { e.preventDefault(); textboxDown(i, e); return; }
@@ -6553,7 +6572,7 @@ function paintThumbSel(){
   $('#stSize').title = k > 1 ? `已選取 ${k} 頁` : '';
 }
 function thumbClick(e, i){
-  $('#side').focus && $('#side').setAttribute('tabindex', '-1');
+  $('#side').setAttribute('tabindex', '-1'); $('#side').focus({preventScroll:true});   // (from the first click on: Ctrl+A, Ctrl+C, Delete are about the pages)
   if (AS) deselectAnnot();   // working on pages now: Ctrl+C / Ctrl+X / Delete are about the pages, not an object on one
   clearMulti();
   if (e.ctrlKey || e.metaKey) {
@@ -6929,7 +6948,7 @@ async function toolFont(doc, bold = false){
 }
 async function makeIdCopy(){
   const o = await toolDialog('證件影本', `
-    <div>請選擇已裁到證件邊緣的橫式照片。正反面會上下排列在一張 A4 紙上，每面 85.6 × 54 mm。</div>
+    <div>請選擇已裁到證件邊緣的橫式照片。正反面會上下排列在一張 A4 紙上，每面 85.6 × 54 mm；照片會保持原本的比例，形狀和證件不同時旁邊會留白。</div>
     <label>正面 <input type="file" accept="image/png,image/jpeg,image/webp" name="front" required></label>
     <label>反面 <input type="file" accept="image/png,image/jpeg,image/webp" name="back" required></label>
     <label>浮水印 <input type="text" name="mark" maxlength="40" placeholder="例如：僅供申請使用（選填）"></label>
@@ -6941,7 +6960,8 @@ async function makeIdCopy(){
       const bmp = await createImageBitmap(file).catch(() => { throw new Error('無法讀取證件照片'); });
       const c = document.createElement('canvas'); c.width = 1712; c.height = 1080;
       const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-      g.drawImage(bmp, 0, 0, c.width, c.height); bmp.close();
+      const k = Math.min(c.width / bmp.width, c.height / bmp.height), pw = bmp.width * k, ph = bmp.height * k;   // (whole and never stretched: white beside it when it is not of a card's shape)
+      g.drawImage(bmp, (c.width - pw) / 2, (c.height - ph) / 2, pw, ph); bmp.close();
       if (o.mark.trim()) {
         g.translate(c.width/2, c.height/2); g.rotate(-.35);
         g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 130px "Microsoft JhengHei", sans-serif';
@@ -7401,6 +7421,24 @@ function importParagraphs(name,text){
   }
   return blocks;
 }
+/* where a line of running text may break: between Chinese characters and at spaces; a word (or a number, an address) stays
+   whole unless it is longer than a line; ，。」 do not start a line and 「（ do not end one (避頭尾) */
+const NO_LINE_START = new Set('，。、；：！？）」』】》〉〕｝”’…—～·％,.;:!?)]}%'), NO_LINE_END = new Set('（「『【《〈〔｛“‘([{');
+function breakRuns(chars, widths, max){   // chars, and the width of each → the lines (strings)
+  const word = ch => /[^\s\u2e80-\u9fff\uac00-\ud7ff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]/.test(ch) && !NO_LINE_START.has(ch) && !NO_LINE_END.has(ch) || /^[,.:%]$/.test(ch);
+  const may = k => !(word(chars[k - 1]) && word(chars[k])) && !NO_LINE_START.has(chars[k]) && !NO_LINE_END.has(chars[k - 1]) && chars[k] !== ' ';   // a break before character k
+  const out = []; let from = 0, w = 0;
+  for (let k = 0; k < chars.length; k++) {
+    if (k > from && w + widths[k] > max && chars[k] !== ' ') {   // (spaces may hang over the edge)
+      let at = k; while (at > from && !may(at)) at--;
+      if (at <= from || !chars.slice(from, at).some(c => c !== ' ')) at = k;   // (nowhere to break: at the edge)
+      out.push(chars.slice(from, at).join('')); from = at; w = 0;
+      for (let j = from; j < k; j++) w += widths[j];
+    }
+    w += widths[k];
+  }
+  out.push(chars.slice(from).join('')); return out;
+}
 async function importTextPdf(){
   const o = await toolDialog('文字檔轉 PDF', `<label>文字檔 <input type="file" name="source" required accept=".txt,.md,.markdown,.htm,.html"></label>
     <label>編碼 <select name="encoding"><option value="utf-8">UTF-8</option><option value="big5">Big5</option></select></label>
@@ -7423,16 +7461,9 @@ async function importTextPdf(){
         y-=size*1.55;
         if (line) page.drawText(line,{x:48,y,font,size,color:level ? rgb(.09,.22,.4) : rgb(.1,.1,.1)});
       };
-      let line='', width=0;
-      for (let ch of s) {
-        if (!glyphs.has(ch.codePointAt(0))) { missing=true; ch='□'; }
-        const key = level+ch;
-        if (!widths.has(key)) widths.set(key,font.widthOfTextAtSize(ch,1));
-        const cw = widths.get(key)*size;
-        if (line && width+cw>498) { write(line); line=''; width=0; }
-        line+=ch; width+=cw;
-      }
-      write(line);
+      const chars = [...s].map(ch => { if (glyphs.has(ch.codePointAt(0))) return ch; missing=true; return '□'; });
+      const wide = chars.map(ch => { const key = level+ch; if (!widths.has(key)) widths.set(key,font.widthOfTextAtSize(ch,1)); return widths.get(key)*size; });
+      breakRuns(chars,wide,498).forEach(write);
     }
   },{createName:o.source.name.replace(/\.[^.]+$/,'')+'.pdf'});
   if (missing) toast('部分字元無法用內建字型顯示，已用方框代替', 'long');
@@ -8101,7 +8132,11 @@ function openTextEditor(i, x, y, {id = null, lines = null, box = null, veilBox =
     if (veilColor) veil.style.background = veilColor;
     S.els[i].appendChild(veil);
   }
-  TBE = {i, id, x, y, el, veil, range:null, orig:lines ? JSON.stringify(lines) : null, edit, rot, vert};
+  // 「沒有改過」 is told by what the editor itself reads now and when it is left (htmlToRuns): the runs it was given name the same
+  // things in another order, or in finer sizes, and never compared equal — text only opened was written again, in another font
+  const now = JSON.stringify(htmlToRuns(el)), nowBox = JSON.stringify(boxOf(el));
+  if (edit && lines) { if (edit.orig === JSON.stringify(lines)) edit.orig = now; if (box && edit.origBox === JSON.stringify(box)) edit.origBox = nowBox; }
+  TBE = {i, id, x, y, el, veil, range:null, orig:id && lines ? now + nowBox : null, edit, rot, vert};
   placeTBE();
   try { document.execCommand('styleWithCSS', false, true); } catch (_) {}
   el.focus();
@@ -8408,6 +8443,7 @@ FONTCAT.subs.add(() => {
 });
 
 let tbSaving = Promise.resolve();
+const boxOf = el => ({boxBg:el.dataset.boxbg || '', border:!!el.dataset.border});
 function commitTextEditor(){
   if (!TBE || TBE.checking) return tbSaving;
   // the PDF's own text in a font that lacks some characters: ask first, with the editor still open
@@ -8431,7 +8467,7 @@ function commitTextEditor(){
   }
   TBE.actions?.remove();
   const {i, id, x, y, el, veil, orig, edit} = TBE;
-  const lines = htmlToRuns(el), box = {boxBg:el.dataset.boxbg || '', border:!!el.dataset.border}, ecs = getComputedStyle(el);
+  const lines = htmlToRuns(el), box = boxOf(el), ecs = getComputedStyle(el);
   const strut = {size:parseFloat(ecs.fontSize) || TB_STYLE.size, font:el.classList.contains('real') ? '' : firstFamily(ecs.fontFamily), bold:+ecs.fontWeight >= 600};
   el.contentEditable = 'false'; el.classList.add('hold'); veil && veil.classList.add('hold');
   const drop = () => { el.remove(); veil && veil.remove(); };
@@ -8441,7 +8477,7 @@ function commitTextEditor(){
   const empty = !lines.some(l => l.some(r => r.text.trim()));
   if (edit) return (tbSaving = settle(commitPageTextEdit(i, x, y, lines, box, edit, empty, strut)));
   if (empty) { if (id) { veil && veil.classList.remove('hold'); tbSaving = settle(deleteAnnot(i, id)); el.remove(); } else drop(); return tbSaving; }
-  if (id && orig && orig === JSON.stringify(lines) && !TBE) { /* unchanged text; box style may still differ */ }
+  if (id && orig && orig === JSON.stringify(lines) + JSON.stringify(box)) return (tbSaving = settle(Promise.resolve(false)));   // (opened and left as it is: nothing to write)
   tbSaving = (async () => {
     const r = await renderTextBox(lines, box, strut);
     const b = {x, y, w:r.w, h:r.h};
@@ -11537,7 +11573,7 @@ function selectedGroup(){
 async function groupSelected(){
   if (MS && selectedGroup()) { toast('選取的物件已經是一個群組'); return; }
   const items = MS ? MS.items.filter(a => a.subtype !== 'Text') : [];   // (sticky notes stay on their own)
-  if (items.length < 2) { toast('請先選取兩個以上的物件（Shift＋點選，或拖曳框選；便利貼不會加入群組）', 'err'); return; }
+  if (items.length < 2) { toast('請先選取兩個以上的物件（Ctrl 或 Shift＋點選，或拖曳框選；便利貼不會加入群組）', 'err'); return; }
   const i = MS.i, g = newGroupId(), ids = items.map(a => a.id);
   const ok = await mutate(`已組成群組（${items.length} 個物件）`, doc => { for (const a of items) { const ref = findAnnotRef(doc, i, a.id); if (ref) doc.context.lookup(ref, PDFDict).set(N_('PDFE_Grp'), PDFString.of(g)); } });
   if (!ok) return; S.hasGroups = true; await loadGroups(i);
@@ -11620,6 +11656,7 @@ function deselectAnnot(){
    Shift+click adds an object to the selection or takes it out; a box dragged over empty space selects what lies wholly
    inside it. Only on one page, only objects that can be moved. MS = {i, items, els}; the bar above the pages shows it. */
 let MS = null;
+const addKey = e => e.shiftKey || e.ctrlKey || e.metaKey;   // Shift or Ctrl＋點選: one more object picked, or one fewer
 const movableAnn = a => !!a && !NO_MOVE.has(a.subtype) && !a.sig;
 // what Ctrl+C / 〔⧉ 複製〕 copies as an object: also highlights and other marks that cannot be dragged
 const copyableAnn = a => !!a && !['Widget', 'Popup', 'Link'].includes(a.subtype) && !a.sig;
@@ -11645,7 +11682,7 @@ function setMulti(i, items){
     const el = document.createElement('div'); el.className = 'asel multi';
     Object.assign(el.style, {left:a.x / pg.w * 100 + '%', top:a.y / pg.h * 100 + '%', width:a.w / pg.w * 100 + '%', height:a.h / pg.h * 100 + '%'});
     el.addEventListener('pointerdown', e => { if (e.button !== 0 || S.spaceDown) return; e.preventDefault(); e.stopPropagation();
-      if (e.shiftKey) toggleMulti(i, pickUnder(e, a)); else dragMulti(e, {onClick:() => { if (selectedGroup()) selectAnnot(i, pickUnder(e, a)); }}); });   // (a click on one of a selected group: that one, to change it)
+      if (addKey(e)) toggleMulti(i, pickUnder(e, a)); else dragMulti(e, {onClick:() => { if (selectedGroup()) selectAnnot(i, pickUnder(e, a)); }}); });   // (a click on one of a selected group: that one, to change it)
     ovl.appendChild(el); return el;
   });
   S.els[i].style.zIndex = 4;
@@ -11799,7 +11836,7 @@ function selectAnnot(i, a){
   const hp = {nw:[0, 0], n:[50, 0], ne:[100, 0], e:[100, 50], se:[100, 100], s:[50, 100], sw:[0, 100], w:[0, 50]};
   el.querySelectorAll('.h').forEach(h => { const [x, y] = hp[h.dataset.d]; h.style.left = x + '%'; h.style.top = y + '%'; });
   el.addEventListener('pointerdown', e => { if (e.button !== 0 || S.spaceDown) return; e.preventDefault(); e.stopPropagation();
-    if (e.shiftKey && AS && AS.movable && !e.target.closest('.h,.rh,.eh')) { toggleMulti(AS.i, pickUnder(e, AS.a)); return; }   // Shift on a handle keeps its own meaning (15° steps, proportions)
+    if (addKey(e) && AS && AS.movable && !e.target.closest('.h,.rh,.eh')) { toggleMulti(AS.i, pickUnder(e, AS.a)); return; }   // Shift on a handle keeps its own meaning (15° steps, proportions)
     if (!AS || !AS.movable) return;
     if (e.target.closest('.rh')) return geomDrag(e, 'rot');
     if (e.target.closest('.eh')) return geomDrag(e, 'end', +e.target.closest('.eh').dataset.e);
@@ -16746,6 +16783,7 @@ pagesEl.addEventListener('pointerdown', e => {
   const at = list => list.filter(l => p.x >= l.box.x && p.x <= l.box.x + l.box.w && p.y >= l.box.y && p.y <= l.box.y + l.box.h).sort((a, b) => a.box.w * a.box.h - b.box.w * b.box.h)[0];
   const ent = S.linkCache.get(i), ready = !!(ent && ent.now), hit = ready ? at(ent.now) : null;
   if (ready && !hit) return;
+  if (!ready && e.target.closest && e.target.closest('.annhit,.asel')) return;   // (links not read yet: an object under the mouse is picked)
   e.preventDefault(); e.stopPropagation();
   // this press's own click is eaten — until the next press or key, so a press that ends in a drag (no click) takes no later click
   const eat = ev => { ev.stopPropagation(); ev.preventDefault(); off(); };

@@ -1,6 +1,6 @@
 # PDF 工作台（PDFEditor）交接文件
 
-這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新為 2026-12-23，目前開發版本為 **v4.37.10**。
+這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新為 2026-12-23，目前開發版本為 **v4.37.11**。
 
 ---
 
@@ -902,6 +902,17 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 - **開檔提示**：`toastOpened` 看畫面上有沒有還在顯示的 `.toast.opened`，有就換成檔案數量。Word 等轉檔的提示（`said`）照舊各自顯示。
 - 測試：`ui-readable.mjs`（Chromium＋替身），會逐字計算亮色、深色的對比。這版一樣沒有執行 Electron 測試；下次有環境時除了 3.9.75、3.9.76 列的，也請跑 `multi-tab`、`tab-list`、`tab-wheel`、`settings-file`。
 
+### 3.9.78 編輯與選取的修正（v4.37.11）
+- **沒改過就不寫入**：`openTextEditor` 打開時就用 `htmlToRuns(el)` 讀一次，存成 `edit.orig`／`TBE.orig`，離開時用同一個函式再讀一次比對。不要拿傳進來的 `lines` 直接 `JSON.stringify` 比對：欄位順序、小數位數都可能不同，v1.0.27 到 v4.37.10 因此每次都判斷成「有改」，把原文用別的字型重寫。文字方塊沒改時也不再產生一次修改。
+- **Ctrl+A**：`selectAllObjects` 選取目前頁的物件；keydown 最前面先擋掉 Chromium 的全選（輸入欄除外）。焦點在 `#side` 時是全選頁面。
+- **多選**：`addKey(e)`＝Shift、Ctrl 或 ⌘。Ctrl＋點連結仍是開啟連結；連結還沒讀完時，點到物件以選取物件為準。
+- **縮圖的焦點**：`thumbClick` 每次都把焦點放到 `#side`；在頁面上按下滑鼠（`viewer` 的 pointerdown，capture）會把焦點拿掉，Delete 才不會變成刪頁。這兩個要一起保留。
+- **符合頁面**：`fitScale` 把 `#hint` 的高度加回去，樣式列出現或消失時縮放比例不變。
+- **提示位置**：有 `#mask.show` 時 `.toasts` 移到最上方。
+- **文字檔換行**：`breakRuns(chars, widths, max)`，避頭尾用 `NO_LINE_START`、`NO_LINE_END`；比一行還長的字才從中間切開。
+- **證件影本**：照片等比縮放、置中，留白處是白色。
+- 測試：`ui-editing.mjs`（Chromium＋替身；加 `text` 或 `rest` 只跑一半）。`document-tools.mjs` 的證件影本檢查配合 v4.37.9 的選檔按鈕改過。這版一樣沒有執行 Electron 測試；下次有環境時請先跑 `edit-page-text`、`edit-page-text-fonts`、`region-edit`、`textbox-basic`、`textbox-size`、`align`、`object-group`、`bar-steady`、`links`、`document-tools`、`print`，再跑 3.9.75～3.9.77 列的。
+
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
 - 檢視列（v1.0.25）：`#viewbar` 的項目不會被壓縮（`flex-shrink:0`）。`fitViewbar()`（ResizeObserver）在放不下時依序加上 `c1`～`c5`：拿掉「縮放」「檢視」小標籤、縮放按鈕只留圖示、檢視模式只留圖示（「封面單獨」→「封面」）、輔助工具與圖層只留圖示、縮小間距；還是放不下就用滾輪左右捲動（`wheelSideways`，和上方工具列共用）。按鈕文字包在 `<span class="vt">` 裡，新增按鈕時也要這樣包。
@@ -1002,6 +1013,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | ui-narrow | 600～1366 寬度工具列與檢視列不超出、更多 ▾ 的各項有作用；欄位沒有系統樣式；搜尋面板輸入與 Ctrl+F 同步；按鈕高度；圖層按鈕只有一個（Chromium＋替身）|
 | ui-details | 選單在提示上面、▾ 選單的鍵盤操作、每個視窗打開時焦點在裡面且 Tab 不離開、選檔按鈕、分割預設值、小視窗的轉存成圖片、沒有舊紅色（Chromium＋替身）|
 | ui-readable | 亮色與深色的文字對比、錯誤提示與主要按鈕、設定視窗切換時位置不變、多分頁時「＋」點得到、一次開多檔只有一則提示（Chromium＋替身）|
+| ui-editing | 原文與文字方塊點開沒改就離開時文件不變、Ctrl+A 與 Ctrl／Shift 多選、縮圖與頁面的焦點、符合頁面時頁面不動、提示不擋按鈕、小視窗的列印、證件影本比例、文字檔換行（Chromium＋替身）|
 | word-layout | 轉存 Word 保留原本版面：每行一個文字方塊、表格每格分開、樣式與顏色、斜放的字留在背景、頁面大小；LibreOffice 排版後每個字在 3 pt 內、像素相近；記住選擇、一般段落照舊 |
 | office-main | word.js 的 officeToPdf：種類、PowerPoint 與 Excel 腳本、副本、有密碼的 zip 格式直接說（權限保護檔、改名的舊檔不算）、程式忙碌的訊息、取消與逾時關掉對的程式（有視窗的不關）|
 | ocr | 文字辨識：PDF 文字一字不差、剪貼簿內容、乾淨掃描（橫書、直書）與低品質掃描的辨識率、強制影像辨識、Esc 關閉 |
@@ -1127,6 +1139,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | 4.35.0 | 工作台改版、工具搜尋、拍照掃描與辨識強化（見 3.9.65）|
 | 4.36.0 | PP-OCRv5 mobile 與 Tesseract 雙引擎（見 3.9.66）|
 | 4.37.0 | 框選原位改字與本機字型比對（見 3.9.67）|
+| 4.37.11 | 編輯與選取的修正：沒改過的原文不再被重寫、Ctrl+A、Ctrl 多選（見 3.9.78）|
 | 4.37.10 | 介面整理之四：文字清晰度、分頁列、設定視窗（見 3.9.77）|
 | 4.37.9 | 介面整理之三：選單鍵盤、視窗游標、選檔按鈕（見 3.9.76）|
 | 4.37.8 | 介面整理之二：更多選單、欄位樣式、搜尋面板（見 3.9.75）|
