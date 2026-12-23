@@ -73,6 +73,12 @@ html[data-theme=dark]{
 .ctx,.modal{border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 50px #101b3426,0 3px 10px #101b3414}
 .ctx button{border-radius:7px}
 :focus-visible{outline:2px solid var(--seal);outline-offset:1px}
+.viewer:focus-visible{outline:none}
+.toolmenu .hd{color:var(--ink2);font-weight:600;padding:5px 10px 1px}
+.toolmenu .hd:not(:first-child){border-top:1px solid var(--line);margin-top:4px;padding-top:6px}
+.toolmenu .hd~button{padding-top:5px;padding-bottom:5px}
+.hf-row .hf-pick{padding:6px 14px;font-size:13px}
+.hf-picname{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2);font-size:12.5px}
 @media(max-width:1370px){
  .ribbon .grp{padding:0 3px}.ribbon:not(.icons-only) .rb{min-width:36px;padding:4px 2px;font-size:11.5px}
 }
