@@ -328,6 +328,11 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .findbar .fb-row[hidden]{display:none}
 .findbar [data-fa="one"],.findbar [data-fa="all"]{border:1px solid var(--line2);background:var(--surface)}
 .fhit{position:absolute;background:rgba(255,212,59,.45);mix-blend-mode:multiply;pointer-events:none;border-radius:1px;z-index:2}
+.tsel{position:absolute;background:rgba(28,100,217,.28);pointer-events:none;z-index:2}
+.page.ontext,.page.ontext .ovl{cursor:text}
+.tsbar{position:absolute;z-index:6;display:flex;gap:2px;align-items:center;background:#22262b;color:#fff;padding:4px;border-radius:8px;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,.25);cursor:default}
+.tsbar button{display:flex;align-items:center;gap:4px;border:0;border-radius:5px;padding:4px 8px;cursor:pointer;font:inherit;font-size:12px;background:none;color:#fff}
+.tsbar button:hover{background:rgba(255,255,255,.2)}.tsbar svg.i{width:14px;height:14px}
 .fhit.cur{background:rgba(255,140,0,.55);outline:2px solid #f08c00}
 .fd-sum{font-size:12px;color:var(--ink2);margin:2px 0 6px}
 .fd-pg{font-size:11px;color:var(--ink3);margin:8px 0 2px;letter-spacing:.02em}
@@ -1102,7 +1107,7 @@ input.bm-ren{flex:1;min-width:0;font:inherit;margin-right:4px}
     <button class="rb" data-act="pastePages" data-need id="bPaste" title="貼上頁面到目前頁之後 (Ctrl+V)"><i data-i="paste"></i>貼上頁</button>
   </div><div class="cap">頁面</div></div>
   <div class="grp"><div class="btns">
-    <button class="rb" data-tool="select" data-need title="選取 / 查看註解"><i data-i="select"></i>選取</button>
+    <button class="rb" data-tool="select" data-need title="選取：在文字上拖曳可以選字，在空白處拖曳可以框選物件"><i data-i="select"></i>選取</button>
     <button class="rb" data-tool="hand" data-need title="手形工具（或按住空白鍵）"><i data-i="hand"></i>手形</button>
     <button class="rb" data-tool="extract" data-need title="像截圖一樣拖曳框出範圍來擷取；頁面中的圖片有藍框，點選可擷取整張"><i data-i="image"></i>擷取圖片</button>
     <button class="rb" data-tool="ocr" data-need title="框選頁面上的區塊，辨識出文字後可以複製（掃描檔、圖片也可以）"><i data-i="ocr"></i>文字辨識</button>
@@ -1237,7 +1242,7 @@ input.bm-ren{flex:1;min-width:0;font:inherit;margin-right:4px}
 <div class="busy" id="busy"><div><span class="spin"></span><span id="busyTxt">處理中…</span></div></div>
 <input type="file" id="fOpen" accept="application/pdf,.pdf">
 <input type="file" id="fAttach" multiple>
-<input type="file" id="fImgPdf" multiple accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,.png,.jpg,.jpeg,.webp,.gif,.bmp">
+<input type="file" id="fImgPdf" multiple accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,.png,.jpg,.jpeg,.webp,.gif,.bmp,.heic,.heif">
 <input type="file" id="fInsert" accept="application/pdf,.pdf">
 
 <script src="../node_modules/pdf-lib/dist/pdf-lib.min.js"></script>
@@ -1833,12 +1838,12 @@ async function moveTabToWindow(d, o = {}){
   if (isBusy()) { toast('正在處理中，請稍後再試', 'err'); return; }
   if (d === activeDoc()) { await flushNudge(); await closeNote(true); await flushPen(); await commitTextEditor(); if (TBE) return; }
   if (!docs.includes(d)) return;
-  const h = docField(d, 'handle'), step = u => u && {bytes:u.bytes, signed:!!u.signed, cur:u.cur || 0, label:u.label || '', by:u.by || ''};
+  const h = docField(d, 'handle'), step = u => u && {bytes:stepBytes(u), signed:!!u.signed, cur:u.cur || 0, label:u.label || '', by:u.by || ''};
   const bytes = docField(d, 'bytes');
   // undo and redo steps (each a whole copy of the document) go along up to about 400 MB in all, the latest first
   let room = Math.max(0, 400e6 - bytes.length), dropped = 0;
   const keep = (list, newestLast) => { const out = [], l = (list || []).slice(); if (newestLast) l.reverse();
-    for (const u of l) { const n = u && u.bytes ? u.bytes.length : 0; if (n > room) { dropped++; continue; } room -= n; out.push(step(u)); }
+    for (const u of l) { const n = stepSize(u); if (n > room) { dropped++; continue; } room -= n; out.push(step(u)); }
     return newestLast ? out.reverse() : out; };
   const undo = keep(docField(d, 'undo'), true), redo = keep(docField(d, 'redo'), true);
   const adopt = {bytes, pw:d.pw || '', pwAs:d.pwAs || '', keepPw:d.keepPw ?? null, name:docField(d, 'name'), dirty:!!docField(d, 'dirty'), signed:!!docField(d, 'signed'), sigChecked:!!docField(d, 'sigChecked'), current:docField(d, 'current') || 0,
@@ -1860,7 +1865,7 @@ async function adoptDoc(a){
   busy(true, '開啟中…');
   try { await openInNewTab(bytes, a.name, h); } finally { busy(false); }
   if (a.pw && typeof a.pw === 'string') { const d = activeDoc(); d.pw = a.pw; d.pwAs = a.pwAs === 'owner' ? 'owner' : 'user'; d.keepPw = typeof a.keepPw === 'boolean' ? a.keepPw : null; }
-  S.dirty = !!a.dirty; S.signed = !!a.signed; S.sigChecked = !!a.sigChecked; S.undo = a.undo || []; S.redo = a.redo || [];
+  S.dirty = !!a.dirty; S.signed = !!a.signed; S.sigChecked = !!a.sigChecked; S.undo = a.undo || []; S.redo = a.redo || []; packSteps();
   updateUI(); renderTabs();
   if (a.current > 0) scrollToPage(clamp(a.current, 0, S.pages.length - 1));
   if (S.dirty) await backupDoc(activeDoc(), true);   // (backed up here before the window it came from lets it go)
@@ -2412,6 +2417,47 @@ function pixelDiff(ca, cb, k, B = 6){
   }
   return out;
 }
+// which page of `b` each page of `a` is: [{a, b, moved}] in the order of b's pages (a: null, only in b; b: null, only in a, put
+// where it was). Pages are alike by their words (words on every page count little), a page without text by how it looks.
+async function pairPages(a, b, tick){
+  const info = async (doc, off) => { const out = []; for (let k = 0; k < doc.numPages; k++) { tick(off + k + 1, a.numPages + b.numPages); const p = await doc.getPage(k + 1), w = await pageWords(p); out.push({w, key:w.join(' '), pic:w.length < 15 ? await pageLook(p) : null}); } return out; };
+  const A = await info(a, 0), B = await info(b, a.numPages), df = new Map(), ids = new Map();
+  for (const p of [...A, ...B]) { const c = new Map(); for (const x of p.w) { if (!ids.has(x)) ids.set(x, ids.size); const id = ids.get(x); c.set(id, (c.get(id) || 0) + 1); } p.c = [...c].sort((x, y) => x[0] - y[0]); for (const [id] of p.c) df.set(id, (df.get(id) || 0) + 1); }
+  for (const p of [...A, ...B]) p.sum = p.c.reduce((t, [id, n]) => t + n / df.get(id), 0);
+  const alike = (x, y) => {
+    let t = 0; if (x.key && x.key === y.key) t = 1;
+    else if (x.sum && y.sum) { for (let i = 0, j = 0; i < x.c.length && j < y.c.length;) { const d = x.c[i][0] - y.c[j][0]; if (!d) { t += Math.min(x.c[i][1], y.c[j][1]) / df.get(x.c[i][0]); i++; j++; } else if (d < 0) i++; else j++; } t = 2 * t / (x.sum + y.sum); }
+    if (!x.pic || !y.pic) return t;
+    const v = !x.pic.d || !y.pic.d ? (x.pic.d === y.pic.d ? .6 : 0) : Math.max(0, x.pic.v.reduce((s, q, k) => s + q * y.pic.v[k], 0) / (x.pic.d * y.pic.d) - .5) * 2;
+    return x.sum || y.sum ? (t + v) / 2 : v; };
+  // the same pages at the front and at the end are the same; between them the best order-keeping match, LEAST or better
+  const n = A.length, m = B.length, LEAST = .3, to = new Array(m).fill(-1), used = new Set(), pair = (i, j) => { to[j] = i; used.add(i); }; let s = 0, e = 0;
+  const equal = (x, y) => x.key === y.key && (x.w.length >= 15 || alike(x, y) > .97);
+  while (s < n && s < m && equal(A[s], B[s])) { pair(s, s); s++; }
+  while (e < n - s && e < m - s && equal(A[n - 1 - e], B[m - 1 - e])) { pair(n - 1 - e, m - 1 - e); e++; }
+  const N = n - s - e, M = m - s - e;
+  if (N > 0 && M > 0 && N * M <= 4e6) {
+    const T = new Float32Array((N + 1) * (M + 1)), V = new Float32Array(N * M), band = N * M > 3e5 ? Math.abs(N - M) + 80 : Infinity;   // (very long documents: pages not too far from where they were)
+    let t0 = performance.now();
+    for (let i = N - 1; i >= 0; i--) { for (let j = M - 1; j >= 0; j--) { let v = Math.abs(i - j) <= band ? alike(A[s + i], B[s + j]) : 0; if (v < LEAST) v = 0; else if (i === j) v += .001; V[i * M + j] = v;
+      T[i * (M + 1) + j] = Math.max(T[(i + 1) * (M + 1) + j], T[i * (M + 1) + j + 1], v ? v + T[(i + 1) * (M + 1) + j + 1] : 0); }
+      if (performance.now() - t0 > 30) { await new Promise(r => setTimeout(r)); t0 = performance.now(); } }
+    for (let i = 0, j = 0; i < N && j < M;) { const at = i * (M + 1) + j, v = V[i * M + j]; if (v && Math.abs(T[at] - (v + T[at + M + 2])) < 1e-4) { pair(s + i, s + j); i++; j++; } else if (T[at + M + 1] >= T[at + 1]) i++; else j++; }
+  }
+  // a page the same on both sides but elsewhere: moved
+  const moved = new Set(); for (let j = 0; j < m; j++) if (to[j] < 0) for (let i = 0; i < n; i++) if (!used.has(i) && (B[j].w.length >= 5 || B[j].pic && B[j].pic.d) && alike(A[i], B[j]) > .97) { pair(i, j); moved.add(j); break; }
+  // what is left between two matched pages, on both sides: compared with each other in order (a page replaced)
+  const out = []; let i = 0; const flush = (upTo, js) => { const is = []; for (; i < upTo; i++) if (!used.has(i)) is.push(i); for (let k = 0; k < Math.max(is.length, js.length); k++) out.push({a:is[k] ?? null, b:js[k] ?? null}); };
+  let js = []; for (let j = 0; j < m; j++) { if (to[j] < 0) { js.push(j); continue; } if (moved.has(j)) { const x = js; js = []; if (x.length) flush(i, x); out.push({a:to[j], b:j, moved:true}); continue; } flush(to[j], js); js = []; i = to[j] + 1; out.push({a:to[j], b:j}); }
+  flush(n, js); return out;
+}
+// how a page looks, small: {v: 48 × 64 greys less their average, d: their length (0: a blank page)}
+async function pageLook(page){
+  try { const vp = page.getViewport({scale:1}), pic = await drawSmall(page, Math.min(.5, 300 / Math.max(vp.width, vp.height))), c = document.createElement('canvas'); c.width = 48; c.height = 64;
+    const g = c.getContext('2d', {willReadFrequently:true}); g.imageSmoothingQuality = 'high'; g.drawImage(pic, 0, 0, 48, 64); pic.width = pic.height = 0;
+    const d = g.getImageData(0, 0, 48, 64).data, v = new Float32Array(48 * 64); let t = 0; for (let k = 0; k < v.length; k++) t += v[k] = (d[k * 4] + d[k * 4 + 1] + d[k * 4 + 2]) / 3; t /= v.length;
+    let q = 0; for (let k = 0; k < v.length; k++) { v[k] -= t; q += v[k] * v[k]; } q = Math.sqrt(q); return {v, d:q < 25 ? 0 : q}; } catch (_) { return null; }
+}
 async function showCompare(){
   if (!S.pdf) { toast('請先開啟檔案'); return; }
   const cur = activeDoc(), tabs = docs.filter(d => d !== cur && docField(d, 'bytes'));
@@ -2438,16 +2484,16 @@ async function showCompare(){
   try {
     busy(true, '比對中…');
     other = await pdfjsLib.getDocument({...PDF_OPTS, data:go.bytes.slice(), worker}).promise;
-    const n = Math.max(S.pages.length, other.numPages), res = [], me = S.pdf;
-    for (let k = 0; k < n; k++) {
-      busy(true, `比對中：第 ${k + 1}／${n} 頁`);
-      const pa = k < other.numPages ? await other.getPage(k + 1) : null, pb = k < me.numPages ? await me.getPage(k + 1) : null;
-      if (!pa || !pb) { res.push({k, only:pa ? 'other' : 'this'}); continue; }
+    const res = [], me = S.pdf, pairs = await pairPages(other, me, (k, n) => busy(true, `對照頁面：第 ${k}／${n} 頁`)), n = pairs.length;
+    for (const {a, b, moved} of pairs) {
+      busy(true, `比對中：第 ${res.length + 1}／${n} 頁`);
+      const pa = a != null ? await other.getPage(a + 1) : null, pb = b != null ? await me.getPage(b + 1) : null;
+      if (!pa || !pb) { res.push({a, b, only:pa ? 'other' : 'this'}); continue; }
       const va = pa.getViewport({scale:1}), vb = pb.getViewport({scale:1}), size = Math.abs(va.width - vb.width) > 1 || Math.abs(va.height - vb.height) > 1;
       const ops = cmpDiff(await pageWords(pa), await pageWords(pb)), words = ops.filter(o => o.t !== '=').reduce((t, o) => t + o.w.length, 0);
       const sk = Math.min(1.5, 600 / Math.max(va.width, vb.width)), ca = await drawSmall(pa, sk), cb = await drawSmall(pb, sk), blocks = pixelDiff(ca, cb, sk);
       ca.width = ca.height = cb.width = cb.height = 0;
-      res.push({k, ops, words, blocks, size, same:!size && !words && !blocks.length});
+      res.push({a, b, moved, ops, words, blocks, size, same:!moved && !size && !words && !blocks.length});
     }
     busy(false);
     await showCompareResult(res, other, go.name);
@@ -2457,22 +2503,25 @@ async function showCompare(){
 async function showCompareResult(res, other, otherName){
   const diff = res.filter(r => !r.same), me = S.pdf, myName = S.name;
   const status = r => r.only === 'other' ? `只有「${otherName}」有這頁` : r.only === 'this' ? '只有目前的文件有這頁' : r.same ? '相同'
-    : [r.size ? '頁面大小不同' : '', r.words ? `文字 ${r.words} 處不同` : '', r.blocks.length ? '畫面不同' : ''].filter(Boolean).join('、');
+    : [r.moved ? '移動了位置' : '', r.size ? '頁面大小不同' : '', r.words ? `文字 ${r.words} 處不同` : '', r.blocks.length ? '畫面不同' : ''].filter(Boolean).join('、');
+  const name = r => r.b == null ? `「${otherName}」的第 ${r.a + 1} 頁` : `第 ${r.b + 1} 頁${r.a != null && r.a !== r.b ? `（原本第 ${r.a + 1} 頁）` : ''}`;
+  const here = diff.filter(r => r.b != null).map(r => r.b + 1), gone = diff.filter(r => r.b == null).map(r => r.a + 1), some = l => `${l.slice(0, 30).join('、')}${l.length > 30 ? '…' : ''}`;
   const body = document.createElement('div'); body.className = 'cmp-wrap';
-  body.innerHTML = `<div class="cmp-list">${res.map(r => `<button class="cmp-row${r.same ? '' : ' diff'}" data-cmp="${r.k}" data-blocks="${r.blocks ? r.blocks.length : 0}">第 ${r.k + 1} 頁<small>${esc(status(r))}</small></button>`).join('')}</div>
-    <div class="cmp-main"><div class="cmp-sum">${diff.length ? `共 ${res.length} 頁，${diff.length} 頁不同：第 ${diff.slice(0, 30).map(r => r.k + 1).join('、')}${diff.length > 30 ? '…' : ''} 頁` : `兩個版本的 ${res.length} 頁看起來完全一樣`}
+  body.innerHTML = `<div class="cmp-list">${res.map((r, k) => `<button class="cmp-row${r.same ? '' : ' diff'}" data-cmp="${k}" data-blocks="${r.blocks ? r.blocks.length : 0}">${r.b == null ? `少了原本第 ${r.a + 1} 頁` : name(r)}<small>${esc(status(r))}</small></button>`).join('')}</div>
+    <div class="cmp-main"><div class="cmp-sum">${diff.length ? `共 ${res.length} 頁，${diff.length} 頁不同：${[here.length ? `第 ${some(here)} 頁` : '', gone.length ? `少了「${esc(otherName)}」的第 ${some(gone)} 頁` : ''].filter(Boolean).join('；')}` : `兩個版本的 ${res.length} 頁看起來完全一樣`}
       <div class="note">左邊是「${esc(otherName)}」，右邊是目前的文件「${esc(myName)}」。紅框：畫面不同的地方；<span class="cmp-del">刪除線</span>：只在「${esc(otherName)}」的文字；<span class="cmp-add">底線</span>：只在目前的文件的文字。</div></div>
-      <div class="cmp-pics"><figure><figcaption>${esc(otherName)}</figcaption><canvas id="cmpL"></canvas></figure><figure><figcaption>${esc(myName)}（目前的文件）</figcaption><canvas id="cmpR"></canvas></figure></div>
+      <div class="cmp-pics"><figure><figcaption><span id="cmpLn"></span>${esc(otherName)}</figcaption><canvas id="cmpL"></canvas></figure><figure><figcaption><span id="cmpRn"></span>${esc(myName)}（目前的文件）</figcaption><canvas id="cmpR"></canvas></figure></div>
       <div class="cmp-text" id="cmpText"></div></div>`;
   let job = 0;
   const show = async k => {
     const r = res[k], my = ++job; body.querySelectorAll('.cmp-row').forEach(b => b.classList.toggle('on', +b.dataset.cmp === k));
+    for (const [id, v] of [['#cmpLn', r.a], ['#cmpRn', r.b]]) body.querySelector(id).textContent = v == null ? '' : `第 ${v + 1} 頁　`;
     const txt = body.querySelector('#cmpText');
     txt.innerHTML = r.ops ? (r.words ? r.ops.map(o => o.t === '=' ? esc(o.w.length > 60 ? cmpJoin(o.w.slice(0, 25)) + ' … ' + cmpJoin(o.w.slice(-25)) : cmpJoin(o.w)) : `<span class="${o.t === '-' ? 'cmp-del' : 'cmp-add'}">${esc(cmpJoin(o.w))}</span>`).join(' ') : '<span class="note">文字相同</span>') : '';
-    for (const [id, doc, has] of [['#cmpL', other, r.only !== 'this'], ['#cmpR', me, r.only !== 'other']]) {
+    for (const [id, doc, at] of [['#cmpL', other, r.a], ['#cmpR', me, r.b]]) {
       const c = body.querySelector(id), g = c.getContext('2d');
-      if (!has) { c.width = 200; c.height = 280; g.fillStyle = '#f1f3f5'; g.fillRect(0, 0, 200, 280); g.fillStyle = '#868e96'; g.font = '14px sans-serif'; g.textAlign = 'center'; g.fillText('（沒有這一頁）', 100, 140); continue; }
-      const page = await doc.getPage(k + 1); if (my !== job) return;
+      if (at == null) { c.width = 200; c.height = 280; g.fillStyle = '#f1f3f5'; g.fillRect(0, 0, 200, 280); g.fillStyle = '#868e96'; g.font = '14px sans-serif'; g.textAlign = 'center'; g.fillText('（沒有這一頁）', 100, 140); continue; }
+      const page = await doc.getPage(at + 1); if (my !== job) return;
       const vp1 = page.getViewport({scale:1}), sc = Math.min(2, 520 * (window.devicePixelRatio || 1) / vp1.width), pic = await drawSmall(page, sc); if (my !== job) return;
       c.width = pic.width; c.height = pic.height; g.drawImage(pic, 0, 0); pic.width = pic.height = 0;
       if (r.blocks && r.blocks.length) { const lw = Math.max(1.5, sc * 1.2), pad = 3 * sc; g.strokeStyle = 'rgba(224,49,49,.95)'; g.fillStyle = 'rgba(224,49,49,.10)'; g.lineWidth = lw;
@@ -2481,7 +2530,7 @@ async function showCompareResult(res, other, otherName){
   };
   const showSafe = k => show(k).catch(e => { if (job >= 0) console.warn('比對畫面', e); });
   body.addEventListener('click', e => { const b = e.target.closest('[data-cmp]'); if (b) showSafe(+b.dataset.cmp); });
-  await openModal({title:'比對結果', body, buttons:[{label:'關閉', value:null, primary:true}], onOpen:() => showSafe(diff.length ? diff[0].k : 0)});
+  await openModal({title:'比對結果', body, buttons:[{label:'關閉', value:null, primary:true}], onOpen:() => showSafe(Math.max(0, res.indexOf(diff[0])))});
   job = -1e9;   // (closed: a page still being drawn stops)
 }
 /* 填寫表單 (簽名 ▾ → 填寫表單, or a field clicked with the select tool): the PDF's own form fields filled in — text,
@@ -2619,7 +2668,7 @@ async function fillFields(changes, label){
     }
     if (!done.length) { toast(`無法填寫${skipped.length ? '「' + skipped.join('、') + '」' : '這個欄位'}`, 'err'); return false; }
     // the looks: each changed text or choice field drawn with what it shows, in a font that has the characters
-    let cjk = null;
+    let cjk = null; const small = [], cut = [];   // (fields written smaller; fields whose text does not fit)
     const fontFor = async text => {
       if (FORM_LATIN.test(text)) return form.getDefaultFont();
       if (!cjk) { doc.registerFontkit(fontkit); const all = redraw.map(shownText).join('') + '0123456789', fi = await realFontInfo('', false); cjk = await doc.embedFont(fi.bytes, {subset:await subsetIsSound(fi.fk, all)}); }
@@ -2632,13 +2681,47 @@ async function fillFields(changes, label){
           const opts = ffOpts(af), disp = ffVals(af).map(v => (opts.find(o => o.v === v) || {t:v}).t);
           if (disp.length) af.dict.set(N('V'), disp.length === 1 ? PDFHexString.fromText(disp[0]) : ctx.obj(disp.map(t => PDFHexString.fromText(t))));
         }
-        f.updateAppearances(await fontFor(shownText(f)));
+        const font = await fontFor(shownText(f)); let fit = 0; const seen = r => { fit = Math.max(fit, r); };
+        if (f instanceof L.PDFTextField && !f.isCombed()) f.updateAppearances(font, (tf, w) => fittedField(tf, w, font, font === cjk, seen));
+        else f.updateAppearances(font);
+        if (fit) (fit > 1 ? cut : small).push(ffLabel(f));
       } catch (e) { console.warn('欄位外觀', f.getName(), e); }
       finally { for (const [k, v] of Object.entries(keep)) { if (v) af.dict.set(N(k), v); else af.dict.delete(N(k)); } }
     }
     doc.formCache.value = undefined;   // (doc.save() would otherwise redraw every field without a look, in Helvetica)
     if (skipped.length) toast(`有 ${skipped.length} 個欄位無法填寫：${skipped.join('、')}`, 'err');
+    const names = l => l.slice(0, 3).map(n => `「${n}」`).join('') + (l.length > 3 ? ` 等 ${l.length} 個欄位` : '');
+    if (small.length) toast(`${names(small)}的字比較多，已經縮小到放得下`, 'long');
+    if (cut.length) toast(`${names(cut)}的字太多，縮到最小還是放不下，超出的部分看不到也印不出來，請縮短內容`, 'err');
   });
+}
+const ffLabel = f => { const t = f.acroField.dict.lookup(PDFName.of('TU')); return t && t.decodeText && t.decodeText() || f.getName().split('.').pop(); };
+// the look of one box of a text field (pdf-lib draws it): its lines broken where they are too wide — pdf-lib breaks at spaces
+// only, and Chinese has none — and written smaller when it does not fit; told: 1 smaller, 2 it does not fit even so.
+// What is stored (/V, the size in /DA) is put back by the caller, the box's own /DA here.
+function fittedField(tf, w, font, wide, told){
+  const L = PDFLib, N = n => PDFName.of(n), af = tf.acroField, draw = () => L.defaultTextFieldAppearanceProvider(tf, w, font), text = tf.getText() || '';
+  const sizeOf = da => { const m = [...String(da || '').matchAll(/(\d*\.?\d+)\s+Tf\b/g)].pop(); return m ? +m[1] : undefined; };
+  const own = w.getDefaultAppearance(), up = af.getDefaultAppearance(), size0 = sizeOf(own) ?? sizeOf(up), multi = tf.isMultiline(); if (!text || (!multi && !size0)) return draw();   // (one line with no size said: pdf-lib fits it)
+  const r = w.getRectangle(), mk = w.getAppearanceCharacteristics(), bs = w.getBorderStyle(), pad = ((bs && bs.getWidth()) || 0) + 1, turned = (((mk && mk.getRotation()) || 0) % 180) !== 0;
+  const W = (turned ? r.height : r.width) - pad * 2 - .05, H = (turned ? r.width : r.height) - pad * 2, hAt = font.heightAtSize, em = new Map(), wd = c => { if (!em.has(c)) em.set(c, font.widthOfTextAtSize(c, 1)); return em.get(c); };
+  // (思源黑體's own line height is nearly half an em more than its characters: lines a normal distance apart)
+  if (wide && multi) font.heightAtSize = (s, o) => o ? hAt.call(font, s, o) : s * 1.08;
+  const lines = s => text.replace(/\r\n?/g, '\n').split('\n').flatMap(l => { const c = [...l]; return breakRuns(c, c.map(x => wd(x) * s), W).map(x => x.trimEnd()); });
+  const ok = s => multi ? (n => n * font.heightAtSize(s) * 1.2 + s * .12 <= H || (n === 1 && s <= H))(lines(s).length) : [...text].reduce((t, c) => t + wd(c) * s, 0) <= W;
+  const da0 = w.dict.get(N('DA')), daF = af.dict.get(N('DA')), LEAST = 5;
+  try {
+    let s = size0 || 12; const from = s; while (s > LEAST && !ok(s)) s = Math.max(LEAST, s - .5);
+    if (!ok(s)) told(2); else if (s < from && size0) told(1);
+    const put = (o, da) => o.setDefaultAppearance(sizeOf(da) != null ? da.replace(/(\d*\.?\d+)(\s+Tf\b)(?![\s\S]*\sTf\b)/, s + '$2') : `${da || ''} /${font.name} ${s} Tf`);
+    if (sizeOf(own) != null) put(w, own); else put(af, up);
+    if (multi) af.dict.set(N('V'), PDFHexString.fromText(lines(s).join('\n')));
+    return draw();
+  } finally {
+    if (wide && multi) font.heightAtSize = hAt;
+    for (const [o, v] of [[w.dict, da0], [af.dict, daF]]) if (v) o.set(N('DA'), v); else o.delete(N('DA'));
+    if (multi) af.dict.set(N('V'), PDFHexString.fromText(text));
+  }
 }
 // the text a field's look shows: its text, or a drop-down's chosen option, or all a list's options
 function shownText(f){
@@ -2842,7 +2925,7 @@ async function showPageMarks({settingsOnly = false} = {}){
   if (file) {
     const ver=S.version;
     if (!/^image\/(png|jpeg|webp)$/.test(file.type)) { toast('請選擇 PNG、JPEG 或 WebP 圖片','err'); return; }
-    try { v.wmPic=await loadImageFile(file); } catch (_) { toast('無法讀取浮水印圖片','err'); return; }
+    try { v.wmPic=await loadImageFile(file); } catch (e) { toast(/HEIC/.test(e.message) ? e.message : '無法讀取浮水印圖片','err'); return; }
     URL.revokeObjectURL(v.wmPic.url);
     if (ver!==S.version) return;
     v.wmScale=Math.max(5,Math.min(100,+body.querySelector('#hfScale').value || 40));
@@ -3383,7 +3466,7 @@ async function showBatch(){
    loadImageFile), other kinds stored as PNG. A new tab, not saved yet. */
 async function showImagesToPdf(files){
   const list = [];
-  const add = async fs => { for (const f of fs) { try { list.push(await loadImageFile(f)); } catch (e) { toast(`「${f.name}」：${e.message || '無法讀取'}`, 'err'); } } };
+  const add = async fs => { for (const f of fs) { try { list.push(await loadImageFile(f)); } catch (e) { toast(/HEIC/.test(e.message) ? e.message : `「${f.name}」：${e.message || '無法讀取'}`, 'err'); } } };
   busy(true, '讀取圖片…'); try { await add(files); } finally { busy(false); }
   if (!list.length) return;
   const body = document.createElement('div'); body.style.cssText = 'width:min(560px,86vw);display:grid;gap:8px';
@@ -3579,7 +3662,7 @@ async function openFile(file, handle = null, {rethrow = false, said = '', t0 = n
     while ((PR || PRINTOPEN) && (PRINTOPEN || $('#mask').classList.contains('show'))) await new Promise(r => setTimeout(r, 250));
   }
   // the same file is already open: just switch to its tab
-  const same = handle && handle.path && docs.findIndex(d => { const h = docField(d, 'handle'); return h && samePath(h.path, handle.path); });
+  const same = handle && handle.path ? docs.findIndex(d => { const h = docField(d, 'handle'); return h && samePath(h.path, handle.path); }) : -1;   // (no path: dragged from a mail or a zip)
   if (same >= 0) { switchTab(same); toast('「' + file.name + '」已經開啟'); return; }
   busy(true, '開啟中…');
   try {
@@ -3590,9 +3673,29 @@ async function openFile(file, handle = null, {rethrow = false, said = '', t0 = n
     if (handle && handle.path && DESK) addRecent(handle.path);
   } catch (e) {
     if (!(e && e.name === 'PasswordCancelled')) console.error(e);
-    toast(e && e.name === 'PasswordCancelled' ? `沒有輸入密碼，「${file.name || '檔案'}」沒有開啟` : e && e.name === 'PasswordException' ? '此 PDF 需要密碼才能開啟，這種加密方式目前不支援' : '無法開啟此檔案：' + (e.message || e), 'err');
+    if (e && e.name === 'PasswordCancelled') toast(`沒有輸入密碼，「${file.name || '檔案'}」沒有開啟`, 'err');
+    else if (e && e.name === 'PasswordException') toast('此 PDF 需要密碼才能開啟，這種加密方式目前不支援', 'err');
+    else await cannotOpen(file, handle, e, ask && !rethrow);
     if (rethrow) throw e;
   } finally { busy(false); }
+}
+// a file that would not open: what it is when it is no PDF; a damaged PDF is put together again and offered as a copy in a
+// new tab (offer false: nobody may be there to answer). The file itself is never changed.
+async function cannotOpen(file, handle, e, offer){
+  const name = file.name || '檔案', say = t => toast(`「${name}」${t}`, 'err'); let b;
+  try { b = file.bytes instanceof Uint8Array ? file.bytes : new Uint8Array(await file.arrayBuffer()); } catch (_) { say('讀不到，可能已經被移走或正在被別的程式使用'); return; }
+  if (!b.length) { say('是空的（0 位元組），可能沒有下載完成，請重新取得檔案'); return; }
+  const head = new TextDecoder('latin1').decode(b.subarray(0, 1024));
+  if (!isPdfBytes(b) && !/%PDF-/.test(head)) { say(/^\s*(<!doctype html|<html|<\?xml|<head|<script)/i.test(head) ? '不是 PDF，內容是一個網頁（可能需要登入才能下載），請重新下載' : '不是 PDF 檔，或內容已經全部損壞，無法開啟'); return; }
+  let got = null, why = '已經損壞，修復不了，請重新取得檔案';
+  busy(true, '檔案有損壞，嘗試修復…');
+  try { got = await rebuiltPdf(b); } catch (x) { console.warn(x); if (/^(加密|簽署)/.test(x.message)) why = `已經損壞，而且有${x.message}，無法修復`; } finally { busy(false); }
+  if (!got) { say(why); return; }
+  if (!offer) { say(`已經損壞；用〔開啟 ▾〕→〔修復 PDF〕可以救回 ${got.pages} 頁`); return; }
+  const v = await openModal({title:'檔案損壞', body:`<div style="max-width:420px">「${esc(name)}」已經損壞，無法直接開啟。可以救回 ${got.pages} 頁${got.empty ? `（其中 ${got.empty} 頁沒有內容）` : ''}，要開啟修復後的副本嗎？</div><div class="note" style="margin-top:8px">原本的檔案不會改變。開啟後請核對頁數和內容，再另存新檔。</div>`,
+    buttons:[{label:'取消', value:null}, {label:'開啟修復的副本', value:'go', primary:true}]});
+  if (v !== 'go') return;
+  try { await openRebuilt(got, name); } catch (x) { console.error(x); say(why); }
 }
 
 /* ====================================================================
@@ -4172,6 +4275,7 @@ async function ensureOverlay(i){
     ovl.appendChild(d);
   });
   if (FIND.open) paintFindPage(i);
+  if (TS && TS.i === i) paintTextSel();
 }
 
 const tip = $('#tip');
@@ -4343,7 +4447,7 @@ function setTool(t){
   if (t !== 'extract') cancelXSel();
   hideCtx(); clearPicOcr();
   if (t !== 'ocr') closeOcr();
-  if (t !== 'select') { deselectAnnot(); clearMulti(); }
+  if (t !== 'select') { deselectAnnot(); clearMulti(); clearTextSel(); $$('.page.ontext').forEach(p => p.classList.remove('ontext')); }
   if (t !== S.tool && S.tool === 'textbox' && TBE) {   // the text is saved first; when its check keeps the editor open (回去修改) the tool stays
     const done = commitTextEditor();
     if (TBE) { done.then(() => { if (!TBE && S.tool === 'textbox') setTool(t); }); return; }
@@ -4525,6 +4629,8 @@ window.addEventListener('keydown', e => {
   // selected objects (one, or a group) are copied / cut as objects; with none selected, or in the thumbnails, the pages
   const inSide = !!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#side'));
   const objSel = !inSide && (MS ? {i:MS.i, list:MS.items} : AS && copyableAnn(AS.a) ? {i:AS.i, list:[AS.a]} : null);
+  if (mod && !e.shiftKey && !inSide && textSel() && /^[cx]$/i.test(e.key)) { e.preventDefault(); copyTextSel(e.key.toLowerCase() === 'x' ? '（頁面上的文字不會被剪掉，要刪除請用「修改原文」）' : ''); return; }   // (never the page, when text is selected)
+  if (e.key === 'Escape' && textSel()) { e.preventDefault(); clearTextSel(); return; }
   if (mod && !e.shiftKey && e.key.toLowerCase() === 'c' && !String(window.getSelection())) { e.preventDefault(); if (noteSel && !MS) copyNote(AS.i, AS.a); else if (objSel) copyObjects(objSel.i, objSel.list); else copySelected(false); return; }
   if (mod && !e.shiftKey && e.key.toLowerCase() === 'x') { e.preventDefault(); if (noteSel && !MS) cutNote(AS.i, AS.a); else if (objSel) copyObjects(objSel.i, objSel.list, {cut:true}); else copySelected(true); return; }
   if (mod && e.shiftKey && e.key.toLowerCase() === 'v' && LAST_CLIP === 'objs' && OBJ_CLIP) { e.preventDefault(); pasteObjects({inPlace:true}); return; }   // 貼在原位置
@@ -5023,6 +5129,8 @@ viewer.addEventListener('contextmenu', async e => {
     if (note) { if (TBE) await commitTextEditor(); if (NP && NP.note.id !== note.id) await closeNote(true); showNoteMenu(e, i, note); return; } }   // (another note open: written and closed first)
   // on one of the selected group: the group's menu (the group stays selected)
   if (pt && MS && MS.i === i && S.tool === 'select' && MS.items.some(a => pt.x >= a.x && pt.x <= a.x + a.w && pt.y >= a.y && pt.y <= a.y + a.h)) { showMultiMenu(e); return; }
+  if (pt && textSel() && TS.i === i && S.tool === 'select' && textBoxes(TS).some(b => pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h)) { showTextSelMenu(e); return; }   // on the text selected: its menu
+  clearTextSel();
   const drew = await backToSelect();   // (a drawing this right-click finished: the new shape is not selected)
   if (pt && !drew && S.tool === 'select' && S.els[i]) {   // on an object: select it, and its menu
     const d0 = activeDoc(), a = await annAt(i, pt);
@@ -5180,13 +5288,14 @@ async function backToSelect(){   // → whether a drawing was finished
 // a press on the pages takes the focus from the side panel (the tools keep the browser from doing it): Delete, Ctrl+A and Ctrl+C
 // are about what is on the page again, not about the pages picked in the thumbnails
 viewer.addEventListener('pointerdown', () => { const at = document.activeElement; if (at && at.closest('#side')) at.blur(); }, true);
-pagesEl.addEventListener('pointermove', e => textboxHover(e));
+pagesEl.addEventListener('pointermove', e => { textboxHover(e); textHover(e); });
 pagesEl.addEventListener('pointerleave', () => { if (S.tool === 'textbox') clearTextMarks(); });
 pagesEl.addEventListener('pointerdown', e => {
   if (S.panning || S.spaceDown || e.button !== 0) return;
   const pel0 = S.tool === 'select' && e.target.closest('.page'), at = pel0 ? pagePoint(+pel0.dataset.i, e) : null;   // (before the selection, and the bar above the pages with it, goes: the pages move up then)
   if (AS && !addKey(e) && !(e.target.closest && e.target.closest('.asel,.abar'))) deselectAnnot();
   if (MS && !addKey(e) && !(e.target.closest && e.target.closest('.asel'))) clearMulti();
+  clearTextSel();
   const pel = e.target.closest('.page'); if (!pel) return;
   const i = +pel.dataset.i;
   if (S.current !== i) { S.current = i; updatePager(); }
@@ -5196,7 +5305,7 @@ pagesEl.addEventListener('pointerdown', e => {
   if (t === 'checkmark') { e.preventDefault(); placeCheck(i,pagePoint(i,e)); return; }
   if (t === 'signature') { const p = snapPoint(i, pagePoint(i, e), {mark:false}); placeSignature(i, p.x, p.y); return; }
   if (t === 'extract') { e.preventDefault(); startExtractDraw(i, e); return; }
-  if (t === 'select') { e.preventDefault(); startMarquee(i, e, addKey(e), at); return; }
+  if (t === 'select') { e.preventDefault(); if (addKey(e) || !startTextSel(i, e, at)) startMarquee(i, e, addKey(e), at); return; }
   if (t === 'ocr') { e.preventDefault(); startOcrDraw(i, e); return; }
   if (t === 'link') { e.preventDefault(); startLinkDraw(i, e); return; }
   if (t === 'textbox') { e.preventDefault(); textboxDown(i, e); return; }
@@ -5235,6 +5344,60 @@ pagesEl.addEventListener('pointerdown', e => {
    Editing (pdf-lib)
    ==================================================================== */
 const LOCKED_MSG = '這份 PDF 有加密保護，PDF 工作台無法修改它';
+/* What the 復原 steps of a big file weigh: each step is the whole document, and most of it (the scans) is the same in all of
+   them. A moment after a change, once a document's steps hold more than STEP_ROOM whole copies, each is turned into `parts`: pieces of
+   buffers it shares with the others, and one small buffer of what only it has. A step has `bytes` (whole) or `parts`;
+   stepBytes(u) gives the document back byte for byte. Done a little at a time, so nothing waits for it. */
+const STEP_ROOM = 32e6;
+const stepSize = u => !u ? 0 : u.bytes ? u.bytes.length : (u.parts || []).reduce((t, p) => t + p.b.length, 0);
+function stepBytes(u){
+  if (!u || u.bytes || !u.parts) return u && u.bytes;
+  const f = u.parts[0]; if (u.parts.length === 1 && f.b.length === f.b.buffer.byteLength) return f.b;
+  const out = new Uint8Array(stepSize(u)); let at = 0; for (const p of u.parts) { out.set(p.b, at); at += p.b.length; } return out;
+}
+let PACK_T = 0, PACKING = false;
+function packSteps(){
+  if (PACK_T) return;   // (one is coming: it looks at every document as it is then)
+  PACK_T = setTimeout(async () => {
+    PACK_T = 0; if (PACKING || isBusy()) { packSteps(); return; }
+    PACKING = true;
+    try { for (const d of docs.slice()) await packDoc([...(docField(d, 'undo') || []), ...(docField(d, 'redo') || []).slice().reverse()]); } catch (e) { console.warn('復原紀錄', e); } finally { PACKING = false; }
+  }, 600);
+}
+async function packDoc(list){
+  const whole = list.filter(u => u && u.bytes); if (whole.length < 2 && !list.some(u => u && u.parts) || whole.reduce((t, u) => t + u.bytes.length, 0) <= STEP_ROOM) return;
+  const W = 64, EVERY = 2048, from = [], view = [], seen = new Set(), index = new Map();   // (index: the hash of 64 bytes at every 2048th place of a buffer → where)
+  let P = 1; for (let k = 1; k < W; k++) P = Math.imul(P, 31);
+  const hash = (b, at) => { let h = 0; for (let k = 0; k < W; k++) h = Math.imul(h, 31) + b[at + k] | 0; return h; };
+  let t0 = performance.now(); const rest = async () => { if (performance.now() - t0 > 7) { await new Promise(r => setTimeout(r, 4)); t0 = performance.now(); } };
+  const add = async b => { if (seen.has(b.buffer)) return; seen.add(b.buffer); const all = new Uint8Array(b.buffer), f = from.push(all) - 1; view.push(new DataView(b.buffer)); for (let at = 0; at + W <= all.length; at += EVERY) { const h = hash(all, at); if (!index.has(h)) index.set(h, [f, at]); if (!(at & 0x3ffff)) await rest(); } };
+  for (const u of list) if (u && u.parts) for (const p of u.parts) await add(p.b);
+  if (!from.length) { const u = whole.pop(), b = u.bytes.length === u.bytes.buffer.byteLength ? u.bytes : u.bytes.slice(); u.parts = [{b}]; u.bytes = null; await add(b); }   // (the first: kept whole, the others share with it)
+  for (const u of whole) {
+    const b = u.bytes, n = b.length, bv = new DataView(b.buffer, b.byteOffset, n), parts = [], own = []; let last = 0, i = 0, h = 0, fresh = true, owned = 0;   // (last: what is before it is placed)
+    const mine = to => { if (to > last) { own.push([last, to]); parts.push({own:owned, n:to - last}); owned += to - last; } };
+    while (i + W <= n) {
+      if (fresh) { h = hash(b, i); fresh = false; }
+      const hit = index.get(h);
+      if (hit) {
+        const src = from[hit[0]], sv = view[hit[0]]; let a = i, c = hit[1], e = 0;
+        for (const most = Math.min(n - i, src.length - c); ; await rest()) {   // (four bytes at a time, a quarter of a million between two rests)
+          const stop = Math.min(most, e + 0x40000); while (e + 4 <= stop && bv.getInt32(i + e) === sv.getInt32(c + e)) e += 4;
+          if (e + 4 <= stop || stop === most) { while (e < most && b[i + e] === src[c + e]) e++; break; }
+        }
+        if (e >= W) { while (a > last && c > 0 && b[a - 1] === src[c - 1]) { a--; c--; e++; }
+          if (e >= 512) { mine(a); parts.push({b:src.subarray(c, c + e)}); last = a + e; }
+          i = a + e; fresh = true; continue; }
+      }
+      h = Math.imul(h - Math.imul(b[i], P), 31) + b[i + W] | 0; i++;
+      if (!(i & 0xffff)) await rest();
+    }
+    mine(n);
+    const o = new Uint8Array(owned); { let at = 0; for (const [x, y] of own) { o.set(b.subarray(x, y), at); at += y - x; } }
+    const done = parts.map(p => p.b ? p : {b:o.subarray(p.own, p.own + p.n)}); if (done.reduce((t, p) => t + p.b.length, 0) !== n || u.bytes !== b) continue;   // (never less than the whole)
+    u.parts = done; u.bytes = null; if (owned) await add(o); await rest();
+  }
+}
 async function mutate(label, fn, opts = {}){
   // An external source is never written back or installed over the active document.
   if (opts.source) {
@@ -5290,6 +5453,7 @@ async function mutate(label, fn, opts = {}){
       throw e;
     }
     if (S.undo.length > 30) S.undo.shift();
+    packSteps();
     S.sigChecked = true;
     if (opts.highlight) highlightPages(opts.highlight.from, opts.highlight.count, opts.highlight.label);
     if (lbl) toast(lbl);
@@ -6285,7 +6449,7 @@ async function openOfficePath(p){
 // files sent to the window (開啟檔案 from Explorer, dropped in) open one after the other (a Word file's window and
 // conversion are not cut short by the next one)
 let OPEN_Q = Promise.resolve();
-const queueOpenPath = p => (OPEN_Q = OPEN_Q.then(() => openPath(p)).catch(() => {}));
+const queueOpen = f => (OPEN_Q = OPEN_Q.then(f).catch(() => {})), queueOpenPath = p => queueOpen(() => openPath(p));
 let permAsk = null;
 function primeWrite(){
   // must run synchronously inside the click so the permission prompt is allowed
@@ -6950,15 +7114,15 @@ async function toolFont(doc, bold = false){
 async function makeIdCopy(){
   const o = await toolDialog('證件影本', `
     <div>請選擇已裁到證件邊緣的橫式照片。正反面會上下排列在一張 A4 紙上，每面 85.6 × 54 mm；照片會保持原本的比例，形狀和證件不同時旁邊會留白。</div>
-    <label>正面 <input type="file" accept="image/png,image/jpeg,image/webp" name="front" required></label>
-    <label>反面 <input type="file" accept="image/png,image/jpeg,image/webp" name="back" required></label>
+    <label>正面 <input type="file" accept="image/png,image/jpeg,image/webp${HEIC_TOO}" name="front" required></label>
+    <label>反面 <input type="file" accept="image/png,image/jpeg,image/webp${HEIC_TOO}" name="back" required></label>
     <label>浮水印 <input type="text" name="mark" maxlength="40" placeholder="例如：僅供申請使用（選填）"></label>
     <small>浮水印會與照片合併。列印時請選「實際大小」（100%）。</small>`, '建立 PDF');
   if (!o) return;
   await mutate('已建立證件影本，請另存新檔', async doc => {
     const page = doc.addPage(PAPER_PT.A4), w = 85.6 * 72 / 25.4, h = 54 * 72 / 25.4;
     for (const [index, file] of [o.front, o.back].entries()) {
-      const bmp = await createImageBitmap(file).catch(() => { throw new Error('無法讀取證件照片'); });
+      const bmp = await createImageBitmap(file).catch(async () => { throw new Error(await whyNoPicture(file, '無法讀取證件照片')); });
       const c = document.createElement('canvas'); c.width = 1712; c.height = 1080;
       const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
       const k = Math.min(c.width / bmp.width, c.height / bmp.height), pw = bmp.width * k, ph = bmp.height * k;   // (whole and never stretched: white beside it when it is not of a card's shape)
@@ -7147,7 +7311,7 @@ async function exportPlainText(){
 async function letterhead(){
   const o = await toolDialog('加入信紙抬頭', `${rangeField()}
     <label>抬頭文字 <input type="text" name="title" maxlength="100" placeholder="公司或單位名稱"></label>
-    <label>圖片 <input type="file" name="logo" accept="image/png,image/jpeg,image/webp"></label>
+    <label>圖片 <input type="file" name="logo" accept="image/png,image/jpeg,image/webp${HEIC_TOO}"></label>
     <label>版面 <select name="layout"><option value="top">頂端標誌與抬頭</option><option value="full">整頁信紙圖片（等比置中）</option></select></label>
     <small>請選擇圖片或輸入抬頭。會疊在內容上方，請先預留頁首空間。整頁信紙請用背景透明的 PNG。</small>`, '加入');
   if (!o) return;
@@ -7224,15 +7388,39 @@ async function repairPdf(){
     <small>僅處理可解析且未加密、未簽署的 PDF。修復後會開新分頁，請核對頁數和內容再另存新檔。</small>`, '嘗試修復');
   if (!o) return;
   await toolWork('重建 PDF…', async () => {
-    const bytes = await mutate('修復 PDF', doc => {
-      const live = reachableRefs(doc);
-      for (const [r] of doc.context.enumerateIndirectObjects()) if (!live.has(String(r))) doc.context.delete(r);
-      if (hasUnreadable(doc)) throw new Error('仍有無法讀取的物件，無法完整修復');
-    }, {source:o.source,repair:true});
-    const name = o.source.name.replace(/\.pdf$/i,'')+'_已修復.pdf';
-    await openInNewTab(bytes,name,null); S.dirty = true; updateUI(); renderTabs();
-    toast(`已重建 PDF，共 ${S.pages.length} 頁，請確認後另存新檔`, 'long');
+    let got; try { got = await rebuiltPdf(new Uint8Array(await o.source.arrayBuffer())); }
+    catch (e) { throw new Error('「' + o.source.name + '」' + (/^(加密|簽署)/.test(e.message) ? `有${e.message}，無法修復` : /^(找不到|仍有)/.test(e.message) ? e.message : '無法處理，請確認檔案是否完整')); }
+    await openRebuilt(got, o.source.name);
   });
+}
+async function openRebuilt(got, from){
+  await openInNewTab(got.bytes, from.replace(/\.pdf$/i, '') + '_已修復.pdf', null); S.dirty = true; updateUI(); renderTabs();
+  toast(`已重建 PDF，共 ${S.pages.length} 頁${got.empty ? `（其中 ${got.empty} 頁的內容救不回來）` : ''}，請確認後另存新檔`, 'long');
+}
+// a damaged PDF put together again: {bytes, pages, empty (pages whose content is lost)}. Its own page list when that can be
+// read; else (a file cut off, its catalog lost) every page still in it, in the order written
+async function rebuiltPdf(bytes){
+  if (hasText(bytes, '/Encrypt')) throw new Error('加密保護');
+  const N = PDFName.of; let doc = null;
+  try { doc = await PDFDocument.load(bytes, {updateMetadata:false}); if (!doc.getPageCount()) doc = null; } catch (_) { doc = null; }
+  if (!doc) {   // a catalog of our own written after what is there, then the pages found hung on it
+    let max = 0; const t = new TextDecoder('latin1').decode(bytes); for (const m of t.matchAll(/(\d{1,9})\s+\d{1,5}\s+obj\b/g)) max = Math.max(max, +m[1]);
+    const end = t.lastIndexOf('endobj'); if (end > 0 && /^endobj\s*(xref|trailer|startxref)/.test(t.slice(end, end + 40))) bytes = bytes.subarray(0, end + 6);   // (half a table of places after the last object stops the reading)
+    const a = max + 1, b = max + 2, tail = new TextEncoder().encode(`\nendstream\nendobj\n${b} 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n${a} 0 obj\n<< /Type /Catalog /Pages ${b} 0 R >>\nendobj\ntrailer\n<< /Root ${a} 0 R /Size ${b + 1} >>\n`), all = new Uint8Array(bytes.length + tail.length);
+    all.set(bytes); all.set(tail, bytes.length); doc = await PDFDocument.load(all, {updateMetadata:false}); const ctx = doc.context; ctx.trailerInfo.Root = PDFRef.of(a);
+    const root = ctx.lookup(PDFRef.of(a)), tree = ctx.lookup(PDFRef.of(b)), found = ctx.enumerateIndirectObjects().filter(([, o]) => o instanceof PDFDict && o.get(N('Type')) === N('Page')); if (!found.length || !root || !tree) throw new Error('找不到可讀取的頁面');
+    for (const [r, o] of found) {   // (what a page took from the lists above it: written in the page itself)
+      for (const k of ['Resources', 'MediaBox', 'CropBox', 'Rotate']) for (let d = o, n = 0; d instanceof PDFDict && !o.get(N(k)) && n < 50; n++) { d = ctx.lookup(d.get(N('Parent'))); const v = d instanceof PDFDict ? d.get(N(k)) : null; if (v) o.set(N(k), v); }
+      if (!o.get(N('MediaBox'))) o.set(N('MediaBox'), ctx.obj([0, 0, 595.28, 841.89])); o.set(N('Parent'), PDFRef.of(b)); tree.lookup(N('Kids')).push(r);
+    }
+    tree.set(N('Count'), ctx.obj(found.length)); doc = await PDFDocument.load(await doc.save({useObjectStreams:false, updateFieldAppearances:false}), {updateMetadata:false});
+  }
+  if (signedDoc(doc)) throw new Error('簽署過的內容');
+  const live = reachableRefs(doc); for (const [r] of doc.context.enumerateIndirectObjects()) if (!live.has(String(r))) doc.context.delete(r);
+  if (hasUnreadable(doc)) throw new Error('仍有無法讀取的物件，無法完整修復');
+  const has = p => { const c = doc.context.lookup(p.node.get(N('Contents'))); return c instanceof PDFArray ? c.asArray().some(r => doc.context.lookup(r)) : !!c; }, pages = doc.getPages();
+  const empty = pages.filter(p => p.node.get(N('Contents')) && !has(p)).length; if (empty === pages.length) throw new Error('找不到可讀取的頁面');
+  return {bytes:await doc.save({useObjectStreams:false, updateFieldAppearances:false}), pages:pages.length, empty};
 }
 async function exportLongImage(){
   const o = await toolDialog('PDF 轉長圖', `${rangeField()}
@@ -7471,11 +7659,11 @@ async function importTextPdf(){
   if (missing) toast('部分字元無法用內建字型顯示，已用方框代替', 'long');
 }
 async function signatureImage(){
-  const o = await toolDialog('簽名圖片去白底', `<label>簽名圖片 <input type="file" name="image" accept="image/png,image/jpeg,image/webp" required></label>
+  const o = await toolDialog('簽名圖片去白底', `<label>簽名圖片 <input type="file" name="image" accept="image/png,image/jpeg,image/webp${HEIC_TOO}" required></label>
     <label>去白強度 <select name="threshold"><option value="248">低（保留淺色）</option><option selected value="228">一般</option><option value="198">高（灰白紙張）</option></select></label>
     <small>移除白色背景與外圍空白後，點一下頁面就能放置簽名。原始圖片保持不變。</small>`, '使用此簽名');
   if (!o) return;
-  const bmp = await createImageBitmap(o.image).catch(()=>{throw new Error('無法讀取簽名圖片');});
+  const bmp = await createImageBitmap(o.image).catch(async () => { throw new Error(await whyNoPicture(o.image, '無法讀取簽名圖片')); });
   const k = Math.min(1,3000/Math.max(bmp.width,bmp.height)), c = document.createElement('canvas');
   c.width=Math.max(1,Math.round(bmp.width*k)); c.height=Math.max(1,Math.round(bmp.height*k));
   const g = c.getContext('2d'); g.drawImage(bmp,0,0,c.width,c.height); bmp.close();
@@ -7594,7 +7782,7 @@ async function scanPdf(){
   const box=document.createElement('div'); box.className='scan-box';
   box.innerHTML=`<div class="scan-stage"><video muted playsinline hidden></video><p>將文件平放在光線均勻的地方，或從電腦加入照片。</p></div>
     <div class="scan-controls"><button class="btn" id="cameraStart">開啟相機</button><button class="btn" id="snap" disabled>拍攝</button>
-      <button class="btn" id="scanFiles">加入照片</button><input type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+      <button class="btn" id="scanFiles">加入照片</button><input type="file" accept="image/png,image/jpeg,image/webp${HEIC_TOO}" multiple hidden>
       <label><input type="checkbox" id="scanClean" checked> 去陰影與增強黑白對比</label></div>
     <small>每張照片會依方向等比置中在一張 A4。關閉視窗即停止相機，照片只在本機處理。</small>
     <div class="scan-stack"></div>`;
@@ -7624,8 +7812,8 @@ async function scanPdf(){
       for (const file of items){
         if (closed) break;
         if (shots.length>=50) { toast('一次可掃描 50 頁，請先建立 PDF'); break; }
-        if (file!==video && !/^image\/(jpeg|png|webp)$/.test(file.type)) throw Error('請使用 JPEG、PNG 或 WebP 照片');
-        const bmp=await createImageBitmap(file);
+        if (file!==video && !/^image\/(jpeg|png|webp)$/.test(file.type)) throw Error(await whyNoPicture(file, '請使用 JPEG、PNG 或 WebP 照片'));
+        const bmp=await createImageBitmap(file).catch(async () => { throw Error(file===video ? '' : await whyNoPicture(file, '')); });
         const k=Math.min(1,3200/Math.max(bmp.width,bmp.height)), c=document.createElement('canvas');
         c.width=Math.max(1,Math.round(bmp.width*k)); c.height=Math.max(1,Math.round(bmp.height*k));
         const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height);
@@ -7634,7 +7822,7 @@ async function scanPdf(){
         const jpg=await blobOf(c,'image/jpeg',.94); c.width=c.height=0;
         if(!closed) shots.push({jpg,url:URL.createObjectURL(jpg),turn:0});
       }
-    } catch(e){ if(!closed) toast('無法讀取照片，請檢查格式或相機狀態','err'); }
+    } catch(e){ if(!closed) toast(/HEIC|JPEG/.test(e.message) ? e.message : '無法讀取照片，請檢查格式或相機狀態','err'); }
     finally { working=false; if(!closed) update(); }
   }
   q('#cameraStart').onclick=async e=>{
@@ -7749,16 +7937,16 @@ const actions = {
     if (!S.undo.length) return;
     const u = S.undo.pop(); S.redo.push({bytes:S.bytes, signed:S.signed, cur:S.current, label:u.label, by:u.by});
     S.signed = u.signed; S.current = u.cur; S.dirty = true;
-    primeWrite();
-    await loadDoc(u.bytes, {keepView:true}); toast(typeof msg === 'string' ? msg : '已復原'); await afterEdit();
+    primeWrite(); packSteps();
+    await loadDoc(stepBytes(u), {keepView:true}); toast(typeof msg === 'string' ? msg : '已復原'); await afterEdit();
   },
   async redo(){
     if (NUDGE) await flushNudge();
     if (!S.redo.length) return;
     const r = S.redo.pop(); S.undo.push({bytes:S.bytes, signed:S.signed, cur:S.current, label:r.label, by:r.by});
     S.signed = r.signed; S.current = r.cur; S.dirty = true;
-    primeWrite();
-    await loadDoc(r.bytes, {keepView:true}); toast('已重做'); await afterEdit();
+    primeWrite(); packSteps();
+    await loadDoc(stepBytes(r), {keepView:true}); toast('已重做'); await afterEdit();
   },
   addPage(){ return openAddPage(); },
   themeMenu(){ return openSettings('look'); },
@@ -10148,7 +10336,7 @@ function setPendingImg(img){ if (PENDING_IMG && PENDING_IMG !== img && PENDING_I
 async function loadImageFile(file){
   const url = URL.createObjectURL(file);
   const img = new Image(); img.src = url;
-  try { await img.decode(); } catch (_) { URL.revokeObjectURL(url); throw new Error('無法讀取這張圖片'); }
+  try { await img.decode(); } catch (_) { URL.revokeObjectURL(url); throw new Error(await whyNoPicture(file)); }
   let w = img.naturalWidth || 300, h = img.naturalHeight || 200;
   if (w * h > 150e6) { URL.revokeObjectURL(url); throw new Error('圖片太大（超過 1.5 億像素），無法插入'); }
   const isJpg = /jpe?g$/i.test(file.type) || /\.jpe?g$/i.test(file.name);
@@ -10165,6 +10353,13 @@ async function loadImageFile(file){
   }
   return {bytes, kind, w, h, name:file.name, url};
 }
+// why a picture could not be read: an iPhone's HEIC photo (by what is in it, whatever it is called) is said to be one, with what to do
+async function whyNoPicture(file, other = '無法讀取這張圖片'){
+  const b = new Uint8Array(await file.slice(0, 32).arrayBuffer().catch(() => new ArrayBuffer(0))), t = String.fromCharCode(...b);
+  if (!/^[\s\S]{4}ftyp(hei[cxms]|hev[cxms]|mif1|msf1)/.test(t) && !/\.hei[cf]$/i.test(file.name || '')) return other;
+  return `「${file.name || '照片'}」是 iPhone 的 HEIC 照片，這裡讀不了，請先轉成 JPG：在 Windows 的「相片」打開它，選「另存新檔」存成 JPG；或在 iPhone 的「設定 → 相機 → 格式」選「最相容」，之後拍的就是 JPG`;
+}
+const HEIC_TOO = ',.heic,.heif';   // (shown when choosing a photo, so it can be said why it cannot be used)
 // a JPEG's EXIF orientation (1–8; 0: none said)
 function jpegOrientation(b){
   if (b[0] !== 0xff || b[1] !== 0xd8) return 0;
@@ -10185,7 +10380,7 @@ function jpegOrientation(b){
 // ask for a picture file and read it (null: none chosen or not readable, with a message)
 function pickImage(){
   return new Promise(res => {
-    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp,image/gif,image/bmp,image/svg+xml,.png,.jpg,.jpeg,.webp,.gif,.bmp,.svg';
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp,image/gif,image/bmp,image/svg+xml,.png,.jpg,.jpeg,.webp,.gif,.bmp,.svg' + HEIC_TOO;
     inp.onchange = async () => {
       const f = inp.files[0]; if (!f) return res(null);
       try { res(await loadImageFile(f)); } catch (e) { toast(e.message || '無法讀取圖片', 'err'); res(null); }
@@ -11880,7 +12075,7 @@ function clearMulti(){
   MS = null; paintObjBar();
 }
 function setMulti(i, items){
-  clearMulti(); deselectAnnot();
+  clearMulti(); deselectAnnot(); clearTextSel();
   const seen = new Set(); items = items.filter(a => movableAnn(a) && !seen.has(a.id) && seen.add(a.id));
   if (items.length < 2) { if (items.length === 1 && S.els[i]) selectAnnot(i, items[0]); return; }
   const ovl = S.els[i].querySelector('.ovl'), pg = S.pages[i];
@@ -11902,6 +12097,119 @@ async function toggleMulti(i, a){
   if (list.some(x => x.id === a.id)) list = list.filter(x => !unit.some(u => u.id === x.id)); else list.push(...unit.filter(u => !list.some(x => x.id === u.id)));
   if (!list.length) { clearMulti(); deselectAnnot(); return; }
   setMulti(i, list);
+}
+/* 選取文字: a drag with the select tool that starts on a character selects the text from there to the pointer (from an empty place,
+   or with Shift, it boxes objects as before); two clicks select a word. Ctrl+C copies it, the small bar beside it copies or
+   marks it. The characters stand in the order they are written in the file, as readers do: a column stays a column. */
+let TS = null;   // {i, v, C (the page's characters), lo, hi (from lo up to hi)}
+const TS_CHARS = new Map();   // version:page → promise of [{ch, it, c0, c1, x, y, w, h}], and the list itself once it is there
+function textChars(i){
+  const key = S.version + ':' + i; if (TS_CHARS.has(key)) return TS_CHARS.get(key).p;
+  if (TS_CHARS.size > 12) TS_CHARS.clear();
+  const o = {l:null}; TS_CHARS.set(key, o);
+  return (o.p = pageTextItems(i).then(items => {
+    const out = [], one = new Map(), wd = c => { if (!one.has(c)) { FIND_MEASURE.font = '100px sans-serif'; one.set(c, FIND_MEASURE.measureText(c).width); } return one.get(c); };
+    for (const it of items) {   // (each character as wide as in a sans-serif face, the whole piece as wide as it is)
+      const ch = [...it.str], w = ch.map(c => it.vert ? 1 : wd(c) || .01), all = w.reduce((a, b) => a + b, 0); let at = 0;
+      ch.forEach((c, k) => { out.push({ch:c, it, f0:at / all, f1:(at + w[k]) / all}); at += w[k]; });
+    }
+    for (const c of out) Object.assign(c, alongBox(c.it, c.f0, c.f1));
+    return (o.l = out);
+  }).catch(() => (o.l = [])));
+}
+// a share (f0..f1) of a piece of text as a box on the page, along the way it reads
+function alongBox(it, f0, f1){
+  const v = it.v, dir = it.vert ? (it.rot + 90) % 360 : it.rot;
+  return dir === 0 ? {x:v.x + v.w * f0, y:v.y, w:v.w * (f1 - f0), h:v.h} : dir === 180 ? {x:v.x + v.w * (1 - f1), y:v.y, w:v.w * (f1 - f0), h:v.h}
+    : dir === 90 ? {x:v.x, y:v.y + v.h * f0, w:v.w, h:v.h * (f1 - f0)} : {x:v.x, y:v.y + v.h * (1 - f1), w:v.w, h:v.h * (f1 - f0)};
+}
+const textWay = it => it.vert ? (it.rot + 90) % 360 : it.rot;
+const charsNow = i => { const o = TS_CHARS.get(S.version + ':' + i); return o && o.l; };   // (already read, or null)
+const charAt = (C, p, near = 0) => C.findIndex(c => p.x >= c.x - near && p.x <= c.x + c.w + near && p.y >= c.y - near && p.y <= c.y + c.h + near);
+// the place between two characters nearest a point: past the middle of a character is after it
+function caretAt(C, p){
+  let k = -1, bd = Infinity;
+  C.forEach((c, n) => { const across = textWay(c.it) % 180 !== 0, dx = Math.max(c.x - p.x, 0, p.x - c.x - c.w), dy = Math.max(c.y - p.y, 0, p.y - c.y - c.h), d = across ? dx * dx + dy * dy * .3 : dx * dx * .3 + dy * dy; if (d < bd) { bd = d; k = n; } });
+  if (k < 0) return 0;
+  const c = C[k], way = textWay(c.it), f = way % 180 ? (p.y - c.y) / (c.h || 1) : (p.x - c.x) / (c.w || 1); return k + ((way === 0 || way === 90 ? f : 1 - f) > .5 ? 1 : 0);
+}
+const textSel = () => TS && TS.v === S.version && TS.hi > TS.lo ? TS : null;
+const sameRow = (a, b) => sameWay(a, b) && Math.abs(a.base - b.base) < Math.min(a.fs, b.fs) * .5;
+// the boxes of a selection, one for each line of it (pieces side by side together): [{x, y, w, h, way}]
+function textBoxes({C, lo, hi}){
+  const out = []; let last = null;
+  for (let k = lo; k < hi; k++) {
+    const c = C[k];
+    if (last && last.it !== c.it && !(sameRow(last.it, c.it) && c.it.a0 - last.it.a1 < c.it.fs && c.it.a0 > last.it.a0)) last = null;
+    if (!last) { out.push(last = {x:c.x, y:c.y, w:c.w, h:c.h, way:textWay(c.it), it:c.it}); continue; }
+    const x1 = Math.max(last.x + last.w, c.x + c.w), y1 = Math.max(last.y + last.h, c.y + c.h); last.x = Math.min(last.x, c.x); last.y = Math.min(last.y, c.y); last.w = x1 - last.x; last.h = y1 - last.y; last.it = c.it;
+  }
+  return out;
+}
+function textOfSel({C, lo, hi}){
+  let t = '';
+  for (let k = lo; k < hi; k++) {
+    const c = C[k], p = k > lo && C[k - 1];
+    if (p && p.it !== c.it) { if (!sameRow(p.it, c.it) || c.it.a0 < p.it.a0) t = t.trimEnd() + '\n'; else if (c.it.a0 - p.it.a1 > c.it.fs * .2 && !/\s$/.test(t) && c.ch.trim()) t += ' '; }
+    t += c.ch;
+  }
+  return t.trim();
+}
+function clearTextSel(){ if (!TS) return; TS = null; $$('.tsel,.tsbar').forEach(d => d.remove()); }
+function paintTextSel(bar = true){
+  $$('.tsel,.tsbar').forEach(d => d.remove()); const s = textSel(), el = s && S.els[s.i], ovl = el && el.querySelector('.ovl'); if (!ovl) return;
+  const pg = S.pages[s.i], l = textBoxes(s), put = (d, b) => Object.assign(d.style, {left:b.x / pg.w * 100 + '%', top:b.y / pg.h * 100 + '%', width:b.w / pg.w * 100 + '%', height:b.h / pg.h * 100 + '%'});
+  for (const b of l) { const d = document.createElement('div'); d.className = 'tsel'; put(d, b); ovl.appendChild(d); }
+  if (!bar || s.dragging) return;
+  const d = document.createElement('div'), y0 = Math.min(...l.map(b => b.y)), y1 = Math.max(...l.map(b => b.y + b.h)), x0 = Math.min(...l.map(b => b.x)); d.className = 'tsbar';
+  d.innerHTML = TS_DO.map(([k, t, ic, tip]) => `<button data-ts="${k}" title="${tip}">${icon(ic)}${t}</button>`).join('');
+  d.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); }); d.addEventListener('click', e => { const b = e.target.closest('button'); e.stopPropagation(); if (b) doTextSel(b.dataset.ts); });
+  ovl.appendChild(d); const h = d.offsetHeight / S.scale, w = d.offsetWidth / S.scale, y = y1 + 6 / S.scale;   // (below the text; above it at the foot of the page)
+  d.style.left = clamp(x0, 0, Math.max(0, pg.w - w)) / pg.w * 100 + '%'; d.style.top = (y + h <= pg.h ? y : Math.max(0, y0 - h - 6 / S.scale)) / pg.h * 100 + '%';
+}
+const TS_DO = [['copy', '複製', 'copy', '複製選取的文字（Ctrl+C）'], ['hlText', '高亮', 'hlText', '把選取的文字畫上螢光'], ['underline', '底線', 'underline', '在選取的文字加底線'], ['strike', '刪除線', 'strike', '在選取的文字加刪除線']];
+async function copyTextSel(more = ''){
+  const s = textSel(), t = s && textOfSel(s); if (!t) { toast('沒有可以複製的文字', 'err'); return; }
+  try { await navigator.clipboard.writeText(t); toast(`已複製 ${[...t.replace(/\s/g, '')].length} 個字${more}`, more ? 'long' : undefined); } catch (_) { toast('無法複製，請再試一次', 'err'); }
+}
+async function doTextSel(k){
+  const s = textSel(); if (!s) return; if (k === 'copy') { await copyTextSel(); return; }
+  // the corners as the text reads: top left, top right, bottom left, bottom right of its letters
+  const quads = textBoxes(s).map(({x, y, w, h, way}) => { const a = {x, y}, b = {x:x + w, y}, c = {x, y:y + h}, d = {x:x + w, y:y + h}; return way === 0 ? [a, b, c, d] : way === 90 ? [b, d, a, c] : way === 180 ? [d, c, b, a] : [c, a, d, b]; });
+  clearTextSel(); await createTextMark(s.i, quads, k);
+}
+function showTextSelMenu(e){ showEntries(e, '選取的文字', [[{label:'複製文字', ic:'copy', kb:'Ctrl+C', run:() => doTextSel('copy')}], TS_DO.slice(1).map(([k, t, ic]) => ({label:t, ic, run:() => doTextSel(k)}))]); }
+// a press on a character: true when it is one (its page's characters are read by then: the pointer was over the page)
+let TS_CLICK = {t:0, x:0, y:0};
+function startTextSel(i, e, at){
+  const C = charsNow(i), p0 = at || pagePoint(i, e); if (!C || !C.length) { textChars(i); return false; }
+  const k0 = charAt(C, p0, 1); if (k0 < 0) return false;
+  const v = S.version, twice = performance.now() - TS_CLICK.t < 450 && Math.hypot(e.clientX - TS_CLICK.x, e.clientY - TS_CLICK.y) < 5; TS_CLICK = twice ? {t:0, x:0, y:0} : {t:performance.now(), x:e.clientX, y:e.clientY};
+  if (twice) { const [lo, hi] = wordAround(C, k0); TS = {i, v, C, lo, hi}; paintTextSel(); return true; }
+  const c0 = caretAt(C, p0); let ptr = {x:e.clientX, y:e.clientY}, moved = false, stop = null;
+  const upd = () => { if (S.version !== v) return; const c = caretAt(C, pagePointXY(i, ptr.x, ptr.y)); TS = {i, v, C, lo:Math.min(c0, c), hi:Math.max(c0, c), dragging:true}; paintTextSel(false); };
+  const move = ev => { ptr = {x:ev.clientX, y:ev.clientY}; if (!moved) { if (Math.hypot(ptr.x - e.clientX, ptr.y - e.clientY) < 3) return; moved = true; stop = dragAssist(() => ptr, upd, {}); } upd(); };
+  const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); if (stop) stop(); if (TS) TS.dragging = false; if (moved) { if (textSel()) paintTextSel(); else clearTextSel(); } };
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up); return true;
+}
+// the word at character k, within its line: [from, to)
+function wordAround(C, k){
+  let a = k, b = k + 1; while (a > 0 && C[a - 1].it === C[k].it) a--; while (b < C.length && C[b].it === C[k].it) b++;
+  const text = C.slice(a, b).map(c => c.ch); let at = a;
+  try { for (const g of new Intl.Segmenter('zh-Hant', {granularity:'word'}).segment(text.join(''))) { const n = [...g.segment].length; if (k < at + n) return [at, at + n]; at += n; } } catch (_) {}
+  return [k, k + 1];
+}
+// the pointer over text, with the select tool: the page's characters are read, and the pointer is the one for text
+let TS_HOV = 0;
+function textHover(e){
+  if (S.tool !== 'select' || !S.pdf || e.buttons) return;
+  if (textSel()) {   // the bar goes away when the pointer does (it may cover other text), and comes back over the text selected
+    const bar = $('.tsbar'), far = el => { const r = el.getBoundingClientRect(); return Math.hypot(Math.max(r.left - e.clientX, 0, e.clientX - r.right), Math.max(r.top - e.clientY, 0, e.clientY - r.bottom)); }, d = Math.min(...$$('.tsel').map(far), bar ? far(bar) : Infinity);
+    if (bar && d > 90) bar.remove(); else if (!bar && d < 2) paintTextSel();
+  }
+  const pel = e.target.closest && e.target.closest('.page'), own = pel && !e.target.closest('.tsbar,.asel,.annhit,.fldhit,.xbar,.npop'), i = pel ? +pel.dataset.i : -1, x = e.clientX, y = e.clientY, job = ++TS_HOV; if (!pel) return;
+  const set = C => { if (job !== TS_HOV || S.els[i] !== pel) return; pel.classList.toggle('ontext', !!own && S.tool === 'select' && charAt(C, pagePointXY(i, x, y), 1) >= 0); };
+  const C = charsNow(i); if (C) set(C); else textChars(i).then(set);
 }
 // a box dragged over empty space with the select tool (add: keep what was selected)
 function startMarquee(i, e, add, at = null){
@@ -12026,6 +12334,7 @@ function snapshot(i, box){
   return c;
 }
 function selectAnnot(i, a){
+  clearTextSel();
   releaseBar();
   clearMulti();   // one object chosen: the group is let go (Delete, the bar and the keys are about this one now)
   deselectAnnot();
@@ -13279,7 +13588,7 @@ async function openDigiSign(i, box){
     const date = `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
     const apPng = await sigAppearancePng(box, {...res, date});
     const out = await signPdf(await pruneUnused(S.bytes), {pageIndex:i, box, apPng, ...res});   // cleaned before it is signed, never after
-    S.undo.push({bytes:S.bytes, signed:S.signed, cur:S.current}); S.redo = [];
+    S.undo.push({bytes:S.bytes, signed:S.signed, cur:S.current}); S.redo = []; packSteps();
     S.signed = true; S.dirty = true;
     await loadDoc(out, {keepView:true});
     setTool('select');
@@ -16442,8 +16751,8 @@ async function runPrint({dialog}){
 
 /* ====================================================================
    尋找與取代. A page's text is split into the lines 修改原文 edits (pageTextItems → lineOf → joinRowPieces), each
-   character knowing its piece; a query is looked for in each line (not across lines), with 區分大小寫 / 全字相符 /
-   全形＝半形. Every match is marked on its page (.fhit), the current one (.fhit.cur) is scrolled into view.
+   character knowing its piece; a query is looked for in each line and over the end of a line into the one it goes on in
+   (hitsAcross), with 區分大小寫 / 全字相符 / 全形＝半形. Every match is marked on its page (.fhit), the current one (.fhit.cur) is scrolled into view.
    ==================================================================== */
 const FIND_KEY = 'pdfeditor.find.v1';
 const FIND = {open:false, q:'', opts:{case:false, word:false, width:true, scans:false}, hits:[], cur:-1, seq:0, lines:new Map(), timer:0, done:''};
@@ -16549,23 +16858,71 @@ function hitBoxes(ln, s, e){
   if (ln.boxes) return ln.boxes.slice(s, e).filter(Boolean);   // a line read by OCR: a box for each character
   return ln.at.filter(a => a.to > s && a.from < e).map(a => pieceBox(a.item, Math.max(s, a.from) - a.from, Math.min(e, a.to) - a.from));
 }
+/* Words broken over the end of a line. nextLines: for each line the one it goes on in, or -1 — the nearest below it (vertical text:
+   to its left) that reads the same way, about as large, over the same width, and only where the line was full: the next
+   one's first word would not have fitted. Lines further apart than usual (the rows of a table) must also be long. */
+function lineGeo(ln){
+  if (ln.geo) return ln.geo;
+  if (ln.items) { const t = ln.items[0]; return (ln.geo = {rot:t.rot, vert:!!t.vert, fs:t.fs, base:t.base, a0:Math.min(...ln.items.map(x => x.a0)), a1:Math.max(...ln.items.map(x => x.a1))}); }
+  const b = ln.boxes.filter(Boolean), x0 = Math.min(...b.map(q => q.x)), x1 = Math.max(...b.map(q => q.x + q.w)), y0 = Math.min(...b.map(q => q.y)), y1 = Math.max(...b.map(q => q.y + q.h)), vert = b.length > 1 && y1 - y0 > (x1 - x0) * 1.5;
+  return (ln.geo = vert ? {rot:0, vert, fs:x1 - x0, base:(x0 + x1) / 2, a0:y0, a1:y1} : {rot:0, vert, fs:y1 - y0, base:y1, a0:x0, a1:x1});
+}
+function nextLines(lines){
+  if (lines.next) return lines.next;
+  const G = lines.map(lineGeo);
+  return (lines.next = G.map((g, k) => {
+    let best = -1, far = Infinity;
+    G.forEach((q, j) => { const d = g.vert ? g.base - q.base : q.base - g.base; if (j === k || q.vert !== g.vert || q.rot !== g.rot || d < g.fs * .6 || d > g.fs * 2.6 || Math.abs(q.fs - g.fs) > g.fs * .25 || Math.min(g.a1, q.a1) - Math.max(g.a0, q.a0) < g.fs * .5) return; if (d < far - .5) { far = d; best = j; } });
+    if (best < 0) return -1;
+    const q = G[best], t = lines[best].text.trimStart(), n = [...lines[k].text.trim()].length, latin = !CJK_RE.test(t[0] || ''), first = latin ? t.match(/^[^\s⺀-鿿豈-﫿＀-￯]*/)[0].length : 1;
+    if (n < 2 || (far > g.fs * 1.7 && (g.a1 - g.a0) < g.fs * 8)) return -1;
+    return Math.max(g.a1, q.a1) - g.a1 <= (latin ? (q.a1 - q.a0) * textFrac(t, first) + g.fs * .8 : g.fs * 2.3) ? best : -1;
+  }));
+}
+// the matches that start in one line and end in a later one: {…, s, e (in the first line), parts:[{li, line, s, e}], ctx, cs, ce}.
+// At the break Chinese has nothing; else there is a space, or a hyphen that belongs to the word or does not
+function hitsAcross(i, lines, nq, o){
+  const out = []; if (nq.length < 2) return out;
+  nextLines(lines).forEach((nx, li) => {
+    if (nx < 0) return; const seen = new Set();
+    for (const way of [0, 1]) {
+      let text = lines[li].text.trimEnd(), at = li, n = 0, alt = false; const own = text.length, segs = [{li, from:0, off:0, n:own}], used = new Set([li]);
+      while (n < nq.length && (at = nextLines(lines)[at]) >= 0 && !used.has(at)) {
+        used.add(at); const raw = lines[at].text, t = raw.trim(), off = raw.length - raw.trimStart().length, a = text[text.length - 1] || '', b = t[0] || '', ca = CJK_RE.test(a) && !wordCh(a), cb = CJK_RE.test(b) && !wordCh(b); let join = '';
+        if (/[-\u00ad\u2010]/.test(a) && /\p{L}$/u.test(text.slice(0, -1)) && /\p{L}/u.test(b)) { alt = true; if (!way) { text = text.slice(0, -1); segs[segs.length - 1].n--; } }
+        else if (!(ca && cb)) { if (ca || cb) alt = true; if (!way || !(ca || cb)) join = ' '; }
+        text += join; segs.push({li:at, from:text.length, off, n:t.length}); text += t; n += t.length + join.length;
+      }
+      if (way && !alt) break;
+      const t = normFind(text, o), edge = segs[0].n;
+      for (let k = Math.max(0, edge - nq.length + 1), m; (m = t.indexOf(nq, k)) >= 0 && m < edge; k = m + 1) {
+        const e = m + nq.length; if (e <= edge || seen.has(m) || (o.word && (wordCh(text[m - 1]) || wordCh(text[e])))) continue;
+        const parts = segs.map(g => ({li:g.li, line:lines[g.li], s:Math.max(m, g.from) - g.from + g.off, e:Math.min(e, g.from + g.n) - g.from + g.off})).filter(p => p.e > p.s); if (parts.length < 2) continue;
+        seen.add(m); out.push({i, li, s:m, e:parts[0].e, ocr:parts.some(p => p.line.ocr), boxes:parts.flatMap(p => hitBoxes(p.line, p.s, p.e)), ctx:text, cs:m, ce:e, line:lines[li], parts});
+      }
+    }
+  });
+  return out;
+}
+const hitCtx = (h, before, after) => { const s = h.cs ?? h.s, e = h.ce ?? h.e, a = Math.max(0, s - before), b = Math.min(h.ctx.length, e + after); return [(a ? '…' : '') + h.ctx.slice(a, s), h.ctx.slice(s, e), h.ctx.slice(e, b) + (b < h.ctx.length ? '…' : '')]; };
+const hitHidden = async h => { for (const p of h.parts || [h]) if (await lineHidden(h.i, p.line)) return true; return false; };
 async function searchDoc(){
   const seq = ++FIND.seq, o = {...FIND.opts}, q = FIND.q, before = FIND.hits[FIND.cur] || FIND.keep; FIND.keep = null;
   if (!S.pdf || !q) { FIND.hits = []; FIND.cur = -1; FIND.done = ''; paintFind(); buildFindPanel(); return; }
   setFindLabel('搜尋中…');
   const nq = normFind(q, o), hits = [], scans = [];
-  const look = (i, lines) => lines.forEach((ln, li) => {
+  const look = (i, lines) => { lines.forEach((ln, li) => {
     const t = normFind(ln.text, o);
     for (let k = t.indexOf(nq); k >= 0; k = t.indexOf(nq, k + Math.max(1, nq.length))) {
       if (o.word && (wordCh(ln.text[k - 1]) || wordCh(ln.text[k + nq.length]))) continue;
       hits.push({i, li, s:k, e:k + nq.length, ocr:!!ln.ocr, boxes:hitBoxes(ln, k, k + nq.length), ctx:ln.text, line:ln});
     }
-  });
+  }); hits.push(...hitsAcross(i, lines, nq, o)); };
   for (let i = 0; i < S.pages.length; i++) {
     const lines = await findLines(i); if (seq !== FIND.seq) return;
     if (!lines.length) { scans.push(i); continue; }   // a page without text: a scan, read only when 掃描頁 is on
     const n0 = hits.length; look(i, lines);
-    for (let k = n0; k < hits.length; k++) if (await lineHidden(i, hits[k].line)) hits[k].ocr = true;   // a searchable scan's hidden text: find only
+    for (let k = n0; k < hits.length; k++) if (await hitHidden(hits[k])) hits[k].ocr = true;   // a searchable scan's hidden text: find only
     if (seq !== FIND.seq) return;
   }
   const publish = () => { hits.sort((a, b) => a.i - b.i || a.li - b.li || a.s - b.s); FIND.hits = hits.slice(); FIND.done = q + '|' + JSON.stringify(o) + '|' + S.version; };
@@ -16603,8 +16960,8 @@ function buildFindPanel(){
   if (!FIND.hits.length) { p.innerHTML = `<div class="empty-note">找不到「${esc(FIND.q)}」。</div>`; return; }
   let pg = -1;
   p.innerHTML = `<div class="fd-sum">「${esc(FIND.q)}」共 ${FIND.hits.length} 筆</div>` + FIND.hits.map((h, k) => {
-    const a = Math.max(0, h.s - 14), b = Math.min(h.ctx.length, h.e + 18);
-    const row = `<div class="fd-hit${k === FIND.cur ? ' cur' : ''}" data-k="${k}">${a ? '…' : ''}${esc(h.ctx.slice(a, h.s))}<b>${esc(h.ctx.slice(h.s, h.e))}</b>${esc(h.ctx.slice(h.e, b))}${b < h.ctx.length ? '…' : ''}${h.ocr ? '<span class="fd-ocr">辨識</span>' : ''}</div>`;
+    const [a, m, b] = hitCtx(h, 14, 18);
+    const row = `<div class="fd-hit${k === FIND.cur ? ' cur' : ''}" data-k="${k}">${esc(a)}<b>${esc(m)}</b>${esc(b)}${h.ocr ? '<span class="fd-ocr">辨識</span>' : ''}</div>`;
     return (h.i !== pg ? `<div class="fd-pg">第 ${(pg = h.i) + 1} 頁</div>` : '') + row;
   }).join('');
 }
@@ -16619,12 +16976,25 @@ function matchStarts(t, o, q){
   for (let k = nt.indexOf(nq); k >= 0; k = nt.indexOf(nq, k + Math.max(1, nq.length))) { if (o.word && (wordCh(t[k - 1]) || wordCh(t[k + nq.length]))) continue; out.push(k); }
   return out;
 }
-// a line of runs with characters [s, e) of its text replaced by repl, in the style of the run where each match starts
+// a match over two or more lines, as the part of it on each line with its share of the new words: as much of them as it has of
+// the match, Chinese by characters, else whole words; a line left with nothing at its start loses the space there too
+function hitParts(h, repl){
+  if (!h.parts) return [h];
+  const all = h.parts.reduce((t, p) => t + p.e - p.s, 0), bits = /\s/.test(repl.trim()) || !CJK_RE.test(repl) ? repl.trim().split(/\s+/) : [...repl], glue = bits.length > 1 && !CJK_RE.test(repl) || /\s/.test(repl.trim()) ? ' ' : '';
+  let done = 0, seen = 0; const most = h.parts.reduce((m, p, k) => p.e - p.s > h.parts[m].e - h.parts[m].s ? k : m, 0);
+  return h.parts.map((p, k) => {
+    seen += p.e - p.s; const to = bits.length === 1 ? (k >= most ? 1 : 0) : k === h.parts.length - 1 ? bits.length : Math.max(done, Math.min(bits.length, Math.round(bits.length * seen / all))), text = bits.slice(done, to).join(glue); done = to;
+    const e = !text && !p.line.text.slice(0, p.s).trim() ? p.e + p.line.text.slice(p.e).match(/^\s*/)[0].length : p.e;
+    return {...h, li:p.li, line:p.line, s:p.s, e, repl:text, whole:h, first:k === 0, parts:null};
+  });
+}
+const hitCount = l => l.reduce((n, h) => n + (h.whole && !h.first ? 0 : 1), 0);   // (a match over two lines is one)
+// a line of runs with characters [s, e) of its text replaced by repl (or the range's own words), in the style of the run where each match starts
 function replaceInLine(runs, ranges, repl){
   const chars = []; runs.forEach((r, k) => { for (let n = 0; n < r.text.length; n++) chars.push({c:r.text[n], k}); });
-  for (const [s, e] of [...ranges].sort((x, y) => y[0] - x[0])) {   // from the end: the earlier places stay where they were
-    const k = chars[s] ? chars[s].k : chars.length ? chars[chars.length - 1].k : 0;
-    chars.splice(s, e - s, ...Array.from({length:repl.length}, (_, n) => ({c:repl[n], k})));
+  for (const [s, e, own] of [...ranges].sort((x, y) => y[0] - x[0])) {   // from the end: the earlier places stay where they were
+    const k = chars[s] ? chars[s].k : chars.length ? chars[chars.length - 1].k : 0, w = own ?? repl;
+    chars.splice(s, e - s, ...Array.from({length:w.length}, (_, n) => ({c:w[n], k})));
   }
   const out = [];
   chars.forEach(({c, k}) => { const last = out[out.length - 1]; if (last && last.k === k) last.text += c; else out.push({k, text:c}); });
@@ -16633,7 +17003,11 @@ function replaceInLine(runs, ranges, repl){
 // the places (in t) of the hits found in the line text ln: the same places when the texts agree, else the same matches
 // counted in order
 function placesIn(t, ln, hits, o, q){
-  if (t === ln) return hits.map(h => [h.s, h.e]);
+  if (t === ln) return hits.map(h => [h.s, h.e, h.repl]);
+  if (hits.some(h => h.whole)) {   // (part of a match over two lines: the same characters, spaces apart; not the same ones: none of the line)
+    const at = x => [...x].reduce((l, c, k) => (c.trim() && l.push(k), l), []), a = at(ln.split('')), b = at(t.split('')); if (a.length !== b.length || a.some((k, n) => ln[k] !== t[b[n]])) return [];
+    return hits.map(h => { const m = a.map((k, n) => k >= h.s && k < h.e ? b[n] : -1).filter(k => k >= 0); return m.length ? [m[0], m[m.length - 1] + 1, h.repl] : null; }).filter(Boolean);
+  }
   const all = matchStarts(ln, o, q), there = matchStarts(t, o, q);
   return hits.map(h => all.indexOf(h.s)).filter(k => k >= 0 && k < there.length).map(k => [there[k], there[k] + q.length]);
 }
@@ -16729,8 +17103,8 @@ async function keepFontJob(i, hits, repl, memo){
   }
   const pieces = [];
   for (const c of cuts) {
-    const r = G[c.a].r; c.codes = repl ? await codesFor(i, r, repl, memo) : []; if (c.codes) { c.w = c.codes.reduce((t, v) => t + v.adv, 0); continue; }
-    c.piece = r.vert ? null : await gapPiece(i, c.h, r, repl, memo); if (!c.piece) return null; c.w = c.piece.reduce((t, v) => t + v.adv, 0); pieces.push(...c.piece);
+    const r = G[c.a].r, words = c.h.repl ?? repl; c.codes = words ? await codesFor(i, r, words, memo) : []; if (c.codes) { c.w = c.codes.reduce((t, v) => t + v.adv, 0); continue; }
+    c.piece = r.vert ? null : await gapPiece(i, c.h, r, words, memo); if (!c.piece) return null; c.w = c.piece.reduce((t, v) => t + v.adv, 0); pieces.push(...c.piece);
   }
   // where every code goes now
   const put = new Map(ops.map(r => [r, []])); let S0 = 0, end = null, n = 0;
@@ -16760,7 +17134,7 @@ async function keepFontJob(i, hits, repl, memo){
   };
   const again = ops.filter(r => put.get(r).length !== r.gl.length || put.get(r).some(v => !v.same));
   const code = r => r.items.map(x => typeof x === 'number' ? x : x && x.str ? [...x.str].join() : '').join('|');
-  return {i, n:cuts.length, other:cuts.filter(c => c.piece && c.piece.some(v => !v.look.font)).length, run:async (doc, fonts) => {   // (other lines of the page may have been changed first: the commands are found again by place and codes)
+  return {i, n:hitCount(hits), hits, other:cuts.filter(c => c.piece && c.piece.some(v => !v.look.font)).length, run:async (doc, fonts) => {   // (other lines of the page may have been changed first: the commands are found again by place and codes)
     const page = doc.getPage(i); for (const v of pieces) Object.assign(v, await pieceFont(doc, page, v.look, fonts));   // (first: pdf-lib wraps the page's content when it adds a font)
     const bytes = pageContentBytes(doc, page); if (!bytes) return false;
     const now = locateTextOps(doc, page, bytes), used = new Set(), found = [];
@@ -16789,31 +17163,31 @@ async function lineJob(i, hits, repl, o, q, memo){
   let own = null; try { own = await keepFontJob(i, hits, repl, memo); } catch (e) { console.warn(e); }
   if (own) return own;
   const ln = hits[0].line, t = await pageTextEdit(i, ln.items, await pageSample(i, memo)); if (t.lines.length !== 1) return null;
-  const ranges = placesIn(t.lines[0].map(x => x.text).join(''), ln.text, hits, o, q); if (!ranges.length) return null;
+  const ranges = placesIn(t.lines[0].map(x => x.text).join(''), ln.text, hits, o, q); if (!ranges.length || (ranges.length < hits.length && hits.some(h => h.whole))) return null;
   const runs = replaceInLine(t.lines[0], ranges, repl), lines = [runs], empty = !runs.some(x => x.text.trim());
   const edit = {U:t.U, bg:t.col.bg, orig:'', blocks:[], rot:t.rot, vert:t.vert}, box = {boxBg:'', border:false}, strut = realStrut(lines);
   const prep = await preparePageText(lines, box, edit, empty, strut); if (!prep) return null;
-  return {i, x:t.at.x, y:t.at.y, prep, box, edit, empty, strut, n:ranges.length};
+  return {i, x:t.at.x, y:t.at.y, prep, box, edit, empty, strut, hits, n:ranges.length - hits.length + hitCount(hits)};
 }
 // our own block k: its lines (with their formatting) changed where the hits are, the block written again as a whole
 async function blockJob(i, k, hits, repl, o, q, memo){
   const b = await readPageBlock(i, k); if (!b || !b.rt) return null;
   const mine = (await findLines(i)).filter(l => l.items.every(t => t.blk === k)), texts = b.rt.lines.map(l => l.map(x => x.text).join(''));
-  let lines = b.rt.lines, n = 0;
+  let lines = b.rt.lines, n = 0, put = 0;
   const filled = texts.map((t, m) => t.trim() ? m : -1).filter(m => m >= 0), used = new Set();   // empty lines draw nothing on the page
   for (const ln of new Set(hits.map(h => h.line))) {
     let r = filled[mine.indexOf(ln)];   // its place among the block's lines with text…
     if (r == null || texts[r] !== ln.text || used.has(r)) r = texts.findIndex((t, m) => t === ln.text && !used.has(m));   // …else the first unused line with its text
     if (r < 0) continue;
     used.add(r);
-    const ranges = placesIn(texts[r], ln.text, hits.filter(h => h.line === ln), o, q); if (!ranges.length) continue;
-    lines = lines.map((l, m) => m === r ? replaceInLine(l, ranges, repl) : l); n += ranges.length;
+    const mineH = hits.filter(h => h.line === ln), ranges = placesIn(texts[r], ln.text, mineH, o, q); if (!ranges.length) continue;
+    lines = lines.map((l, m) => m === r ? replaceInLine(l, ranges, repl) : l); n += ranges.length - mineH.length + hitCount(mineH); put += ranges.length;
   }
-  if (!n) return null;
+  if (!n || (put < hits.length && hits.some(h => h.whole))) return null;
   const empty = !lines.some(l => l.some(x => x.text.trim())), box = b.rt.box || {boxBg:'', border:false}, strut = realStrut(lines);
   const edit = {block:b.name, bg:sampleTextColors(i, b.vbox, await pageSample(i, memo)).bg, orig:'', origBox:'', rot:b.rot, vert:b.vert};
   const prep = await preparePageText(lines, box, edit, empty, strut); if (!prep) return null;
-  return {i, x:b.at.x, y:b.at.y, prep, box, edit, empty, strut, n};
+  return {i, x:b.at.x, y:b.at.y, prep, box, edit, empty, strut, hits, n};
 }
 let REPLACING = false;
 async function replaceHits(list, repl){
@@ -16822,30 +17196,36 @@ async function replaceHits(list, repl){
   REPLACING = true;
   try { return await replaceNow(list, repl); } finally { REPLACING = false; }
 }
-async function replaceNow(list, repl, o = {...FIND.opts}, q = FIND.q, {prefix = '', by = '', report = null} = {}){   // → how many were replaced, or false; report: {done, donePages, undone}
+async function replaceNow(list, repl, o = {...FIND.opts}, q = FIND.q, {prefix = '', by = '', report = null, skip = []} = {}){   // → how many were replaced, or false; report: {done, donePages, undone}
   const scans = list.filter(h => h.ocr).length, todo = list.filter(h => !h.ocr);
   if (!todo.length) { toast(prefix + (scans ? '掃描頁的文字不能取代' : '沒有可以取代的文字'), 'err'); return false; }
   if (!(await settleEdits())) return false;
-  const groups = new Map();   // our own blocks as a whole, the page's own text a line at a time
-  for (const h of todo) {
-    const k = h.line.items[0].blk, own = k != null && h.line.items.every(t => t.blk === k), key = own ? `b${h.i}:${k}` : `l${h.i}:${h.li}`;
-    if (!groups.has(key)) groups.set(key, {own, k, i:h.i, hits:[]});
-    groups.get(key).hits.push(h);
-  }
-  const jobs = [], memo = new Map(), undone = [];   // undone: {i, n} of the places that could not be done
+  const memo = new Map(), undone = [], half = new Set(skip);   // undone: {i, n} of the places that could not be done; half: matches over two lines of which a part could not: left whole
+  const prepare = async () => {
+    const jobs = [], bad = [], groups = new Map();   // our own blocks as a whole, the page's own text a line at a time
+    for (const h of todo.filter(h => !half.has(h)).flatMap(h => hitParts(h, repl))) {
+      const k = h.line.items[0].blk, own = k != null && h.line.items.every(t => t.blk === k), key = own ? `b${h.i}:${k}` : `l${h.i}:${h.li}`;
+      if (!groups.has(key)) groups.set(key, {own, k, i:h.i, hits:[]});
+      groups.get(key).hits.push(h);
+    }
+    for (const g of groups.values()) { const j = g.own ? await blockJob(g.i, g.k, g.hits, repl, o, q, memo) : await lineJob(g.i, g.hits, repl, o, q, memo); if (j) jobs.push(j); else bad.push(g); }
+    return {jobs, bad};
+  };
+  let jobs = [];
   busy(true, '準備取代…');
-  try { for (const g of groups.values()) { const j = g.own ? await blockJob(g.i, g.k, g.hits, repl, o, q, memo) : await lineJob(g.i, g.hits, repl, o, q, memo); if (j) jobs.push(j); else undone.push({i:g.i, n:g.hits.length}); } }
+  try { for (;;) { const r = await prepare(), n = half.size; r.bad.forEach(g => g.hits.forEach(h => h.whole && half.add(h.whole))); if (half.size > n) continue; jobs = r.jobs; r.bad.forEach(g => undone.push({i:g.i, n:hitCount(g.hits)})); break; } half.forEach(h => undone.push({i:h.i, n:1})); }
   catch (e) { console.error(e); }
   finally { busy(false); }
   const pagesOf = l => [...new Set(l.map(u => u.i + 1))].sort((a, b) => a - b).join('、'), count = l => l.reduce((a, u) => a + u.n, 0);
   const n = jobs.reduce((a, j) => a + j.n, 0);
   if (!n) { toast(prefix + (undone.length ? `這些文字無法取代（第 ${pagesOf(undone)} 頁）` : '這些文字無法取代'), 'err'); return false; }
-  let done = 0, ran = false, other = 0; const donePages = new Set(), fonts = new Map();
+  let done = 0, ran = false, other = 0, torn = false; const donePages = new Set(), fonts = new Map();
   const ok = await mutate(`${prefix}已取代 ${n} 處`, async doc => {
     ran = true;
-    for (const j of jobs) { if ((await (j.run ? j.run(doc, fonts) : applyPageText(doc, j.i, j.x, j.y, j.prep, j.box, j.edit, j.empty, j.strut, {quiet:true}))) === false) undone.push({i:j.i, n:j.n}); else { done += j.n; other += j.other || 0; donePages.add(j.i); } }   // (false: it could not be taken out)
+    for (const j of jobs) { if ((await (j.run ? j.run(doc, fonts) : applyPageText(doc, j.i, j.x, j.y, j.prep, j.box, j.edit, j.empty, j.strut, {quiet:true}))) === false) { if (j.hits.some(h => h.whole)) { torn = true; return false; } undone.push({i:j.i, n:j.n}); } else { done += j.n; other += j.other || 0; donePages.add(j.i); } }   // (false: it could not be taken out)
     return done ? {label:`${prefix}已取代 ${done} 處`} : false;
   }, {by});
+  if (torn) return replaceNow(list, repl, o, q, {prefix, by, report, skip:list.filter(h => h.parts)});   // (part of a match over two lines could not be taken out: the document is as it was; again without those)
   if (report) Object.assign(report, {done, donePages:[...donePages].sort((a, b) => a - b), undone:undone.slice()});
   if (!ok && ran && !done && undone.length) toast(prefix + `這些文字無法取代（第 ${pagesOf(undone)} 頁）`, 'err');   // (not when the change was declined, e.g. a signed document)
   if (ok && undone.length) toast(`${prefix}第 ${pagesOf(undone)} 頁有 ${count(undone)} 處無法取代（例如在表單物件裡的文字）`, 'long');
@@ -16858,7 +17238,7 @@ async function replaceCurrent(){
   const h = FIND.hits[FIND.cur]; if (!h) return;
   if (h.ocr) { toast('掃描頁的文字不能取代', 'err'); stepFind(1); return; }
   const repl = $('#findR').value, it = h.line.items && h.line.items[0];
-  FIND.after = {i:h.i, li:h.li, s:h.s + repl.length, base:it ? it.base : null, rot:it ? it.rot : 0};
+  FIND.after = {i:h.i, li:h.li, s:h.s + (h.parts ? 1 : repl.length), base:it ? it.base : null, rot:it ? it.rot : 0};
   if (!(await replaceHits([h], repl))) FIND.after = null;
 }
 function scheduleFind(ms = 150){ clearTimeout(FIND.timer); FIND.timer = setTimeout(searchDoc, ms); }
@@ -17059,7 +17439,7 @@ async function urlDialog(pre, auto, kind = 'pdf'){
     if (r.ok && img) {   // a picture: read it here (the window stays open if it cannot be shown); 〔下載〕 stays grey meanwhile
       setSt('讀取圖片中…');
       try { return {ok:true, pic:await loadImageFile(new File([r.data instanceof Uint8Array ? r.data : new Uint8Array(r.data)], r.name, {type:r.type || ''}))}; }
-      catch (e) { setErr(e && /太大/.test(e.message) ? e.message : '無法讀取這張圖片'); return undefined; }
+      catch (e) { setErr(e && /太大|HEIC/.test(e.message) ? e.message : '無法讀取這張圖片'); return undefined; }
       finally { if (alive) { setSt(''); $b('#urlIn').disabled = false; check(); } }
     }
     setSt(''); $b('#urlIn').disabled = false; check();
@@ -18128,10 +18508,12 @@ async function clSearch({query, match_case, whole_word, pages}){
         hits.push({i, li, s:k, e:k + nq.length, ocr:await lineHidden(i, ln), boxes:hitBoxes(ln, k, k + nq.length), ctx:ln.text, line:ln});
       }
     }
+    for (const h of hitsAcross(i, lines, nq, o)) hits.push({...h, ocr:await hitHidden(h)});
+    hits.sort((a, b) => a.i - b.i || a.li - b.li || a.s - b.s);
   }
   return {hits, o, q};
 }
-const clContext = h => { const a = Math.max(0, h.s - 20), b = Math.min(h.ctx.length, h.e + 20); return (a ? '…' : '') + h.ctx.slice(a, h.s) + '【' + h.ctx.slice(h.s, h.e) + '】' + h.ctx.slice(h.e, b) + (b < h.ctx.length ? '…' : ''); };
+const clContext = h => { const [a, m, b] = hitCtx(h, 20, 20); return a + '【' + m + '】' + b; };
 // busy for a change: a window open (the 另存新檔 window too), the program working on a change, a text box, note, pen
 // stroke or shape being drawn
 const clMutate = (label, fn) => mutate(label, fn, {by:'claude'});   // a change Claude makes: only these can pdf_undo take back
@@ -18254,12 +18636,12 @@ window.addEventListener('drop', e => {
   const pdfs = f.filter(isPdf);
   const noPath = x => DESK && OFFICE_EXT.test(x.name) && !DESK.pathForFile(x);   // (an Office file from a mail or a zip: not on the disk)
   { const np = pdfs.find(noPath); if (np) { const prog = officeApp(np.name); toast(`請先把 ${prog} 檔存到電腦，再開啟（拖進來的 ${prog} 檔不在電腦上）`, 'err'); } }
-  if (pdfs.filter(x => !noPath(x)).length > 1) { for (const x of pdfs) { if (noPath(x)) continue; const fp = DESK && DESK.pathForFile(x); if (fp) queueOpenPath(fp); else openFile(x); } return; }
+  if (pdfs.filter(x => !noPath(x)).length > 1) { for (const x of pdfs) { if (noPath(x)) continue; const fp = DESK && DESK.pathForFile(x); if (fp) queueOpenPath(fp); else queueOpen(() => openFile(x)); } return; }
   const idx = f.findIndex(x => isPdf(x) && !noPath(x));
   const pdf = f[idx];
   const item = idx >= 0 && e.dataTransfer.items ? [...e.dataTransfer.items].filter(it => it.kind === 'file')[idx] : null;
   const hp = item && item.getAsFileSystemHandle ? item.getAsFileSystemHandle().catch(() => null) : Promise.resolve(null);
-  if (pdf && DESK) { const fp = DESK.pathForFile(pdf); if (fp) queueOpenPath(fp); else openFile(pdf); }
+  if (pdf && DESK) { const fp = DESK.pathForFile(pdf); if (fp) queueOpenPath(fp); else queueOpen(() => openFile(pdf)); }
   else if (pdfs.length && !pdf) return;   // (only Office files not on the disk: said above, not attached)
   else if (pdf) hp.then(h => openFile(pdf, h && h.kind === 'file' ? h : null)); else if (f.length && S.pdf) { const dt = new DataTransfer(); f.forEach(x => dt.items.add(x)); $('#fAttach').files = dt.files; $('#fAttach').dispatchEvent(new Event('change')); }
 });

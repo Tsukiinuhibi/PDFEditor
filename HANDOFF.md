@@ -1,6 +1,6 @@
 # PDF 工作台（PDFEditor）交接文件
 
-這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新為 2026-12-23，目前開發版本為 **v4.37.12**。
+這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新為 2026-12-23，目前開發版本為 **v4.38.0**。
 
 ---
 
@@ -304,7 +304,7 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 
 ### 3.9.12 尋找與取代（v1.0.39）
 - 入口：Ctrl+F（打字中不搶；已加進 `RESERVED`，連同 F3、Shift+F3）。尋找列 `#findBar` 浮在 `#vwrap` 右上角；Enter／Shift+Enter、F3、〔▲〕〔▼〕上下筆，Esc 關閉（輸入框裡的按鍵不會觸發程式的快速鍵）。選項 `FIND.opts`（`case`、`word`、`width`、`scans`）存在 `pdfeditor.find.v1`。
-- **一頁的行** `findLines(i)`：`pageTextItems` → `lineOf` → `joinRowPieces`，和「修改原文」編輯的行一樣；每段（`at`）記得它的字在行文字裡的位置。不跨行比對。比對用 `normFind`（全形英數→半形、小寫；長度不變，所以位置對得上），全字相符用 `wordCh`（中文字不算字元邊界）。標示框 `pieceBox`：依字在 sans-serif 裡的寬度比例（`textFrac`）放在那段文字的框裡，依閱讀方向（直書、轉向）。
+- **一頁的行** `findLines(i)`：`pageTextItems` → `lineOf` → `joinRowPieces`，和「修改原文」編輯的行一樣；每段（`at`）記得它的字在行文字裡的位置。跨過行尾的比對見 3.9.80。比對用 `normFind`（全形英數→半形、小寫；長度不變，所以位置對得上），全字相符用 `wordCh`（中文字不算字元邊界）。標示框 `pieceBox`：依字在 sans-serif 裡的寬度比例（`textFrac`）放在那段文字的框裡，依閱讀方向（直書、轉向）。
 - `searchDoc()`：先找有文字的頁，再（勾「掃描頁」時）逐頁辨識沒有文字的頁（`ocrLines`：整頁 `ocrImage`＋`ocrWorker('eng+chi_tra')`＋`ocrSymbols`，每個字有自己的框；依文件與頁面物件記住，修改別處不用重讀）。每次修改、換分頁（`mountDoc`）後重找；目前那筆盡量維持，否則從目前頁往後第一筆。標示畫在每頁的 `.ovl`（`paintFindPage`，`ensureOverlay` 也會畫）。
 - 「搜尋」分頁（`#p-find`，`buildFindPanel`）：依頁列出每一筆與它的那一行，點一下就是目前那筆。
 - **取代**（`replaceHits(list, repl)`）：依行分組（本程式的文字區塊以整塊分組），原本的文字整行照修改原文重寫（`pageTextEdit` 是從 `editPageText` 抽出的「行→runs、U、錨點、顏色」，`commitPageTextEdit` 拆成 `preparePageText`（字型、檢查，在 `mutate` 外）與 `applyPageText`（拿掉、寫回，在 `mutate` 裡）），本程式的區塊改 `rt.lines` 後整塊重寫（格式保留）；符合處用 `placesIn` 對到 runs 的位置（文字不同時依第幾個符合處對），`replaceInLine` 從後面往前換，新字用符合處開頭那段的樣式。全部在一次 `mutate` 裡，一個復原步驟；掃描頁的跳過並提示。〔取代〕後到取代後文字之後的下一筆（`FIND.after`：同一條基線上 `s` 之後，否則下一行；取代的字裡又有要找的字也會往下走）；Enter 取代時焦點留在取代框，按按鈕時焦點在按鈕上（Ctrl+Z 復原的是文件；在輸入框裡 Ctrl+Z 是輸入框自己的復原）。
@@ -924,6 +924,17 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 - **沒改就不寫入**：`openLinkDialog`、`editProperties` 先和打開時比對。連結只改外觀時不動 `/Dest`。
 - 測試：`page-leftovers.mjs`、`replace-keep-font.mjs`、`no-change.mjs`（Chromium＋替身）。`find.mjs` 的一項期望配合更新。這版把 28 支原本要 Electron 的測試用替身在 Chromium 裡新舊各跑一次比對；需要主程式的部分仍沒有執行。
 
+### 3.9.80 選取文字、跨行搜尋、損壞檔案、比對對齊、表單換行（v4.38.0）
+- **選取文字**：狀態在 `TS {i, v, C, lo, hi}`，一次選一頁。`textChars(i)` 由 `pageTextItems` 逐字算框（字寬用無襯線字型的比例，直書與旋轉走 `alongBox`），順序是檔案裡寫的順序，所以分欄會留在同一欄。`startTextSel` 只在按下的點落在字上才接手，否則或按著 Shift 就是原本的 `startMarquee`。`v` 是 `S.version`，修改後自動失效；`selectAnnot`、`setMulti`、`setTool` 都會取消選字。有選字時 Ctrl+C 和 Ctrl+X 都只複製文字，不會動到頁面。小工具列 `.tsbar` 滑鼠離遠就收起來，移回選取的字再出現。
+- **跨行搜尋**：`nextLines(lines)` 找每一行接到哪一行（同方向、字級相近、同一欄、上一行要排滿；行距較大的像表格上下格要夠長才算）。`hitsAcross` 只回傳跨過行尾的結果，附 `parts`（每行一段）和自己的前後文 `ctx`／`cs`／`ce`。行尾中文直接相接，英文補空格，連字號有、沒有都試。取代時 `hitParts` 把新的字分給各行；其中一行換不了，整個結果都不換（`half`、`torn`），不會只換一半。
+- **復原紀錄**：`packSteps`／`packDoc` 在修改後的空檔整理。一份文件沒整理的步驟超過 `STEP_ROOM`（32 MB）時，每一步改存成 `parts`：和其他步驟共用的片段，加上自己獨有的一小塊。**讀取一律用 `stepBytes(u)`，不要直接用 `u.bytes`。** 每個片段都是逐位元組比對過才共用。
+- **比對**：`pairPages(a, b)` 先配對頁面再比。文字用詞的相似度（每頁都有的詞權重低），少於 15 個詞的頁另外看縮圖 `pageLook`；頭尾相同的先配，中間用動態規劃，剩下完全相同的算移動，其餘依序一對一比。
+- **損壞檔案**：`openFile` 失敗時走 `cannotOpen`，空檔、網頁、不是 PDF 各有說明。`rebuiltPdf(bytes)` 是「修復 PDF」和開檔共用的：讀得到頁面清單就照原樣重建；讀不到就在檔尾補一份目錄，把找得到的頁面掛上去。頁面資料放在壓縮物件串流、又剛好被切掉的檔案救不回來。
+- **表單**：`fittedField` 換掉 pdf-lib 的外觀產生：用 `breakRuns` 換行（標點不在行首），放不下就每次縮 0.5 到最小 5。畫外觀時暫時改 `/V` 和 `/DA`，畫完放回，所以存的值和原本的字級不變。一格一字的欄位照舊。
+- **HEIC**：`whyNoPicture(file, other)` 看檔頭或副檔名判斷，所有選圖的地方共用；`HEIC_TOO` 讓選檔視窗看得到這種照片。
+- 開檔時 `same` 的判斷：沒有路徑的檔案不可以拿去和分頁比（之前 `null >= 0` 成立，所以誤判成已經開啟）。拖進來的檔案一律經過 `queueOpen` 排隊，同時開會互相蓋掉狀態。
+- 測試：`select-text.mjs`、`find-across.mjs`、`undo-room.mjs`、`compare-align.mjs`、`form-fit.mjs`、`open-damaged.mjs`（Chromium＋替身）。從真的郵件程式拖曳、真的 HEIC 照片沒有在 Windows 上實測。
+
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
 - 檢視列（v1.0.25）：`#viewbar` 的項目不會被壓縮（`flex-shrink:0`）。`fitViewbar()`（ResizeObserver）在放不下時依序加上 `c1`～`c5`：拿掉「縮放」「檢視」小標籤、縮放按鈕只留圖示、檢視模式只留圖示（「封面單獨」→「封面」）、輔助工具與圖層只留圖示、縮小間距；還是放不下就用滾輪左右捲動（`wheelSideways`，和上方工具列共用）。按鈕文字包在 `<span class="vt">` 裡，新增按鈕時也要這樣包。
@@ -1028,6 +1039,12 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | page-leftovers | 刪頁、剪下、擷取、分割、插入、貼上、合併：檔案裡找不到刪掉或沒選的頁面（文字、註解、欄位、替代文字、共用清單裡的圖片）；書籤與連結一起移除並可復原；舊版留下的內容另存時清掉（Chromium）|
 | replace-keep-font | 取代只換找到的字：字型、顏色、位置、字距、旋轉、直書、斜體、外框加粗；原字型沒有的字才換字型（Chromium）|
 | no-change | 修改連結、文件屬性沒改就確定不算修改；只改外觀時目的地不變（Chromium）|
+| select-text | 在文字上拖曳選字：中英文、跨行、分欄、直書、旋轉頁、點兩下、複製、高亮；從空白處或 Shift 照舊框選物件（Chromium）|
+| find-across | 搜尋斷在行尾的詞：中文、英文、連字號、直書、三行；表格上下格、段落之間不會誤抓；取代不會只換一半（Chromium）|
+| undo-room | 大檔案的復原紀錄共用相同內容，每一步復原與重做逐位元組相同（Chromium）|
+| compare-align | 比對前先對齊：多一頁、少一頁、移動、整頁換掉、掃描檔（Chromium）|
+| form-fit | 表單欄位中文換行、縮小、放不下的提醒，存的值與字級不變（Chromium）|
+| open-damaged | 沒有路徑的檔案能開；損壞檔案詢問修復；空檔、網頁、非 PDF 的說明；HEIC 的說明（Chromium）|
 | word-layout | 轉存 Word 保留原本版面：每行一個文字方塊、表格每格分開、樣式與顏色、斜放的字留在背景、頁面大小；LibreOffice 排版後每個字在 3 pt 內、像素相近；記住選擇、一般段落照舊 |
 | office-main | word.js 的 officeToPdf：種類、PowerPoint 與 Excel 腳本、副本、有密碼的 zip 格式直接說（權限保護檔、改名的舊檔不算）、程式忙碌的訊息、取消與逾時關掉對的程式（有視窗的不關）|
 | ocr | 文字辨識：PDF 文字一字不差、剪貼簿內容、乾淨掃描（橫書、直書）與低品質掃描的辨識率、強制影像辨識、Esc 關閉 |
@@ -1153,6 +1170,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | 4.35.0 | 工作台改版、工具搜尋、拍照掃描與辨識強化（見 3.9.65）|
 | 4.36.0 | PP-OCRv5 mobile 與 Tesseract 雙引擎（見 3.9.66）|
 | 4.37.0 | 框選原位改字與本機字型比對（見 3.9.67）|
+| 4.38.0 | 選取文字、跨行搜尋、損壞檔案詢問修復、比對先對齊頁面、表單自動換行、復原紀錄省記憶體（見 3.9.80）|
 | 4.37.12 | 刪頁與擷取不留下、不夾帶其他頁的內容；取代只換找到的字（見 3.9.79）|
 | 4.37.11 | 編輯與選取的修正：沒改過的原文不再被重寫、Ctrl+A、Ctrl 多選（見 3.9.78）|
 | 4.37.10 | 介面整理之四：文字清晰度、分頁列、設定視窗（見 3.9.77）|
