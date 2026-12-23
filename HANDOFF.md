@@ -1,6 +1,6 @@
 # PDF 工作台（PDFEditor）交接文件
 
-這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新為 2026-12-23，目前開發版本為 **v4.37.11**。
+這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新為 2026-12-23，目前開發版本為 **v4.37.12**。
 
 ---
 
@@ -913,6 +913,17 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 - **證件影本**：照片等比縮放、置中，留白處是白色。
 - 測試：`ui-editing.mjs`（Chromium＋替身；加 `text` 或 `rest` 只跑一半）。`document-tools.mjs` 的證件影本檢查配合 v4.37.9 的選檔按鈕改過。這版一樣沒有執行 Electron 測試；下次有環境時請先跑 `edit-page-text`、`edit-page-text-fonts`、`region-edit`、`textbox-basic`、`textbox-size`、`align`、`object-group`、`bar-steady`、`links`、`document-tools`、`print`，再跑 3.9.75～3.9.77 列的。
 
+### 3.9.79 刪頁與複製頁面不留、不夾帶內容；取代只換那幾個字（v4.37.12）
+- **刪頁一律用 `removePages(doc, list)`，複製頁面一律用 `pageTaker(src)` → `take(out, list)`**，不要直接呼叫 `doc.removePage`／`copyPages`（`排列頁面`把同一批頁面移除再加回去例外）。pdf-lib 的 `removePage` 只把頁面從清單拿掉，`copyPages` 會沿著參照把別頁一起複製。
+- `removePages`：先看書籤、其他頁的連結、`OpenAction`、命名目的地指到哪一頁，再移除。書籤指向刪除頁就移除；底下還有子書籤的章節留著，改指到第一個還在的子書籤。回傳 `{marks, links}`，訊息用 `wentToo()` 說明。`doc.getPages()` 在 `removePage` 之後還會回傳舊清單，要自己排除。
+- `forgetPages(doc, refs)`：表單欄位（只在這些頁上的欄位整個移除，並拿掉 XFA）、結構樹（含 `/ActualText`、`/Alt`）、頁面物件本身，以及只有它們用到的物件。共用的圖片清單（有些程式每頁都列出全部圖片）用 `undrawn()` 找出沒有任何頁面畫的，從清單拿掉。檔案有讀不到的物件時只刪頁面自己的內容。
+- `pruneUnused`（另存、壓縮、加密、列印都會經過）會用 `lostPages()` 找出不在頁面清單裡、但還有東西指著的頁面並清掉；書籤和連結不動。隱藏範本頁（`/Names /Pages`、`/Templates`）不算。
+- `pageTaker`：用 `PDFObjectCopier`，先把其他頁面、它們的註解、只在那裡的表單欄位對應成 `null` 再複製。選取頁之間的連結改指到複製後的頁面，命名目的地改成明確的頁面；指到沒選的頁面的連結拿掉。`src` 只讀一次，分割成很多檔時共用。
+- **取代**：`lineJob` 先試 `keepFontJob`。`pageGlyphs` 把 pdf.js 讀到的字形和內容串流的文字指令逐一對上（數量或字碼對不上就放棄，走原本整行重寫的方式）。`codesFor` 找原字型能不能寫新的字：同一頁或其他頁出現過的字碼，或沒有內嵌的標準字型。寫不出來才由 `gapPiece`／`pieceFont` 換字型，寫在同一個文字指令的位置，顏色、粗細、間距沿用；同一次取代共用一份內嵌字型。每個指令結束的位置和原本一樣，所以後面的內容不會移動。同一行後面的字跟著移，遇到超過一個字寬的空白就停（表格欄位留在原位）。
+- 取代後的字不再是我們自己的文字區塊（`PDFE_Text`）。內嵌新字型要在讀內容之前做：pdf-lib 加字型時會在內容前後包一層 `q`／`Q`，位置會偏。
+- **沒改就不寫入**：`openLinkDialog`、`editProperties` 先和打開時比對。連結只改外觀時不動 `/Dest`。
+- 測試：`page-leftovers.mjs`、`replace-keep-font.mjs`、`no-change.mjs`（Chromium＋替身）。`find.mjs` 的一項期望配合更新。這版把 28 支原本要 Electron 的測試用替身在 Chromium 裡新舊各跑一次比對；需要主程式的部分仍沒有執行。
+
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
 - 檢視列（v1.0.25）：`#viewbar` 的項目不會被壓縮（`flex-shrink:0`）。`fitViewbar()`（ResizeObserver）在放不下時依序加上 `c1`～`c5`：拿掉「縮放」「檢視」小標籤、縮放按鈕只留圖示、檢視模式只留圖示（「封面單獨」→「封面」）、輔助工具與圖層只留圖示、縮小間距；還是放不下就用滾輪左右捲動（`wheelSideways`，和上方工具列共用）。按鈕文字包在 `<span class="vt">` 裡，新增按鈕時也要這樣包。
@@ -1014,6 +1025,9 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | ui-details | 選單在提示上面、▾ 選單的鍵盤操作、每個視窗打開時焦點在裡面且 Tab 不離開、選檔按鈕、分割預設值、小視窗的轉存成圖片、沒有舊紅色（Chromium＋替身）|
 | ui-readable | 亮色與深色的文字對比、錯誤提示與主要按鈕、設定視窗切換時位置不變、多分頁時「＋」點得到、一次開多檔只有一則提示（Chromium＋替身）|
 | ui-editing | 原文與文字方塊點開沒改就離開時文件不變、Ctrl+A 與 Ctrl／Shift 多選、縮圖與頁面的焦點、符合頁面時頁面不動、提示不擋按鈕、小視窗的列印、證件影本比例、文字檔換行（Chromium＋替身）|
+| page-leftovers | 刪頁、剪下、擷取、分割、插入、貼上、合併：檔案裡找不到刪掉或沒選的頁面（文字、註解、欄位、替代文字、共用清單裡的圖片）；書籤與連結一起移除並可復原；舊版留下的內容另存時清掉（Chromium）|
+| replace-keep-font | 取代只換找到的字：字型、顏色、位置、字距、旋轉、直書、斜體、外框加粗；原字型沒有的字才換字型（Chromium）|
+| no-change | 修改連結、文件屬性沒改就確定不算修改；只改外觀時目的地不變（Chromium）|
 | word-layout | 轉存 Word 保留原本版面：每行一個文字方塊、表格每格分開、樣式與顏色、斜放的字留在背景、頁面大小；LibreOffice 排版後每個字在 3 pt 內、像素相近；記住選擇、一般段落照舊 |
 | office-main | word.js 的 officeToPdf：種類、PowerPoint 與 Excel 腳本、副本、有密碼的 zip 格式直接說（權限保護檔、改名的舊檔不算）、程式忙碌的訊息、取消與逾時關掉對的程式（有視窗的不關）|
 | ocr | 文字辨識：PDF 文字一字不差、剪貼簿內容、乾淨掃描（橫書、直書）與低品質掃描的辨識率、強制影像辨識、Esc 關閉 |
@@ -1139,6 +1153,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | 4.35.0 | 工作台改版、工具搜尋、拍照掃描與辨識強化（見 3.9.65）|
 | 4.36.0 | PP-OCRv5 mobile 與 Tesseract 雙引擎（見 3.9.66）|
 | 4.37.0 | 框選原位改字與本機字型比對（見 3.9.67）|
+| 4.37.12 | 刪頁與擷取不留下、不夾帶其他頁的內容；取代只換找到的字（見 3.9.79）|
 | 4.37.11 | 編輯與選取的修正：沒改過的原文不再被重寫、Ctrl+A、Ctrl 多選（見 3.9.78）|
 | 4.37.10 | 介面整理之四：文字清晰度、分頁列、設定視窗（見 3.9.77）|
 | 4.37.9 | 介面整理之三：選單鍵盤、視窗游標、選檔按鈕（見 3.9.76）|

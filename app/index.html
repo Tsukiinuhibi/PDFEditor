@@ -2896,9 +2896,9 @@ async function showSplit(){
   try {
     const src = await PDFDocument.load(S.bytes, {ignoreEncryption:true, updateMetadata:false});
     if (src.isEncrypted) { toast('這份 PDF 有加密保護，無法分割', 'err'); return; }
-    const plan = await DESK.exportImages.plan(dir, '', gs.map(g => `${base.slice(0, 120)}_${pagesLabel(g)}.pdf`), 'rename');
+    const take = await pageTaker(src), plan = await DESK.exportImages.plan(dir, '', gs.map(g => `${base.slice(0, 120)}_${pagesLabel(g)}.pdf`), 'rename');
     for (let k = 0; k < gs.length; k++) {
-      const out = await PDFDocument.create(); (await out.copyPages(src, gs[k])).forEach(p => out.addPage(p));
+      const out = await PDFDocument.create(); take(out, gs[k]).forEach(p => out.addPage(p));
       await DESK.exportImages.write(dir, '', plan.files[k].name, await out.save());
     }
     toast(`已分割成 ${gs.length} 個檔案，存在「${dir}」`, 'long');
@@ -2939,7 +2939,7 @@ async function showMerge(){
   let bytes;
   try {
     const out = await PDFDocument.create();
-    for (const it of go) { const src = await PDFDocument.load(it.bytes, {ignoreEncryption:true, updateMetadata:false}); if (src.isEncrypted) { toast(`「${it.name}」有加密保護，無法合併`, 'err'); return; } (await out.copyPages(src, src.getPageIndices())).forEach(p => out.addPage(p)); }
+    for (const it of go) { const src = await PDFDocument.load(it.bytes, {ignoreEncryption:true, updateMetadata:false}); if (src.isEncrypted) { toast(`「${it.name}」有加密保護，無法合併`, 'err'); return; } (await pageTaker(src))(out, src.getPageIndices()).forEach(p => out.addPage(p)); }
     bytes = await out.save();
   } catch (e) { toast('合併失敗：' + (e.message || e), 'err'); return; }
   finally { busy(false); }
@@ -6553,7 +6553,7 @@ async function insertFromPdf(file){
     const copies = new Map();
     for (const x of srcs) {
       const ks = picked.filter(w => w.x === x).map(w => w.p);
-      if (ks.length) copies.set(x, await doc.copyPages(await PDFDocument.load(x.bytes, {ignoreEncryption:true, updateMetadata:false}), ks));
+      if (ks.length) copies.set(x, (await pageTaker(await PDFDocument.load(x.bytes, {ignoreEncryption:true, updateMetadata:false})))(doc, ks));
     }
     picked.forEach((w, j) => doc.insertPage(at + j, copies.get(w.x).shift()));
     S.current = clamp(at, 0, doc.getPageCount() - 1);
@@ -6783,15 +6783,16 @@ async function copySelected_(cut){
   try {
     const src = await PDFDocument.load(S.bytes, {ignoreEncryption:true, updateMetadata:false});
     const out = await PDFDocument.create();
-    (await out.copyPages(src, sel)).forEach(p => out.addPage(p));
+    (await pageTaker(src))(out, sel).forEach(p => out.addPage(p));
     PAGE_CLIP = {bytes:await out.save(), count:sel.length, from:S.name, range:rangeText(sel)}; LAST_CLIP = 'pages';
   } catch (e) { console.error(e); toast('複製失敗：' + (e.message || e), 'err'); return; }
   finally { busy(false); }
   updateClipUI();
   if (!cut) { toast(`已複製 ${sel.length} 頁（第 ${rangeText(sel)} 頁），可在任何分頁按 Ctrl+V 貼上`); return; }
   await mutate(`已剪下 ${sel.length} 頁（第 ${rangeText(sel)} 頁），可在任何分頁貼上`, doc => {
-    [...sel].sort((a, b) => b - a).forEach(i => doc.removePage(i));
+    const did = removePages(doc, sel);
     S.current = clamp(sel[0], 0, doc.getPageCount() - 1); S.thumbSel = new Set([S.current]);
+    return {label:`已剪下 ${sel.length} 頁（第 ${rangeText(sel)} 頁），可在任何分頁貼上${wentToo(did)}`};
   });
 }
 async function pasteClip(at){
@@ -6802,7 +6803,7 @@ async function pasteClip(at){
   at = clamp(at, 0, S.pages.length);
   await mutate(`已貼上 ${clip.count} 頁（來自「${clip.from}」）`, async doc => {
     const src = await PDFDocument.load(clip.bytes, {ignoreEncryption:true, updateMetadata:false});
-    (await doc.copyPages(src, src.getPageIndices())).forEach((p, k) => doc.insertPage(at + k, p));
+    (await pageTaker(src))(doc, src.getPageIndices()).forEach((p, k) => doc.insertPage(at + k, p));
     S.current = at;
   }, {scrollToCurrent:true, highlight:{from:at, count:clip.count, label:'貼上的頁面'}});
 }
@@ -7066,9 +7067,9 @@ function cleanPrivateData(doc){
 }
 async function editProperties(){
   const fields = {Title:'標題', Author:'作者', Subject:'主旨', Keywords:'關鍵字', Creator:'建立工具', Producer:'產生器'};
-  const doc = await geoDoc(), info = doc.context.lookup(doc.context.trailerInfo.Info);
+  const doc = await geoDoc(), info = doc.context.lookup(doc.context.trailerInfo.Info), was = {};
   const rows = Object.entries(fields).map(([key, label]) => {
-    const v = info?.lookup(N_(key))?.decodeText?.() || '';
+    const v = info?.lookup(N_(key))?.decodeText?.() || ''; was[key] = v.replace(/[\r\n]/g, '').trim();   // (as the box shows it)
     return `<label>${label} <input type="text" name="${key}" value="${esc(v)}"></label>`;
   });
   const o = await toolDialog('文件屬性與隱藏資料', rows.join('') + `
@@ -7077,12 +7078,13 @@ async function editProperties(){
       f.elements.clean.onchange = () => { for (const el of f.querySelectorAll('[type=text]')) el.disabled = f.elements.clean.checked; };
     });
   if (!o) return;
+  const changed = Object.keys(fields).filter(k => !o.clean && o[k].trim() !== was[k]); if (!o.clean && !changed.length) return;   // (confirmed as it is: nothing to write)
   await mutate(o.clean ? '已清除隱藏資料' : '已更新文件屬性', d => {
     if (o.clean) return cleanPrivateData(d);
     const ctx = d.context;
     let props = ctx.lookup(ctx.trailerInfo.Info);
     if (!props) { props = ctx.obj({}); ctx.trailerInfo.Info = ctx.register(props); }
-    for (const k of Object.keys(fields)) {
+    for (const k of changed) {
       if (o[k].trim()) props.set(N_(k), PDFHexString.fromText(o[k].trim()));
       else props.delete(N_(k));
     }
@@ -7694,13 +7696,13 @@ async function trimPages(){
 
 async function extractPages(){
   const o=await toolDialog('擷取頁面',rangeField()+
-    '<small>將指定頁面依原順序合成一份新文件。書籤、互動表單、圖層與密碼設定不會一併轉移。</small>',
+    '<small>將指定頁面依原順序合成一份新文件。書籤、互動表單、圖層與密碼設定不會一併轉移，連到其他頁的連結也會拿掉。</small>',
     '建立 PDF',form=>{form.elements.range.value=rangeText(selectedPages());});
   if(!o || !await redactPending('save')) return;
   const src=await PDFDocument.load(S.bytes,{ignoreEncryption:true,updateMetadata:false});
   if(src.isEncrypted) throw new Error('這份 PDF 有加密保護，無法擷取頁面');
   await mutate('已擷取 '+o.pages.length+' 頁，請另存新檔', async doc=>{
-    for(const page of await doc.copyPages(src,o.pages)) doc.addPage(page);
+    for(const page of (await pageTaker(src))(doc,o.pages)) doc.addPage(page);
   },{createName:S.name.replace(/\.pdf$/i,'')+'_擷取.pdf'});
 }
 
@@ -7801,9 +7803,10 @@ const actions = {
     if (!res) return;
     const sel = res.sel;
     return mutate(`已刪除 ${sel.length} 頁（${rangeText(sel)}）`, doc => {
-      [...sel].sort((a, b) => b - a).forEach(i => doc.removePage(i));
+      const did = removePages(doc, sel);
       const before = sel.filter(i => i < S.current).length;
       S.current = clamp(sel.includes(S.current) ? S.current - before : S.current - before, 0, doc.getPageCount() - 1);
+      return {label:`已刪除 ${sel.length} 頁（${rangeText(sel)}）${wentToo(did)}`};
     });
   },
   insertPdf(){ $('#fInsert').click(); },
@@ -8725,7 +8728,7 @@ function locateTextOps(doc, page, bytes){
   const st = [];
   const nextLine = () => { Tlm = MUL([1, 0, 0, 1, 0, -g.TL], Tlm); Tm = Tlm; };
   const show = (o, items) => {
-    const m0 = MUL(Tm, g.ctm), f = fm(g.font), Th = g.Tz / 100, vert = !!f.vert, p0 = MPT(m0, 0, vert ? 0 : g.Ts);
+    const tm = Tm, tlm = Tlm, m0 = MUL(Tm, g.ctm), f = fm(g.font), Th = g.Tz / 100, vert = !!f.vert, p0 = MPT(m0, 0, vert ? 0 : g.Ts);
     let adv = 0;
     // horizontal fonts move the pen right (scaled by Tz); vertical fonts move it down by the glyphs' vertical advance
     const move = d => { adv += d; Tm = MUL(vert ? [1, 0, 0, 1, 0, d] : [1, 0, 0, 1, d, 0], Tm); };
@@ -8739,7 +8742,7 @@ function locateTextOps(doc, page, bytes){
       }
     });
     const m1 = MUL(Tm, g.ctm), p1 = MPT(m1, 0, vert ? 0 : g.Ts), unit = (x, y) => { const l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
-    runs.push({o, p0, p1, fs:Math.abs(g.fs) * Math.hypot(m0[2], m0[3]), tr:g.Tr, adv, Th, fsText:g.fs, exact:f.exact, Tw:g.Tw, Tc:g.Tc, vert,
+    runs.push({o, items, f, font:g.font, tm, tlm, unit:vert ? Math.hypot(m0[2], m0[3]) : Math.hypot(m0[0], m0[1]), p0, p1, fs:Math.abs(g.fs) * Math.hypot(m0[2], m0[3]), tr:g.Tr, adv, Th, fsText:g.fs, exact:f.exact, Tw:g.Tw, Tc:g.Tc, vert,
       along:vert ? unit(-m0[2], -m0[3]) : unit(m0[0], m0[1]), side:vert ? unit(m0[0], m0[1]) : unit(m0[2], m0[3])});
   };
   for (const o of ops) {
@@ -8892,7 +8895,7 @@ const mainOf = pl => pl.reduce((m, d) => d.box.w * d.box.h > m.box.w * m.box.h ?
 // pictures and forms that content the picture walker does not read still draws (annotation appearances, patterns, Type3
 // glyphs, and the forms inside those): their names stay, and a form among them is copied before it is changed for a page.
 // seen: the resources dictionaries the walker went through (their patterns and Type3 fonts are read here)
-function usedElsewhere(doc, seen = null){
+function usedElsewhere(doc, seen = null, pages = doc.getPages()){
   const ctx = doc.context, used = new Set(), done = new Set();
   const look = v => v instanceof PDFRef ? ctx.lookup(v) : v, D = (d, k) => { try { return d.lookupMaybe(N_(k), PDFDict); } catch (_) { return undefined; } };
   const ownSeen = new Map();   // content without resources of its own → the resources dictionaries it was read with
@@ -8925,8 +8928,8 @@ function usedElsewhere(doc, seen = null){
   };
   if (!seen) { seen = new Set(); for (let j = 0; j < doc.getPageCount(); j++) imageDrawsIn(doc, j, seen); }
   seen.forEach(res => { try { inner(res); } catch (_) {} });
-  for (let j = 0; j < doc.getPageCount(); j++) {
-    let annots; try { annots = doc.getPage(j).node.lookupMaybe(N_('Annots'), PDFArray); } catch (_) {}
+  for (const p of pages) {
+    let annots; try { annots = p.node.lookupMaybe(N_('Annots'), PDFArray); } catch (_) {}
     (annots ? annots.asArray() : []).forEach(a => {
       const ap = look(a) instanceof PDFDict ? D(look(a), 'AP') : null; if (!ap) return;
       ['N', 'R', 'D'].forEach(k => { const v = look(ap.get(N_(k))); if (!v) return;
@@ -9075,11 +9078,214 @@ async function pruneUnused(bytes){
     // left as they are: encrypted files (pdf-lib would put their still-encrypted strings into new object streams), signed
     // files (any rewrite breaks a signature) and files with objects pdf-lib could not read (what those point to is unseen)
     if (ctx.trailerInfo.Encrypt || hasSignature(doc) || signedDoc(doc) || hasUnreadable(doc)) return bytes;
+    const lost = lostPages(doc); if (lost.length) forgetPages(doc, lost);
     const live = reachableRefs(doc);
-    let n = 0;
+    let n = lost.length;
     ctx.enumerateIndirectObjects().forEach(([ref]) => { if (!live.has(ref.toString())) { ctx.delete(ref); n++; } });
     return n ? await doc.save() : bytes;
   } catch (e) { console.warn(e); return bytes; }
+}
+/* 刪掉的頁面、沒選的頁面: a page taken out of the page list is still in the file while anything points at it — a bookmark, a
+   link, a named destination, a form field's box, the structure tree — and pdf-lib's copyPages follows the same pointers
+   and brings pages along that were not chosen. removePages takes pages out with all of that; pageTaker copies pages
+   without it. Every page deleted or copied goes through these two. */
+// the document's named destinations, read once: name → its destination
+function namedDests(doc){
+  const map = new Map(), look = v => v instanceof PDFRef ? doc.context.lookup(v) : v;
+  const dd = look(doc.catalog.get(N_('Dests'))); if (dd instanceof PDFDict) dd.entries().forEach(([k, v]) => map.set('/' + k.decodeText(), look(v)));
+  nameLeaves(doc, 'Dests').forEach(arr => { for (let k = 0; k + 1 < arr.size(); k += 2) { const n = arr.lookup(k); if (n && n.decodeText && !map.has(n.decodeText())) map.set(n.decodeText(), arr.lookup(k + 1)); } });
+  return name => map.get((name instanceof PDFName ? '/' : '') + name.decodeText()) || null;
+}
+// the arrays [name, value, …] of one of the document's name trees (/Names /Dests, …)
+function nameLeaves(doc, key){
+  const look = v => v instanceof PDFRef ? doc.context.lookup(v) : v, names = look(doc.catalog.get(N_('Names'))), out = [], seen = new Set(), stack = [names instanceof PDFDict ? look(names.get(N_(key))) : null];
+  while (stack.length) {
+    const n = stack.pop(); if (!(n instanceof PDFDict) || seen.has(n)) continue; seen.add(n);
+    const arr = look(n.get(N_('Names'))), kids = look(n.get(N_('Kids')));
+    if (arr instanceof PDFArray) out.push(arr); if (kids instanceof PDFArray) kids.asArray().forEach(k => stack.push(look(k)));
+  }
+  return out;
+}
+const annotsOf = page => { const a = page.node.lookup(N_('Annots')); return a instanceof PDFArray ? a.asArray() : []; };
+// pages taken out: → {marks, links}, how many bookmarks and links to them went too
+function removePages(doc, list){
+  const ctx = doc.context, all = doc.getPages(), out = new Set(list), stay = new Set(all.filter((_, i) => !out.has(i)).map(p => String(p.ref)));
+  const gone = [...new Map(all.filter((_, i) => out.has(i)).map(p => [String(p.ref), p.ref])).values()].filter(r => !stay.has(String(r)));   // (the same page object standing twice: kept while one stays)
+  const keys = new Set(gone.map(String)), named = namedDests(doc), did = {marks:0, links:0}, links = [];
+  // where a bookmark or link goes: 'gone', 'stay', or '' (nowhere in this document); a page number becomes the page itself
+  const where = d => {
+    const dest = destOf(doc, d, named); if (!dest) return '';
+    let p = dest.get(0); if (p instanceof PDFNumber && all[p.asNumber()]) dest.set(0, p = all[p.asNumber()].ref);
+    return !(p instanceof PDFRef) ? '' : keys.has(String(p)) ? 'gone' : stay.has(String(p)) ? 'stay' : '';
+  };
+  if (gone.length) {
+    // bookmarks: a chapter whose sections stay is kept, and goes to the first of them
+    const tree = bmRead(doc);
+    if (!tree.truncated) {
+      const first = l => { for (const n of l) { if (where(n.dict) === 'stay') return destOf(doc, n.dict, named); const k = first(n.kids); if (k) return k; } return null; };
+      const cut = l => l.filter(n => {
+        n.kids = cut(n.kids); if (where(n.dict) !== 'gone') return true;
+        const to = first(n.kids); if (!to && !n.kids.length) { did.marks++; return false; }
+        if (to) n.dest = ctx.obj(to.asArray().slice()); return true; });
+      const left = cut(tree); if (did.marks || left.some(function moved(n){ return n.dest || n.kids.some(moved); })) { bmWrite(doc, left); bmFold().clear(); setBmSel(null); }   // (the panel's own marks go by place, and the places moved)
+    }
+    all.forEach((p, i) => {
+      if (out.has(i)) return;
+      const l = annotsOf(p), keep = l.filter(a => {
+        const d = a instanceof PDFRef ? ctx.lookup(a) : a; if (!(d instanceof PDFDict)) return true;
+        const at = d.get(N_('P')); if (at instanceof PDFRef && keys.has(String(at))) d.set(N_('P'), p.ref);
+        if (where(d) !== 'gone') return true;
+        if (String(d.get(N_('Subtype'))) === '/Link') { did.links++; if (a instanceof PDFRef) links.push(a); return false; }
+        d.delete(N_('Dest')); d.delete(N_('A')); return true; });
+      if (keep.length < l.length) p.node.set(N_('Annots'), ctx.obj(keep));
+    });
+    const oa = doc.catalog.lookup(N_('OpenAction')); if (oa && where(ctx.obj(oa instanceof PDFArray ? {Dest:oa} : {A:oa})) === 'gone') doc.catalog.delete(N_('OpenAction'));
+    const dead = v => { const o = v instanceof PDFRef ? ctx.lookup(v) : v; return (o instanceof PDFArray || o instanceof PDFDict) && where(ctx.obj({Dest:o})) === 'gone'; };
+    nameLeaves(doc, 'Dests').forEach(arr => { for (let k = arr.size() - 2; k >= 0; k -= 2) if (dead(arr.get(k + 1))) { arr.remove(k + 1); arr.remove(k); } });
+    const dd = doc.catalog.lookup(N_('Dests')); if (dd instanceof PDFDict) dd.entries().forEach(([k, v]) => { if (dead(v)) dd.delete(k); });
+  }
+  [...out].sort((a, b) => b - a).forEach(i => doc.removePage(i));
+  if (gone.length) forgetPages(doc, gone, links);
+  return did;
+}
+// (for the message)
+const wentToo = d => { const l = [d.marks && `${d.marks} 個書籤`, d.links && `${d.links} 個連結`].filter(Boolean).join('、'); return l ? `，一併移除指向這些頁的 ${l}` : ''; };
+// pages that are in the file but not in its page list, though something points at them (deleted by a version before
+// 4.37.12, or by another program); not a form's hidden pages, which its scripts take by name
+function lostPages(doc){
+  const ctx = doc.context, inTree = new Set(), stack = [doc.catalog.get(N_('Pages'))];
+  while (stack.length) { const r = stack.pop(), k = String(r); if (!(r instanceof PDFRef) || inTree.has(k)) continue; inTree.add(k); const d = ctx.lookup(r), kids = d instanceof PDFDict && d.lookup(N_('Kids')); if (kids instanceof PDFArray) stack.push(...kids.asArray()); }
+  ['Pages', 'Templates'].forEach(t => nameLeaves(doc, t).forEach(a => a.asArray().forEach(r => inTree.add(String(r)))));
+  return ctx.enumerateIndirectObjects().filter(([r, o]) => o instanceof PDFDict && o.get(N_('Type')) === N_('Page') && !inTree.has(String(r))).map(([r]) => r);
+}
+// pages already out of the page list: their form fields and their part of the structure tree go, then every object only
+// they led to (what still points at them points at nothing, which a reader takes as no destination)
+function forgetPages(doc, gone, links = []){   // (links: annotations already taken off the other pages)
+  const ctx = doc.context, look = v => v instanceof PDFRef ? ctx.lookup(v) : v, keys = new Set(gone.map(String)), drop = new Map([...gone, ...links].map(r => [String(r), r]));
+  const pages = doc.getPages().filter(p => !keys.has(String(p.ref)));   // (pdf-lib's list still has a page just removed)
+  const kept = new Set(pages.flatMap(p => annotsOf(p).map(String))), boxes = new Set(), pics = new Map();
+  gone.forEach(r => { const d = ctx.lookup(r); if (!(d instanceof PDFDict)) return;
+    const a = look(d.get(N_('Annots'))); if (a instanceof PDFArray) a.asArray().forEach(x => { if (x instanceof PDFRef && !kept.has(String(x))) { boxes.add(String(x)); drop.set(String(x), x); } });
+    xobjectRefs(doc, d).forEach(x => pics.set(String(x), x)); });
+  // form fields: the boxes on these pages, and a field left with none
+  const af = look(doc.catalog.get(N_('AcroForm'))), seen = new Set(); let nf = 0;
+  const field = r => {   // → whether it stays
+    const d = look(r); if (!(d instanceof PDFDict) || seen.has(d)) return true; seen.add(d);
+    const kids = look(d.get(N_('Kids')));
+    if (kids instanceof PDFArray && kids.size()) { const l = kids.asArray().filter(field); if (l.length === kids.size()) return true; if (l.length) { d.set(N_('Kids'), ctx.obj(l)); return true; } }
+    else if (!boxes.has(String(r))) return true;
+    nf++; if (r instanceof PDFRef) drop.set(String(r), r); return false;
+  };
+  if (af instanceof PDFDict) {
+    for (const k of ['Fields', 'CO']) { const l = look(af.get(N_(k))); if (l instanceof PDFArray) af.set(N_(k), ctx.obj(l.asArray().filter(r => k === 'Fields' ? field(r) : !drop.has(String(r))))); }
+    if (nf) af.delete(N_('XFA'));   // (an XFA form keeps every field's value a second time; the plain form stays)
+  }
+  // the structure tree: what stood on these pages, with its replacement text
+  const root = look(doc.catalog.get(N_('StructTreeRoot'))), at = new Set();
+  const on = (d, pg) => { const p = d.get(N_('Pg')) || pg; return p instanceof PDFRef && keys.has(String(p)); };
+  const part = (r, pg) => {   // → whether it stays (pg: its parent's page)
+    const d = look(r); if (!(d instanceof PDFDict)) return !(pg instanceof PDFRef && keys.has(String(pg)));   // (a number: a piece of the page's content)
+    const t = String(d.get(N_('Type')));
+    if (t === '/MCR') return !on(d, pg);
+    if (t === '/OBJR') return !on(d, pg) && !drop.has(String(d.get(N_('Obj'))));
+    if (at.has(d)) return true; at.add(d);
+    const own = d.get(N_('Pg')) || pg, k = look(d.get(N_('K'))), l = k instanceof PDFArray ? k.asArray() : d.get(N_('K')) ? [d.get(N_('K'))] : [], left = l.filter(x => part(x, own));
+    const mine = own instanceof PDFRef && keys.has(String(own));
+    if (l.length ? !left.length : mine) { if (r instanceof PDFRef) drop.set(String(r), r); return false; }
+    if (left.length < l.length) d.set(N_('K'), ctx.obj(left)); if (mine) d.delete(N_('Pg'));
+    return true;
+  };
+  if (root instanceof PDFDict) { const k = look(root.get(N_('K'))), l = k instanceof PDFArray ? k.asArray() : root.get(N_('K')) ? [root.get(N_('K'))] : []; const left = l.filter(x => part(x, null)); if (left.length < l.length) root.set(N_('K'), ctx.obj(left)); }
+  // then the objects: these, and what only they led to (with something unreadable in the file, which may point to the
+  // rest: only the pages' own content)
+  const blind = hasUnreadable(doc), own = gone.flatMap(r => { const d = ctx.lookup(r), c = d instanceof PDFDict ? d.get(N_('Contents')) : null, l = look(c); return [c, ...(l instanceof PDFArray ? l.asArray() : [])].filter(v => v instanceof PDFRef); });
+  const reach = blind ? new Map([...drop.values(), ...own].map(r => [String(r), r])) : leadsTo(doc, [...drop.values()]);
+  drop.forEach(r => ctx.delete(r));
+  const live = reachableRefs(doc); reach.forEach((r, k) => { if (!live.has(k)) ctx.delete(r); });
+  const extra = blind ? [] : undrawn(doc, pages, [...pics.values()].filter(r => live.has(String(r)))); if (!extra.length) return;
+  const bad = new Set(extra.map(String)), rest = leadsTo(doc, extra);
+  live.forEach(k => { const o = ctx.lookup(refOf(k)), xo = o instanceof PDFDict ? o : o && o.dict; if (xo instanceof PDFDict) unlist(doc, xo, v => bad.has(String(v))); });
+  const now = reachableRefs(doc); rest.forEach((r, k) => { if (!now.has(k)) ctx.delete(r); });
+}
+const refOf = k => { const [n, g] = String(k).split(' ').map(Number); return PDFRef.of(n, g); };
+// every object these lead to, themselves too: "n g R" → its reference
+function leadsTo(doc, refs){
+  const out = new Map(), stack = [...refs], walk = v => { if (v instanceof PDFRef) stack.push(v); else if (v instanceof PDFDict) v.values().forEach(walk); else if (v instanceof PDFArray) v.asArray().forEach(walk); else if (v && v.dict instanceof PDFDict) v.dict.values().forEach(walk); };
+  while (stack.length) { const r = stack.pop(), k = String(r); if (out.has(k)) continue; out.set(k, r); walk(doc.context.lookup(r)); }
+  return out;
+}
+// the pictures and forms a page's resources list (its own, or its parents')
+function xobjectRefs(doc, page){
+  const look = v => v instanceof PDFRef ? doc.context.lookup(v) : v; let d = page, res = null;
+  for (let n = 0; d instanceof PDFDict && !res && n < 50; n++) { res = look(d.get(N_('Resources'))); d = look(d.get(N_('Parent'))); }
+  const xo = res instanceof PDFDict ? look(res.get(N_('XObject'))) : null;
+  return xo instanceof PDFDict ? xo.values().filter(v => v instanceof PDFRef) : [];
+}
+// of these pictures and forms, the ones none of these pages draws: some programs give every page the same list of all the
+// document's pictures, so a page's pictures would stay (or come along) with any other page
+function undrawn(doc, pages, refs){
+  if (!refs.length || hasUnreadable(doc)) return [];
+  const ctx = doc.context, drawn = new Set(), lists = new Set(), done = new Map();
+  const walk = (bytes, res) => {
+    lists.add(res); const xo = res && res.lookup(N_('XObject')); if (!(xo instanceof PDFDict)) return;
+    for (const o of csTokens(bytes)) if (o.op === 'Do' && o.args[0] && o.args[0].name) {
+      const r = xo.get(N_(o.args[0].name)), x = r instanceof PDFRef ? ctx.lookup(r) : r; if (!x || !x.dict) continue;
+      drawn.add(String(r)); if (String(x.dict.get(N_('Subtype'))) !== '/Form') continue;
+      const own = x.dict.lookup(N_('Resources')), rs = own instanceof PDFDict ? own : res, at = done.get(x) || new Set(); done.set(x, at); if (at.has(rs)) continue; at.add(rs);
+      walk(streamBytes(x), rs);
+    }
+  };
+  try {
+    for (const p of pages) { const b = pageContentBytes(doc, p); if (b) walk(b, p.node.Resources()); else if (p.node.get(N_('Contents'))) return []; }
+    const elsewhere = usedElsewhere(doc, lists, pages); return refs.filter(r => !drawn.has(String(r)) && !elsewhere.has(String(r)));
+  } catch (e) { console.warn(e); return []; }   // (content that cannot be read: everything stays)
+}
+// a dictionary that is, or holds, a list of pictures and forms (/XObject): the ones `bad` says taken off it
+function unlist(doc, d, bad){
+  const res = d.get(N_('Resources')) ? d.lookup(N_('Resources')) : d;
+  [res, d].forEach(r => { const xo = r instanceof PDFDict ? r.lookup(N_('XObject')) : null; if (xo instanceof PDFDict) xo.entries().forEach(([k, v]) => { if (bad(v)) xo.delete(k); }); });
+}
+// copies pages of src (0-based) into another document, ready for addPage / insertPage: const take = await pageTaker(src);
+// take(out, [0, 2]). Nothing of the other pages comes with them: a link between two of them goes to the copy, a link to a
+// page left behind is left out. (src read once, for a document split into hundreds)
+async function pageTaker(src){
+  await src.flush();
+  const ctx = src.context, all = src.getPages(), look = v => v instanceof PDFRef ? ctx.lookup(v) : v, named = namedDests(src), none = PDFLib.PDFNull;
+  const leaves = ctx.enumerateIndirectObjects().filter(([, o]) => o instanceof PDFDict && o.get(N_('Type')) === N_('Page')).map(([r, o]) => { const a = look(o.get(N_('Annots'))); return {r, k:String(r), boxes:a instanceof PDFArray ? a.asArray().filter(x => x instanceof PDFRef) : []}; });
+  const kidsOf = d => { const l = d instanceof PDFDict ? look(d.get(N_('Kids'))) : null; return l instanceof PDFArray ? l.asArray() : []; }, af = look(src.catalog.get(N_('AcroForm'))), top = af instanceof PDFDict ? look(af.get(N_('Fields'))) : null;
+  const lists = all.map(p => { const r = p.node.Resources(), x = r && r.lookup(N_('XObject')); return x instanceof PDFDict ? x : null; });
+  return (out, list) => {
+    const copier = PDFLib.PDFObjectCopier.for(ctx, out.context), map = copier.traversedObjects, shut = r => { if (r instanceof PDFRef && !map.has(r)) map.set(r, none); };   // whatever points at it gets null in the copy
+    const want = new Set(list), refs = new Set(list.map(i => String(all[i].ref))), mine = new Set(list.flatMap(i => annotsOf(all[i]).map(String)));
+    // a field's boxes on other pages and the fields that are only there stay behind: what comes along is each box here and its parents
+    const up = new Map(); list.forEach(i => annotsOf(all[i]).forEach(a => { for (let d = look(a); d instanceof PDFDict;) { const p = d.get(N_('Parent')); if (!(p instanceof PDFRef) || up.has(String(p))) break; up.set(String(p), d = look(p)); } }));
+    const seen = new Set(), fields = l => l.forEach(r => { const k = String(r); if (seen.has(k)) return; seen.add(k); if (!up.has(k) && !mine.has(k)) shut(r); fields(kidsOf(look(r))); });
+    if (top instanceof PDFArray) fields(top.asArray()); up.forEach(d => fields(kidsOf(d)));
+    leaves.forEach(p => { if (refs.has(p.k)) return; shut(p.r); p.boxes.forEach(x => { if (!mine.has(String(x))) shut(x); }); });
+    list.forEach(i => { const b = look(all[i].node.get(N_('B'))); if (b instanceof PDFArray) b.asArray().forEach(shut); });   // (article threads run over other pages)
+    // a list of pictures shared with a page left behind: the ones these pages do not draw
+    const shared = new Set(lists.filter((x, i) => x && !want.has(i))), pics = list.filter(i => shared.has(lists[i])).flatMap(i => xobjectRefs(src, all[i].node));
+    undrawn(src, list.map(i => all[i]), [...new Map(pics.map(r => [String(r), r])).values()]).forEach(shut);
+    return list.map(i => {
+      const ref = copier.copy(all[i].ref), node = out.context.lookup(ref), from = annotsOf(all[i]), got = node.lookup(N_('Annots')), keep = [];
+      node.delete(N_('B')); unlist(out, node, v => v === none);
+      if (got instanceof PDFArray) got.asArray().forEach((a, k) => {
+        const d = a instanceof PDFRef ? out.context.lookup(a) : a, d0 = look(from[k]); if (!(d instanceof PDFDict) || !(d0 instanceof PDFDict)) return;
+        if (d.get(N_('P'))) d.set(N_('P'), ref);
+        for (let p = d.lookup(N_('Parent')), n = 0; p instanceof PDFDict && n < 50; p = p.lookup(N_('Parent')), n++) { const l = p.lookup(N_('Kids')); if (l instanceof PDFArray) for (let j = l.size() - 1; j >= 0; j--) if (l.get(j) === none) l.remove(j); }
+        const act = d0.lookup(N_('A')), inside = !!d0.get(N_('Dest')) || (act instanceof PDFDict && String(act.get(N_('S'))) === '/GoTo');
+        if (inside) {
+          const dest = destOf(src, d0, named), link = String(d.get(N_('Subtype'))) === '/Link'; let p = dest && dest.get(0); if (p instanceof PDFNumber && all[p.asNumber()]) p = all[p.asNumber()].ref;
+          const here = p instanceof PDFRef && refs.has(String(p)); if (link && !here) return;
+          d.delete(N_('A')); d.delete(N_('Dest'));
+          if (here) { const to = out.context.obj([copier.copy(p), ...dest.asArray().slice(1).map(v => copier.copy(v))]); d.set(N_(link ? 'Dest' : 'A'), link ? to : out.context.obj({S:'GoTo', D:to})); }
+        }
+        keep.push(a);
+      });
+      if (got) node.set(N_('Annots'), out.context.obj(keep));
+      return PDFLib.PDFPage.of(node, ref, out);
+    });
+  };
 }
 // 刪除圖片: the clicked picture (this place, or every place it is drawn); asked first when it is drawn in more places or
 // covers almost the whole page
@@ -15028,12 +15234,16 @@ function bmNamed(doc, name){
 }
 // where a bookmark goes: its page's index, or null (another file, a web address, nowhere); at: {i, left, top} (the place
 // an /XYZ, /FitH or /FitBH names on it, or null)
-function bmTarget(doc, d, at = false){
+// (first: the destination itself, [page, how it fits, …], or null; named: how a name is looked up)
+function destOf(doc, d, named = name => bmNamed(doc, name)){
   let dest = d.lookup(N_('Dest'));
   if (!dest) { const a = d.lookup(N_('A')); if (a instanceof PDFDict && String(a.get(N_('S'))) === '/GoTo') dest = a.lookup(N_('D')); }
-  if (dest instanceof PDFName || dest instanceof PDFString || dest instanceof PDFHexString) dest = bmNamed(doc, dest);
+  if (dest instanceof PDFName || dest instanceof PDFString || dest instanceof PDFHexString) dest = named(dest);
   if (dest instanceof PDFDict) dest = dest.lookup(N_('D'));
-  if (!(dest instanceof PDFArray) || !dest.size()) return null;
+  return dest instanceof PDFArray && dest.size() ? dest : null;
+}
+function bmTarget(doc, d, at = false){
+  const dest = destOf(doc, d); if (!dest) return null;
   const p = dest.get(0);
   let i = null;
   if (p instanceof PDFRef) { const k = doc.getPages().findIndex(pg => pg.ref.toString() === p.toString()); i = k >= 0 ? k : null; }
@@ -16399,9 +16609,10 @@ function buildFindPanel(){
   }).join('');
 }
 $('#p-find').addEventListener('click', e => { const r = e.target.closest('.fd-hit'); if (!r) return; FIND.cur = +r.dataset.k; paintFind(); showHit(FIND.cur); });
-/* 取代: the lines with matches are rewritten as 修改原文 would after the change was typed in: the page's own text a line
-   at a time (its pieces keep their fonts), our own text blocks as a whole with their formatting; matches on scanned
-   pages are left. Everything in one change. */
+/* 取代: in the page's own text only the words found are changed, in the page's own commands (keepFontJob); a line where that
+   cannot be done (a font whose codes cannot be told, text inside a form object, …) is rewritten as 修改原文 would after the
+   change was typed in (lineJob). Our own text blocks as a whole with their formatting; matches on scanned pages are left.
+   Everything in one change. */
 // where the query matches in t by the search's rules
 function matchStarts(t, o, q){
   const nq = normFind(q, o), nt = normFind(t, o), out = [];
@@ -16439,7 +16650,144 @@ async function pageSample(i, memo){
   })();
   memo.set(i, p); return p;
 }
+/* 只換要換的字: the page's text commands on the line are written again with the characters found taken out and the new ones in,
+   in the font they stood in when it has them (it is seen writing them somewhere, or is one of the plain fonts not kept in
+   the file); else the new words are put in the gap in another font. What follows on the line moves along, up to a wide gap
+   (a column stays where it is). Each command still ends where it did, so nothing after it moves. */
+// page i's text commands with what each code reads as (pdf.js's reading matched to them one by one): {doc, res, runs}, each run
+// with gl:[{code, u, at, adv}] (at, adv: along the line from where the command starts, in the page's units), or null
+function pageGlyphs(i, memo){
+  const key = 'g' + i; if (memo.has(key)) return memo.get(key);
+  const p = (async () => {
+    const doc = await geoDoc(), page = doc.getPage(i), bytes = pageContentBytes(doc, page); if (!bytes) return null;
+    const runs = locateTextOps(doc, page, bytes), l = await S.pages[i].page.getOperatorList({annotationMode:pdfjsLib.AnnotationMode.DISABLE}), O = pdfjsLib.OPS, shown = []; let depth = 0;
+    l.fnArray.forEach((fn, k) => { if (fn === O.paintFormXObjectBegin) depth++; else if (fn === O.paintFormXObjectEnd) depth--; else if (!depth && fn === O.showText) shown.push(l.argsArray[k][0]); });
+    if (shown.length !== runs.length) return null;
+    runs.forEach((r, k) => { r.gl = r.exact ? readGlyphs(r, shown[k].filter(g => g && typeof g === 'object')) : null; });
+    return {doc, res:page.node.Resources(), runs};
+  })().catch(e => { console.warn(e); return null; });
+  memo.set(key, p); return p;
+}
+// how far a code moves the pen along the line, and a number of a TJ (1/1000 of the font size), in the page's units
+const glyphAdv = (r, code) => { const f = r.f, sp = !f.two && code === 32 ? r.Tw : 0; return r.vert ? -(f.w1(code) * r.fsText + r.Tc) * r.unit : (f.w(code) * r.fsText + r.Tc + sp) * r.Th * r.unit * (Math.sign(r.fsText * r.Th) || 1); };
+const tjUnit = r => r.vert ? r.fsText * r.unit / 1000 : -Math.abs(r.fsText * r.Th) * r.unit / 1000;
+function readGlyphs(r, seen){
+  const out = [], step = r.f.two ? 2 : 1; let at = 0, n = 0;
+  for (const it of r.items) {
+    if (typeof it === 'number') { at += it * tjUnit(r); continue; }
+    if (!it || !it.str) continue;
+    for (let k = 0; k + step - 1 < it.str.length; k += step) {
+      const code = step === 2 ? (it.str[k] << 8) | it.str[k + 1] : it.str[k], g = seen[n++]; if (!g || g.originalCharCode !== code) return null;
+      const adv = glyphAdv(r, code); out.push({code, u:g.unicode || '', at, adv}); at += adv;
+    }
+  }
+  r.total = at; return n === seen.length ? out : null;
+}
+const fontIn = (res, name) => { const f = res && res.lookup(N_('Font')); return f instanceof PDFDict && name ? f.lookup(N_(name)) : null; };
+// the codes that write text in run r's font: [{code, adv} or {adv} (a space the font does not have)], or null
+async function codesFor(i, r, text, memo){
+  const P = await pageGlyphs(i, memo), F = fontIn(P.res, r.font); if (!(F instanceof PDFDict)) return null;
+  const map = new Map(), want = [...new Set([...text].filter(c => c !== ' '))], left = () => want.some(c => !map.has(c));
+  const learn = Q => Q.runs.forEach(q => { if (q.gl && q.tr !== 3 && q.tr !== 7 && fontIn(Q.res, q.font) === F) q.gl.forEach(g => { for (const u of [g.u, g.u.normalize('NFKC')]) if ([...u].length === 1 && !map.has(u)) map.set(u, g.code); }); });
+  learn(P);
+  // a plain font the reader's computer supplies (Times, Arial… not kept in the file): it has every ordinary letter
+  const fd = F.lookup(N_('FontDescriptor')), enc = F.lookup(N_('Encoding')), sub = String(F.get(N_('Subtype')));
+  if (/^\/(Type1|TrueType)$/.test(sub) && !(fd instanceof PDFDict && ['FontFile', 'FontFile2', 'FontFile3'].some(k => fd.get(N_(k)))) && enc instanceof PDFName && String(enc) === '/WinAnsiEncoding')
+    for (const c of want) { const n = c.codePointAt(0); if (!map.has(c) && ((n > 32 && n < 127) || (n > 160 && n < 256))) map.set(c, n); }
+  // the same font on other pages, the nearest first
+  if (left()) { const t0 = performance.now(), near = S.pages.map((_, j) => j).filter(j => j !== i).sort((a, b) => Math.abs(a - i) - Math.abs(b - i)); let read = 0;
+    for (const j of near) {
+      if (!left() || read >= 24 || performance.now() - t0 > 1500) break;
+      const f = P.doc.getPage(j).node.Resources(), l = f && f.lookup(N_('Font')); if (!(l instanceof PDFDict) || !l.keys().some(k => l.lookup(k) === F)) continue;
+      read++; const Q = await pageGlyphs(j, memo); if (Q) learn(Q);
+    } }
+  if (left()) return null;
+  return [...text].map(c => map.has(c) ? {code:map.get(c), adv:glyphAdv(r, map.get(c))} : {adv:r.fs * .25});
+}
+async function keepFontJob(i, hits, repl, memo){
+  const ln = hits[0].line; if (!ln.items || ln.items.some(t => t.blk != null || t.stacked)) return null;   // (a block of ours in the line: it keeps its own record)
+  const P = await pageGlyphs(i, memo); if (!P) return null;
+  const U = {x0:Math.min(...ln.items.map(t => t.u.x0)) - .5, x1:Math.max(...ln.items.map(t => t.u.x1)) + .5, y0:Math.min(...ln.items.map(t => t.u.y0)) - .5, y1:Math.max(...ln.items.map(t => t.u.y1)) + .5};
+  const way = r => { const k = !r.vert && r.fsText * r.Th < 0 ? -1 : 1; return [r.along[0] * k, r.along[1] * k]; };
+  const flip = r => Math.hypot(...r.side) && !r.vert && r.fsText < 0 ? {...r, side:[-r.side[0], -r.side[1]]} : r;   // (a negative size: written the other way up)
+  const ops = P.runs.filter(r => r.items.some(x => x && x.str && x.str.length) && boxShare(runBox(flip(r)), U) >= .5); if (!ops.length || ops.some(r => !r.gl || r.tr === 3 || r.tr === 7)) return null;
+  const dir = way(ops[0]), p0 = ops[0].p0, pos = r => (r.p0[0] - p0[0]) * dir[0] + (r.p0[1] - p0[1]) * dir[1];
+  if (ops.some(r => { const w = way(r); return w[0] * dir[0] + w[1] * dir[1] < .999; })) return null;
+  ops.sort((a, b) => pos(a) - pos(b));
+  const G = ops.flatMap(r => r.gl.map(g => ({...g, r, x:pos(r) + g.at})));
+  // the line's characters and the commands' are the same ones (spaces apart: a gap reads as one), so each match is a run of codes
+  const flat = (list, of) => list.flatMap((v, k) => [...of(v).normalize('NFKC')].filter(c => c.trim()).map(c => ({c, k}))), A = flat(ln.text.split(''), v => v), B = flat(G, g => g.u);
+  if (!A.length || A.length !== B.length || A.some((a, k) => a.c !== B[k].c)) return null;
+  const cuts = [];
+  for (const h of [...hits].sort((a, b) => a.s - b.s)) {
+    const n0 = A.findIndex(a => a.k >= h.s), m = A.filter(a => a.k >= h.s && a.k < h.e).length; if (n0 < 0 || !m) return null;
+    let a = B[n0].k, b = B[n0 + m - 1].k; if ((n0 && B[n0 - 1].k === a) || (B[n0 + m] && B[n0 + m].k === b)) return null;   // (half of a joined letter)
+    const lead = ln.text.slice(h.s, h.e).match(/^\s*/)[0].length, tail = ln.text.slice(h.s, h.e).match(/\s*$/)[0].length, blank = g => !!g && !g.u.trim();
+    if ((lead && !blank(G[a - 1])) || (tail && !blank(G[b + 1]))) return null; if (lead) a--; if (tail) b++;
+    if (cuts.length && cuts[cuts.length - 1].b >= a) return null;
+    cuts.push({a, b, h});
+  }
+  const pieces = [];
+  for (const c of cuts) {
+    const r = G[c.a].r; c.codes = repl ? await codesFor(i, r, repl, memo) : []; if (c.codes) { c.w = c.codes.reduce((t, v) => t + v.adv, 0); continue; }
+    c.piece = r.vert ? null : await gapPiece(i, c.h, r, repl, memo); if (!c.piece) return null; c.w = c.piece.reduce((t, v) => t + v.adv, 0); pieces.push(...c.piece);
+  }
+  // where every code goes now
+  const put = new Map(ops.map(r => [r, []])); let S0 = 0, end = null, n = 0;
+  for (let k = 0; k < G.length; k++) {
+    const g = G[k], c = cuts[n], gap = end == null ? 0 : g.x - end; if (S0 && gap > g.r.fs) S0 = S0 > 0 ? Math.max(0, S0 - (gap - g.r.fs * .3)) : 0;
+    if (!c || c.a !== k) { put.get(g.r).push({x:g.x + S0, code:g.code, adv:g.adv, same:Math.abs(S0) < 1e-3}); end = g.x + g.adv; continue; }
+    let x = c.x = g.x + S0; (c.codes || c.piece).forEach(v => { if (v.code != null || v.look) put.get(g.r).push({x, code:v.code, adv:v.adv, piece:v.look && v}); x += v.adv; });
+    end = G[c.b].x + G[c.b].adv; S0 = c.x + c.w - end; k = c.b; n++;
+  }
+  // a command written again: its codes where they go now, then the pen where it ended before
+  const write = r => {
+    const u = tjUnit(r), f2 = v => +v.toFixed(4), out = []; let pen = pos(r), arr = [], hex = '';
+    const str = () => { if (hex) arr.push(`<${hex}>`); hex = ''; }, done = () => { str(); if (arr.length) out.push(`[${arr.join(' ')}] TJ`); arr = []; };
+    const to = x => { const d = (x - pen) / u; if (Math.abs(x - pen) > 1e-3) { str(); arr.push(String(+d.toFixed(3))); } pen = x; };
+    for (const v of put.get(r)) {
+      to(v.x); pen += v.adv; if (!v.piece) { hex += v.code.toString(16).padStart(r.f.two ? 4 : 2, '0'); continue; }
+      done(); out.push(`${v.piece.name} ${f2(r.fsText)} Tf`);   // (colour, spacing and the rest stay as they are: it stands in the same place)
+      if (!v.piece.look.italic) { out.push(`${v.piece.hex} Tj`); out.push(`/${r.font} ${f2(r.fsText)} Tf`); continue; }
+      // leaning: a text matrix of its own, then the line's again, with the pen back at the line's start
+      const way = Math.sign(r.fsText * r.Th) || 1, m = MUL([1, 0, REAL_SKEW, 1, (v.x - pos(r)) / r.unit * way, 0], r.tm), inv = INVM(r.tlm);
+      out.push(`${m.map(f2).join(' ')} Tm ${v.piece.hex} Tj`, `/${r.font} ${f2(r.fsText)} Tf`, `${r.tlm.map(f2).join(' ')} Tm`);
+      pen = pos(r) - MPT(inv, r.tm[4], r.tm[5])[0] * r.unit * way;
+    }
+    to(pos(r) + r.total); done();
+    const lead = r.o.op === "'" ? 'T* ' : r.o.op === '"' ? `${r.Tw} Tw ${r.Tc} Tc T* ` : '';
+    return ` ${lead}${out.join(' ') || '[0] TJ'} `;
+  };
+  const again = ops.filter(r => put.get(r).length !== r.gl.length || put.get(r).some(v => !v.same));
+  const code = r => r.items.map(x => typeof x === 'number' ? x : x && x.str ? [...x.str].join() : '').join('|');
+  return {i, n:cuts.length, other:cuts.filter(c => c.piece && c.piece.some(v => !v.look.font)).length, run:async (doc, fonts) => {   // (other lines of the page may have been changed first: the commands are found again by place and codes)
+    const page = doc.getPage(i); for (const v of pieces) Object.assign(v, await pieceFont(doc, page, v.look, fonts));   // (first: pdf-lib wraps the page's content when it adds a font)
+    const bytes = pageContentBytes(doc, page); if (!bytes) return false;
+    const now = locateTextOps(doc, page, bytes), used = new Set(), found = [];
+    for (const r of again) { const k = code(r), m = now.find(q => !used.has(q) && Math.abs(q.p0[0] - r.p0[0]) < .02 && Math.abs(q.p0[1] - r.p0[1]) < .02 && code(q) === k); if (!m) return false; used.add(m); found.push([r, m]); }
+    editHolder(doc, {page:i}, found.map(([r, m]) => ({s:m.o.s, e:m.o.e, text:write(r)})));
+  }};
+}
+// new words for a place whose own font cannot write them: in the installed font it stands for, else 思源黑體:
+// [{look:{text, font, bold, italic}, adv}], one for each font needed; null: it cannot be done
+async function gapPiece(i, h, r, text, memo){
+  const it = (h.line.at.find(x => x.to > h.s) || h.line.at[0]).item, t = await pageTextEdit(i, [it], await pageSample(i, memo)), at = t.lines[0] && t.lines[0][0]; if (t.vert || !at) return null;
+  const prep = await preparePageText([[{...at, bold:at.bold && r.tr !== 2, text}]], {boxBg:'', border:false}, {rot:t.rot, vert:false}, false, null); if (!prep || !prep.real) return null;   // (drawn bold by an outline: so is the new text)
+  const out = [];
+  for (const look of prep.lines[0]) { const {fk} = await pieceBase(look), g = fk.layout(look.text).glyphs; out.push({look, adv:(g.reduce((n, x) => n + x.advanceWidth, 0) / fk.unitsPerEm * r.fsText + r.Tc * g.length) * r.Th * r.unit * (Math.sign(r.fsText * r.Th) || 1)}); }
+  return out;
+}
+const pieceBase = async look => { const fi = await realFontInfo(look.font || '', look.bold); return fi.synthetic ? realFontInfo(look.font || '', false) : fi; };
+// the words' font on the page and the words in its codes: {name, hex}; fonts: the ones embedded in this change so far (each once)
+async function pieceFont(doc, page, look, fonts){
+  const b = await pieceBase(look), subset = !b.full && (!b.sys || await subsetIsSound(b.fk, look.text)), key = b.key + (subset ? '' : '|whole');
+  if (!fonts.has(key)) { doc.registerFontkit(fontkit); const f = await doc.embedFont(b.bytes, {subset}); if (!subset) markOpenType(f); fonts.set(key, {f, names:new Map()}); }
+  const e = fonts.get(key), res = page.node.Resources().lookup(N_('Font')); if (!e.names.has(res)) e.names.set(res, page.node.newFontDictionary(b.sys ? 'PDFE_F' : b.key.endsWith('|b') ? 'PDFE_B' : 'PDFE_R', e.f.ref).toString());
+  return {name:e.names.get(res), hex:e.f.encodeText(look.text).toString()};
+}
 async function lineJob(i, hits, repl, o, q, memo){
+  let own = null; try { own = await keepFontJob(i, hits, repl, memo); } catch (e) { console.warn(e); }
+  if (own) return own;
   const ln = hits[0].line, t = await pageTextEdit(i, ln.items, await pageSample(i, memo)); if (t.lines.length !== 1) return null;
   const ranges = placesIn(t.lines[0].map(x => x.text).join(''), ln.text, hits, o, q); if (!ranges.length) return null;
   const runs = replaceInLine(t.lines[0], ranges, repl), lines = [runs], empty = !runs.some(x => x.text.trim());
@@ -16492,15 +16840,16 @@ async function replaceNow(list, repl, o = {...FIND.opts}, q = FIND.q, {prefix = 
   const pagesOf = l => [...new Set(l.map(u => u.i + 1))].sort((a, b) => a - b).join('、'), count = l => l.reduce((a, u) => a + u.n, 0);
   const n = jobs.reduce((a, j) => a + j.n, 0);
   if (!n) { toast(prefix + (undone.length ? `這些文字無法取代（第 ${pagesOf(undone)} 頁）` : '這些文字無法取代'), 'err'); return false; }
-  let done = 0, ran = false; const donePages = new Set();
+  let done = 0, ran = false, other = 0; const donePages = new Set(), fonts = new Map();
   const ok = await mutate(`${prefix}已取代 ${n} 處`, async doc => {
     ran = true;
-    for (const j of jobs) { if ((await applyPageText(doc, j.i, j.x, j.y, j.prep, j.box, j.edit, j.empty, j.strut, {quiet:true})) === false) undone.push({i:j.i, n:j.n}); else { done += j.n; donePages.add(j.i); } }   // (false: it could not be taken out)
+    for (const j of jobs) { if ((await (j.run ? j.run(doc, fonts) : applyPageText(doc, j.i, j.x, j.y, j.prep, j.box, j.edit, j.empty, j.strut, {quiet:true}))) === false) undone.push({i:j.i, n:j.n}); else { done += j.n; other += j.other || 0; donePages.add(j.i); } }   // (false: it could not be taken out)
     return done ? {label:`${prefix}已取代 ${done} 處`} : false;
   }, {by});
   if (report) Object.assign(report, {done, donePages:[...donePages].sort((a, b) => a - b), undone:undone.slice()});
   if (!ok && ran && !done && undone.length) toast(prefix + `這些文字無法取代（第 ${pagesOf(undone)} 頁）`, 'err');   // (not when the change was declined, e.g. a signed document)
   if (ok && undone.length) toast(`${prefix}第 ${pagesOf(undone)} 頁有 ${count(undone)} 處無法取代（例如在表單物件裡的文字）`, 'long');
+  if (ok && other) toast(`${prefix}有 ${other} 處的字，原本的字型裡沒有，這幾個字改用思源黑體`, 'long');
   if (ok && scans) toast(`${prefix}掃描頁的 ${scans} 處沒有取代`);
   return ok ? done : false;
 }
@@ -16850,7 +17199,7 @@ async function openLinkDialog(i, {box = null, link = null} = {}){
       let u = $b('#lkUrl').value.trim(); if (!u) return {err:'', empty:true};
       if (!/^[a-z][a-z0-9+.-]*:/i.test(u)) u = 'https://' + u;
       let ok = false; try { const x = new URL(u); ok = /^https?:$/.test(x.protocol) && !!x.hostname; if (ok && /[^\x21-\x7e]/.test(u)) u = x.href; } catch (_) {}   // (spaces, Chinese…: percent-encoded)
-      return ok ? {kind, url:u, look} : {err:'網址要是 http:// 或 https:// 開頭的網址'};
+      return ok ? {kind, url:u, look, kept:$b('#lkUrl').value === cur.url} : {err:'網址要是 http:// 或 https:// 開頭的網址'};
     }
     if (kind === 'page') {
       const v = $b('#lkPage').value.trim(), p = +v; if (!v) return {err:'', empty:true};
@@ -16876,10 +17225,13 @@ async function openLinkDialog(i, {box = null, link = null} = {}){
   }});
   if (r === 'del' && link) return mutate('已刪除連結', doc => { const ref = linkRef(doc, i, link); if (!ref) return false; removeAnnotRefs(doc, i, ref); });
   if (!r || r === 'del') return;
+  // the target is replaced only when it was changed (a page link keeps its place on the page), the look likewise
+  const same = r.kind === cur.kind && (r.kind === 'other' || (r.kind === 'page' ? r.page + 1 === cur.page : r.kind === 'url' ? r.kept || r.url === cur.url : r.mail === cur.mail));
+  if (link && same && r.look === link.look) return;   // (confirmed as it is: nothing to write)
   if (link) return mutate('已修改連結', doc => {
     const ref = linkRef(doc, i, link); if (!ref) return false;
-    // the target is replaced unless kept (另一種連結); the look only when it was changed (/BS too: it wins over /Border)
-    const d = doc.context.lookup(ref, PDFDict), retarget = r.kind !== 'other', relook = r.look !== link.look;
+    // (/BS too: it wins over /Border)
+    const d = doc.context.lookup(ref, PDFDict), retarget = !same, relook = r.look !== link.look;
     [...(retarget ? ['A', 'Dest', 'PA'] : []), ...(relook ? ['Border', 'BS', 'C', 'AP'] : [])].forEach(k => d.delete(N_(k)));   // (/PA: the address it had before)
     Object.entries({...(retarget ? linkTarget(doc, r) : {}), ...(relook ? linkLook(doc, r, i, link.box) : {})}).forEach(([k, v]) => d.set(N_(k), doc.context.obj(v)));
   });
@@ -17719,11 +18071,13 @@ Object.assign(CLAUDE_TOOLS, {
     clNeed();
     const list = clPages(a.pages);
     if (list.length >= S.pages.length) throw new Error('不能刪除全部頁面，文件至少要留一頁');
+    let too = '';
     clDone(await clMutate(`Claude：已刪除第 ${rangeText(list)} 頁`, doc => {
-      [...list].sort((x, y) => y - x).forEach(i => doc.removePage(i));
+      too = wentToo(removePages(doc, list));
       S.current = clamp(S.current - list.filter(i => i < S.current).length, 0, doc.getPageCount() - 1);
+      return {label:`Claude：已刪除第 ${rangeText(list)} 頁${too}`};
     }));
-    return {text:`已刪除第 ${rangeText(list)} 頁，現在共 ${S.pages.length} 頁。可以用 pdf_undo 復原。`};
+    return {text:`已刪除第 ${rangeText(list)} 頁${too}，現在共 ${S.pages.length} 頁。可以用 pdf_undo 復原。`};
   },
   async pdf_insert_blank_page(a){
     clNeed();

@@ -1,6 +1,6 @@
 // 尋找與取代: Ctrl+F finds text on every page (options: 區分大小寫, 全字相符, 全形＝半形), marks every match and moves
-// between them; the 搜尋 tab lists them; scanned pages can be read by OCR (found, not replaced); 取代 / 全部取代 rewrite
-// the lines as 修改原文 does, one undo step.
+// between them; the 搜尋 tab lists them; scanned pages can be read by OCR (found, not replaced); 取代 / 全部取代 change
+// the words in place (replace-keep-font.mjs), one undo step.
 import { launch, launchPath, TMP, ROOT } from './_env.mjs';
 import { createRequire } from 'module';
 import path from 'path';
@@ -67,9 +67,10 @@ await Ev(() => { const S = window.__pdfapp.S, c = S.els[3].querySelector('canvas
 const beforeNavy = await Ev(() => window.__pdfapp.S.version);
 await win.click('#findBar [data-fa="all"]');
 await win.waitForFunction(v => window.__pdfapp.S.version !== v, beforeNavy);
-const navy = (await blocks(3)).find(b => b && b.lines.some(l => l.map(r => r.text).join('').includes('navy')));
-const run0 = navy && navy.lines[0][0], rgb = run0 ? [1, 3, 5].map(k => parseInt(run0.color.slice(k, k + 2), 16)) : [];
-check('(final review) page 4, not drawn yet: blue bold 「blue cat」 → 「navy cat」 stays blue and bold', far && !!run0 && rgb[2] > 140 && rgb[0] < 90 && rgb[1] < 90 && run0.bold === true, {far, run0});
+// (v4.37.12: written in the line itself, not as a block of our own: how the page draws it — its colour and its font)
+const navy = await Ev(async () => { const p = window.__pdfapp.S.pages[3].page, L = await p.getOperatorList(), O = pdfjsLib.OPS; let col = [], font = '', out = null;
+  L.fnArray.forEach((f, k) => { const g = L.argsArray[k]; if (f === O.setFillRGBColor) col = [...g]; if (f === O.setFont) font = p.commonObjs.get(g[0]).name; if (f === O.showText && g[0].map(x => x && x.unicode || '').join('').includes('navy')) out = {col, font}; }); return out; });
+check('(final review) page 4, not drawn yet: blue bold 「blue cat」 → 「navy cat」 stays blue and bold', far && !!navy && navy.col[2] > 140 && navy.col[0] < 90 && navy.col[1] < 90 && /bold/i.test(navy.font) && (await Ev(() => window.__pdfapp.lineTexts(3))).includes('navy cat'), {far, navy});
 await win.click('#findBar [data-fa="rep"]'); await win.waitForTimeout(200);
 await win.keyboard.press('Escape'); await win.waitForTimeout(300);
 
@@ -156,7 +157,7 @@ check('〔全部取代〕 world → earth (whole words): 3 places, 「已取代 
 await type('earth'); await setRepl('planet');
 await press('#findBar [data-fa="all"]');
 p1 = await lines(0);
-check('again on lines written by the program (now its own text blocks): planet, and each line still once', p1.includes('Hello planet 你好世界') && p1.includes('hello planet worldwide') && p1.length === 4, p1);
+check('again on lines changed by the program: planet, and each line still once', p1.includes('Hello planet 你好世界') && p1.includes('hello planet worldwide') && p1.length === 4, p1);
 await type('a-b'); await setRepl('x');
 await press('#findBar [data-fa="all"]');
 p2 = await lines(1);
