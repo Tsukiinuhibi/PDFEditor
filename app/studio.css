@@ -1,16 +1,16 @@
 /* 工作台版面 */
 :root{
- --ink:#202e42;--ink2:#4e6076;--ink3:#6b7c92;--line:#e1e7ef;--line2:#d6dee9;
+ --ink:#202e42;--ink2:#4e6076;--ink3:#596a80;--line:#e1e7ef;--line2:#d6dee9;
  --paper:#fff;--desk:#e8edf4;--desk2:#dfe6f0;--surface2:#f5f8fc;--bar:#fafbfd;--bar2:#e6ecf5;
  --panel:#f5f8fc;--tabbar:#eef2f8;--tab:transparent;--tab-h:#e3eaf4;--hover:#eaf0f7;--hover2:#e1e9f4;
- --seal:#1767cc;--seal-ink:#104f9f;--seal-soft:#e3efff;--tint:#f5f9ff;--tint-line:#c9dcf6;
+ --seal:#1767cc;--seal-fill:#1767cc;--seal-fill-h:#104f9f;--danger:#c4314b;--seal-ink:#104f9f;--seal-soft:#e3efff;--tint:#f5f9ff;--tint-line:#c9dcf6;
  --glyph:#2965b9;--jade:#008173;--violet:#7350bf;--amber:#b36110;--rose:#ca4252;
 }
 html[data-theme=dark]{
  --ink:#edf3ff;--ink2:#bcc9dd;--ink3:#97a8c0;--line:#303c50;--line2:#39485f;
  --paper:#192333;--surface:#202c3f;--desk:#101824;--desk2:#121c2c;--surface2:#263347;--bar:#1d293a;--bar2:#304159;
  --panel:#172131;--tabbar:#121c2c;--tab:transparent;--tab-h:#28354a;--hover:#25354a;--hover2:#2e405b;
- --seal:#599cff;--seal-ink:#a7ceff;--seal-soft:#223e62;--tint:#182b44;--tint-line:#334d70;
+ --seal:#599cff;--seal-fill:#2f74dc;--seal-fill-h:#2a66c4;--danger:#c4314b;--seal-ink:#a7ceff;--seal-soft:#223e62;--tint:#182b44;--tint-line:#334d70;
  --glyph:#80b4ff;--jade:#57d6bb;--violet:#c5a5ff;--amber:#ffc473;--rose:#ff92a2;
 }
 .workspace-head{display:flex;align-items:center;height:44px;flex:none;background:var(--tabbar);gap:12px;padding:0 14px;border-bottom:1px solid var(--line)}

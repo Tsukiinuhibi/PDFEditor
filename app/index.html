@@ -46,7 +46,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 @media (max-width:1340px){ .rb{min-width:36px;font-size:11px;letter-spacing:-.02em} .rb svg.i{width:18px;height:18px} .grp .cap{font-size:10px;letter-spacing:.04em} .brand{display:none} }
 
 /* ---------- view bar ---------- */
-.tabbar{scroll-padding-right:64px;display:flex;align-items:flex-end;gap:2px;background:var(--tabbar);border-bottom:1px solid var(--line2);padding:5px 8px 0;overflow-x:auto;overflow-y:hidden;flex:none;scrollbar-width:thin}
+.tabbar{scroll-padding-right:100px;display:flex;align-items:flex-end;gap:2px;background:var(--tabbar);border-bottom:1px solid var(--line2);padding:5px 8px 0;overflow-x:auto;overflow-y:hidden;flex:none;scrollbar-width:thin}
 .tabbar.hide{display:none}
 .dtab{display:flex;align-items:center;gap:7px;flex:none;min-width:120px;padding:6px 6px 7px 12px;border-radius:8px 8px 0 0;background:var(--tab);cursor:pointer;font-size:12.5px;color:var(--ink2);border:1px solid transparent;border-bottom:0;position:relative;top:1px;user-select:none}
 .dtab:hover{background:var(--tab-h)}
@@ -55,9 +55,9 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .dtab .dd{width:7px;height:7px;border-radius:50%;background:#e08a00;flex:none}
 .dtab .x{width:20px;height:20px;border:0;border-radius:5px;background:transparent;cursor:pointer;color:var(--ink3);font-size:15px;line-height:1;flex:none;display:grid;place-items:center}
 .dtab .x:hover{background:rgba(0,0,0,.08);color:var(--seal-ink)}
-.dtab-add{border:0;background:transparent;font-size:18px;color:var(--ink2);cursor:pointer;width:30px;height:28px;border-radius:6px;margin-bottom:2px;flex:none}
-.dtab-add:hover{background:rgba(0,0,0,.07)}
-.dtab-list{position:sticky;right:0;margin-left:auto;border:0;background:var(--tabbar);box-shadow:-10px 0 10px var(--tabbar);font-size:13px;color:var(--ink2);cursor:pointer;height:28px;padding:0 9px;border-radius:6px;margin-bottom:2px;flex:none}
+.dtab-add{position:sticky;right:0;z-index:1;border:0;background:var(--tabbar);font-size:18px;color:var(--ink2);cursor:pointer;width:30px;height:28px;border-radius:6px;margin-bottom:2px;flex:none}
+.dtab-add:hover{background:var(--tab-h)}
+.dtab-list{position:sticky;right:0;z-index:1;margin-left:auto;border:0;background:var(--tabbar);box-shadow:-10px 0 10px var(--tabbar);font-size:13px;color:var(--ink2);cursor:pointer;height:28px;padding:0 9px;border-radius:6px;margin-bottom:2px;flex:none}
 .dtab-list:hover{color:var(--ink);background:var(--tab-h)}
 .ctx .tl-tools{display:flex;gap:6px;padding:2px 8px 6px}
 .ctx .tl-tools button{width:auto;padding:3px 9px;border:1px solid var(--line2)}
@@ -84,7 +84,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .set-tabs button{flex:1 0 auto;border:0;background:none;padding:8px 9px;font-size:13.5px;color:var(--ink2);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
 .set-tabs button:hover{color:var(--ink);background:#fff3bf;border-radius:6px 6px 0 0}
 .set-tabs button.on{color:var(--seal-ink);border-bottom-color:var(--seal);font-weight:600}
-.set-pane{min-height:250px}
+.set-pane{height:min(470px,calc(94vh - 215px));overflow:auto}   /* (one height for every tab: the window does not move under the mouse) */
 .set-h{font-weight:600;font-size:13px;margin:4px 0 8px}
 .set-h small{font-weight:400;color:var(--ink3);margin-left:6px}
 .set-h:not(:first-child){margin-top:16px}
@@ -101,6 +101,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .ppl-add .ex-in{flex:1}
 .set-opt small{color:var(--ink3);margin-left:4px}
 .set-opt svg.i{width:17px;height:17px}
+.set-opt .so-l{display:inline-flex;align-items:center;gap:8px;flex:none;max-width:70%}
 .set-btns{display:flex;align-items:center;gap:8px;margin-top:14px}
 .set-btns .sp{flex:1}
 .rs{display:flex;align-items:center;gap:5px;border:0;background:transparent;border-radius:5px;padding:0 8px 0 5px;height:16px;font-size:11.5px;cursor:pointer;white-space:nowrap;color:var(--ink)}
@@ -140,7 +141,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .ctx.fmx .zb svg.i{width:15px;height:15px}
 .ctx.fmx .ckb{gap:6px;font-size:12px;color:var(--ink2);padding:2px 4px!important}
 .ctx.fmx .ckb s{width:14px;height:14px;border:1px solid var(--line2);border-radius:3px;display:inline-grid;place-items:center;text-decoration:none;font-size:10px}
-.ctx.fmx .ckb.on s{background:var(--seal);border-color:var(--seal);color:#fff}
+.ctx.fmx .ckb.on s{background:var(--seal-fill);border-color:var(--seal);color:#fff}
 .ctx.fmx .sec{font-size:11px;color:var(--ink3);padding:6px 10px 0}
 .viewbar{background:var(--bar);border-bottom:1px solid var(--line2);display:flex;align-items:center;gap:6px;padding:5px 10px;flex:none;overflow-x:auto;overflow-y:hidden;white-space:nowrap;scrollbar-width:thin}
 /* the bar never squashes its items; when narrow it sheds words step by step (fitViewbar), then scrolls sideways */
@@ -177,11 +178,11 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .updbar button{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:5px;padding:3px 10px;cursor:pointer;font-size:12px}
 .updbar button.go{background:#2f9e62;border-color:#2f9e62}
 .updwrap{position:relative;display:inline-flex}
-.upddot{position:absolute;top:-2px;right:-4px;width:9px;height:9px;border-radius:50%;background:var(--seal);border:2px solid var(--paper);display:none}
+.upddot{position:absolute;top:-2px;right:-4px;width:9px;height:9px;border-radius:50%;background:var(--seal-fill);border:2px solid var(--paper);display:none}
 .upddot.on{display:block}
 #stVer{cursor:pointer;color:var(--ink3)}
 #stVer:hover{color:var(--seal-ink)}
-.hint{flex:none;display:none;align-items:center;gap:10px;padding:6px 14px;background:var(--seal);color:#fff;font-size:12.5px}
+.hint{flex:none;display:none;align-items:center;gap:10px;padding:6px 14px;background:var(--seal-fill);color:#fff;font-size:12.5px}
 .hint.show{display:flex}
 .hint .sp{flex:1}
 .hint button{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:5px;padding:3px 10px;cursor:pointer;font-size:12px}
@@ -223,7 +224,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .pp-card .ck{position:absolute;top:4px;left:4px;width:22px;height:22px;border-radius:6px;background:var(--surface);border:1.5px solid var(--ink3);display:grid;place-items:center;font-size:14px;font-weight:700;color:#fff;z-index:2}
 .pp-card.on{border-color:var(--seal);background:var(--surface)}
 .pp-card:not(.on) .ck{color:transparent}
-.pp-card.on .ck{background:var(--seal);border-color:var(--seal)}
+.pp-card.on .ck{background:var(--seal-fill);border-color:var(--seal)}
 .pp-card.on .num{color:var(--seal-ink);font-weight:500}
 .pp-del .pp-card.on .th::after{content:"";position:absolute;inset:0;background:rgba(200,55,29,.28);background-image:linear-gradient(45deg,transparent 48.5%,rgba(200,55,29,.75) 48.5% 51.5%,transparent 51.5%),linear-gradient(-45deg,transparent 48.5%,rgba(200,55,29,.75) 48.5% 51.5%,transparent 51.5%)}
 .pp-card.cur .num::after{content:" · 目前頁";color:var(--ink3);font-weight:400}
@@ -249,7 +250,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .annitem.on{box-shadow:0 0 0 2px var(--seal) inset}
 .annitem .mk{color:var(--ink);font-size:12px;margin-bottom:2px;overflow-wrap:anywhere}
 .annitem .tx{overflow-wrap:anywhere;white-space:pre-wrap}
-.annitem .tx.none{color:#8c959f}
+.annitem .tx.none{color:var(--ink3)}
 .an-head{position:sticky;top:-10px;margin:-10px -10px 8px;padding:10px 10px 8px;background:var(--panel);z-index:1;display:flex;flex-direction:column;gap:6px;border-bottom:1px solid var(--line2)}
 .an-head input,.an-head select{font:inherit;font-size:12px;border:1px solid var(--line2);border-radius:6px;padding:4px 7px;background:var(--surface);color:var(--ink);min-width:0}
 .an-row{display:flex;gap:6px;align-items:center}
@@ -292,7 +293,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .xbar{position:absolute;z-index:5;display:flex;gap:6px;align-items:center;background:#22262b;color:#fff;padding:5px 6px 5px 10px;border-radius:8px;font-size:12px;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,.25)}
 .xbar .dim{color:#cfd3d8;margin-right:4px;font-variant-numeric:tabular-nums}
 .xbar button{border:0;border-radius:5px;padding:4px 10px;cursor:pointer;font:inherit;font-size:12px;background:rgba(255,255,255,.14);color:#fff}
-.xbar button[data-x=ok]{background:var(--seal)}
+.xbar button[data-x=ok]{background:var(--seal-fill)}
 .rp{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}
 .rp-prev{width:260px;height:190px;display:flex;align-items:center;justify-content:center;background:var(--paper2, #f1f3f5);border-radius:8px}
 .rp-frame{position:relative;outline:1px dashed var(--ink3, #868e96);background:#fff;overflow:hidden}
@@ -311,7 +312,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .pages{position:relative;margin:0}
 .page{position:absolute;background:var(--surface);box-shadow:0 1px 2px rgba(0,0,0,.12),0 4px 14px rgba(0,0,0,.12)}
 .page.newpage{outline:3px solid var(--seal);outline-offset:4px;animation:np 2.6s ease-out forwards}
-.page.newpage::after{content:attr(data-badge);position:absolute;left:10px;top:10px;background:var(--seal);color:#fff;font-size:12px;padding:4px 11px;border-radius:5px;white-space:nowrap;z-index:3;box-shadow:0 2px 8px rgba(0,0,0,.2);animation:npb 2.6s ease-out forwards}
+.page.newpage::after{content:attr(data-badge);position:absolute;left:10px;top:10px;background:var(--seal-fill);color:#fff;font-size:12px;padding:4px 11px;border-radius:5px;white-space:nowrap;z-index:3;box-shadow:0 2px 8px rgba(0,0,0,.2);animation:npb 2.6s ease-out forwards}
 @keyframes npb{0%,75%{opacity:1}100%{opacity:0}}
 @keyframes np{0%,70%{outline-color:var(--seal)}100%{outline-color:transparent}}
 .thumb.newpage .tc{outline:3px solid var(--seal);outline-offset:2px}
@@ -532,7 +533,7 @@ svg.dsvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;ov
 .xghost canvas{position:absolute;inset:0;width:100%;height:100%;opacity:.9}
 .aveil.clean>canvas,.aghost.clean{position:absolute;inset:0;width:100%;height:100%}
 .abar .hintk{color:#9aa2ab;font-size:11px}
-.abar button[data-x=del]{background:var(--seal)}
+.abar button[data-x=del]{background:var(--seal-fill)}
 .abar button.z{display:flex;align-items:center;padding:3px 4px}
 .abar button.z svg.i{width:16px;height:16px}
 .abar button.z:hover{background:rgba(255,255,255,.28)}
@@ -547,7 +548,7 @@ svg.dsvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;ov
 .tsb{display:inline-flex!important;align-items:center;gap:4px;border:0!important;background:transparent!important;border-radius:6px!important;padding:3px 8px!important;font-size:12px!important;color:var(--ink2)!important;cursor:pointer}
 .tsb svg.i{width:16px;height:16px}
 .tsb:hover{background:#f6f1ea!important;color:var(--ink)!important}
-.tsb.on{background:var(--seal)!important;color:#fff!important}
+.tsb.on{background:var(--seal-fill)!important;color:#fff!important}
 .tsb.on svg.i{stroke:#fff}
 @media (max-width:1500px){ .tsw .tsb span{display:none} .tsw .tsb.on span{display:inline} }
 .ex-warn{font-size:12px;color:#a15c00;min-height:18px;margin-top:6px}
@@ -558,7 +559,7 @@ svg.dsvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;ov
 .ap-pg{flex:none;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11.5px;color:var(--ink2);font-variant-numeric:tabular-nums}
 .ap-pg .b{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.18);display:grid;place-items:center;overflow:hidden;color:#c9c5bc}
 .ap-pg .b canvas,.ap-pg .b img{display:block;width:100%;height:100%}
-.ap-pg.new .b{background:#fff;box-shadow:none;outline:2px dashed var(--seal);outline-offset:-2px;color:var(--seal);font-weight:700;font-size:13px}
+.ap-pg.new .b{background:#fff;box-shadow:none;outline:2px dashed var(--seal);outline-offset:-2px;color:var(--seal-fill);font-weight:700;font-size:13px}
 .ap-pg.new{color:var(--seal-ink);font-weight:500}
 .ap-pg.more{align-self:center;color:var(--ink3);font-size:18px;padding:0 4px}
 .ap-sum{margin-top:10px;font-size:13px}
@@ -577,12 +578,12 @@ svg.dsvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;ov
 .ap-new.dragging{opacity:.3}
 .ap-new .stack{position:relative}
 .ap-ghost i,.ap-new .stack i{position:absolute;inset:0;background:#fff;border:2px dashed var(--seal);border-radius:2px}
-.ap-ghost b,.ap-new .stack b{position:absolute;inset:0;display:grid;place-items:center;color:var(--seal);font-size:13px;text-align:center;line-height:1.35;background:#fff;border:2px dashed var(--seal);border-radius:2px}
+.ap-ghost b,.ap-new .stack b{position:absolute;inset:0;display:grid;place-items:center;color:var(--seal-fill);font-size:13px;text-align:center;line-height:1.35;background:#fff;border:2px dashed var(--seal);border-radius:2px}
 .ap-new .lb{font-size:11.5px;color:var(--seal-ink);font-weight:500;white-space:nowrap}
 .ap-new .grip{font-size:10.5px;color:var(--ink3)}
 .ap-ghost{position:fixed !important;z-index:95;pointer-events:none;opacity:.9;transform:translate(18px,-55%) rotate(-3deg);filter:drop-shadow(0 8px 16px rgba(0,0,0,.25))}
-.ap-mark{position:absolute;top:8px;bottom:30px;width:4px;margin-left:-2px;background:var(--seal);border-radius:2px;display:none;pointer-events:none}
-.ap-mark::before{content:"放在這裡";position:absolute;top:-2px;left:8px;background:var(--seal);color:#fff;font-size:11px;padding:1px 6px;border-radius:4px;white-space:nowrap}
+.ap-mark{position:absolute;top:8px;bottom:30px;width:4px;margin-left:-2px;background:var(--seal-fill);border-radius:2px;display:none;pointer-events:none}
+.ap-mark::before{content:"放在這裡";position:absolute;top:-2px;left:8px;background:var(--seal-fill);color:#fff;font-size:11px;padding:1px 6px;border-radius:4px;white-space:nowrap}
 .ap-sum b{color:var(--seal-ink)}
 /* 排列頁面: every page in a grid, dragged into a new order */
 .ar-top{display:flex;align-items:center;gap:10px;margin-bottom:8px}
@@ -601,7 +602,7 @@ svg.dsvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;ov
 .ar-peek .b{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.18)}
 .ar-peek .b img{display:block;width:100%;height:100%}
 .ar-peek .lb{font-size:12px;color:var(--ink2);font-variant-numeric:tabular-nums;white-space:nowrap}
-.ar-mark{position:absolute;width:4px;margin-left:-2px;background:var(--seal);border-radius:2px;display:none;pointer-events:none}
+.ar-mark{position:absolute;width:4px;margin-left:-2px;background:var(--seal-fill);border-radius:2px;display:none;pointer-events:none}
 .ar-sum{margin-top:10px;font-size:13px}
 .ar-sum b{color:var(--seal-ink)}
 /* 最近開啟的檔案 */
@@ -622,7 +623,7 @@ svg.dsvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;ov
 .recent-wel .rf-h:not(:first-child){margin-top:10px}
 .rf-lk{border:0;background:none;color:var(--seal-ink,inherit);font:inherit;font-size:12px;cursor:pointer;padding:2px 6px;border-radius:4px}
 .rf-lk:hover{background:rgba(127,127,127,.15)}
-.rf-none{font-size:12px;opacity:.55;padding:2px 8px 4px}
+.rf-none{font-size:12px;opacity:.75;padding:2px 8px 4px}
 .rf-star{border:0;background:none;color:inherit;opacity:.35;cursor:pointer;font-size:15px;padding:2px 0 2px 6px;line-height:1}
 .rf-star.on{color:#e0a100;opacity:1}
 .rf-row:hover .rf-star{opacity:.8}.rf-row:hover .rf-star.on{opacity:1}
@@ -663,16 +664,16 @@ body:has(#regionActions:not(.above)) .toasts{bottom:132px}
 .ocr-ft{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:9px 12px 11px}
 .ocr-ft button{height:28px;padding:0 11px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);cursor:pointer;font-size:12.5px;white-space:nowrap}
 .ocr-ft button:hover{background:#fff3bf;color:#1f2328}
-.ocr-ft button.pri{background:var(--seal);border-color:var(--seal);color:#fff;font-weight:600}
-.ocr-ft button.pri:hover{filter:brightness(1.08);color:#fff;background:var(--seal)}
+.ocr-ft button.pri{background:var(--seal-fill);border-color:var(--seal);color:#fff;font-weight:600}
+.ocr-ft button.pri:hover{filter:brightness(1.08);color:#fff;background:var(--seal-fill)}
 .ocr-ft button:disabled{opacity:.45;cursor:default}
 .ocr-ft .tsw button{height:24px;border:0;padding:0 9px}
-.ocr-ft .tsw button.on{background:var(--seal);color:#fff}
+.ocr-ft .tsw button.on{background:var(--seal-fill);color:#fff}
 /* 字型辨識: the 字型 tab of the 文字辨識 window */
 .ocr-tabs{display:inline-flex;gap:2px;background:var(--surface2);border:1px solid var(--line);border-radius:7px;padding:2px;flex:none}
 .ocr-tabs button{height:22px;padding:0 10px;border:0;border-radius:5px;background:none;color:var(--ink2);cursor:pointer;font-size:12px}
 .ocr-tabs button:hover{background:#fff3bf;color:#1f2328}
-.ocr-tabs button.on,.ocr-tabs button.on:hover{background:var(--seal);color:#fff}
+.ocr-tabs button.on,.ocr-tabs button.on:hover{background:var(--seal-fill);color:#fff}
 .ocrp.fonts .ocr-st,.ocrp.fonts .ocr-tx,.ocrp.fonts .ocr-ft:not(.ocr-ft2),.ocrp.fonts .ocr-src,.ocrp:not(.fonts) .ocr-fonts,.ocrp:not(.fonts) .ocr-ft2{display:none!important}
 .ocr-fonts{margin:0 12px;min-height:110px;max-height:52vh;overflow:auto;padding:4px 9px 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface2)}
 .fi-st{display:flex;align-items:center;gap:8px;min-height:20px;padding:2px 0;font-size:12px;color:var(--ink2)}
@@ -708,7 +709,7 @@ html[data-theme="dark"] .fi-hint{color:#f2a65a}
 .tool-hand .page{cursor:grab}
 
 .imgbox{position:absolute;display:none;border:2px solid var(--seal);background:color-mix(in srgb,var(--seal) 10%,transparent);cursor:pointer;border-radius:2px}
-.imgbox span{position:absolute;left:-2px;top:-20px;background:var(--seal);color:#fff;font-size:11px;padding:1px 6px;border-radius:3px 3px 0 0;white-space:nowrap}
+.imgbox span{position:absolute;left:-2px;top:-20px;background:var(--seal-fill);color:#fff;font-size:11px;padding:1px 6px;border-radius:3px 3px 0 0;white-space:nowrap}
 .imgbox:hover{background:color-mix(in srgb,var(--seal) 22%,transparent)}
 .tool-extract .imgbox{display:block}
 .tab-ghost{position:fixed;z-index:120;pointer-events:none;padding:5px 10px;border-radius:6px;background:var(--surface);color:var(--ink);border:1px solid var(--line);box-shadow:0 6px 18px rgba(0,0,0,.2);font-size:12.5px;white-space:nowrap;max-width:60vw;overflow:hidden;text-overflow:ellipsis}
@@ -755,8 +756,8 @@ html[data-theme="dark"] .fi-hint{color:#f2a65a}
 .wcard .acts{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
 .btn{border:1px solid var(--line2);background:var(--surface);border-radius:8px;padding:9px 18px;cursor:pointer;font-size:13.5px;display:inline-flex;align-items:center;gap:7px}
 .btn:hover{border-color:var(--ink3)}
-.btn.pri{background:var(--seal);color:#fff;border-color:var(--seal)}
-.btn.pri:hover{background:var(--seal-ink)}
+.btn.pri{background:var(--seal-fill);color:#fff;border-color:var(--seal)}
+.btn.pri:hover{background:var(--seal-fill-h)}
 .btn.pri svg{stroke:#fff}
 .btn:disabled{opacity:.5;cursor:default}
 .keys{margin-top:24px;display:grid;grid-template-columns:auto 1fr;gap:6px 14px;text-align:left;font-size:12px;color:var(--ink2);max-width:330px;margin-left:auto;margin-right:auto}
@@ -779,7 +780,7 @@ kbd{font-family:inherit;background:var(--surface);border:1px solid var(--line2);
 .mask.show{display:grid}
 .modal{background:var(--surface);border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.3);max-width:96vw;max-height:94vh;display:flex;flex-direction:column;min-width:320px}
 .modal .mh{padding:14px 18px 10px;font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px}
-.modal .mh::before{content:"";width:4px;height:16px;background:var(--seal);border-radius:2px}
+.modal .mh::before{content:"";width:4px;height:16px;background:var(--seal-fill);border-radius:2px}
 .modal .mb{padding:4px 18px 14px;overflow:auto;line-height:1.6}
 .modal .mf{padding:12px 18px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;align-items:center}
 .modal .mf .sp{flex:1}
@@ -824,7 +825,7 @@ kbd{font-family:inherit;background:var(--surface);border:1px solid var(--line2);
 .toasts{position:fixed;bottom:40px;left:50%;transform:translateX(-50%);z-index:90;display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none}
 body:has(.ctx[style*="display: block"]) .toasts{z-index:69}   /* (an open menu is in front of the notices, not under them) */
 .toast{background:#22262b;color:#fff;padding:8px 16px;border-radius:20px;font-size:12.5px;box-shadow:0 6px 18px rgba(0,0,0,.2);animation:tin .2s ease-out}
-.toast.err{background:var(--seal-ink)}
+.toast.err{background:var(--danger)}
 @keyframes tin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .busy{position:fixed;inset:0;z-index:85;display:none;place-items:center;background:rgba(255,255,255,.25);cursor:progress}
 .busy.show{display:grid}
@@ -974,8 +975,8 @@ html[data-page="sepia"] .tbveil{filter:sepia(.55) saturate(1.2) brightness(.95)}
 .cp-empty{grid-column:1/-1;font-size:11.5px;color:var(--ink3);line-height:1.4}
 .cp-foot{display:flex;justify-content:flex-end;gap:6px;margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
 .cp-foot button{width:auto!important;padding:4px 14px!important;border:1px solid var(--line)!important;border-radius:6px;justify-content:center}
-.cp-foot .pri{background:var(--seal)!important;color:#fff!important;border-color:var(--seal)!important}
-.cp-foot .pri:hover{filter:brightness(1.08);background:var(--seal)!important;color:#fff!important}
+.cp-foot .pri{background:var(--seal-fill)!important;color:#fff!important;border-color:var(--seal)!important}
+.cp-foot .pri:hover{filter:brightness(1.08);background:var(--seal-fill)!important;color:#fff!important}
 #eyedrop{position:fixed;inset:0;z-index:10100;background-size:100% 100%;cursor:crosshair}
 #eyedrop .ed-loupe{position:fixed;width:154px;height:154px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.5),0 6px 18px rgba(0,0,0,.35);pointer-events:none;left:-999px}
 #eyedrop .ed-lab{position:fixed;left:-999px;display:flex;align-items:center;gap:6px;padding:3px 8px;border-radius:6px;background:rgba(20,22,26,.88);color:#fff;font:12px ui-monospace,Consolas,monospace;pointer-events:none}
@@ -1101,7 +1102,7 @@ input.bm-ren{flex:1;min-width:0;font:inherit;margin-right:4px}
   <div class="grp"><div class="btns">
     <button class="rb" data-tool="select" data-need title="選取 / 查看註解"><i data-i="select"></i>選取</button>
     <button class="rb" data-tool="hand" data-need title="手形工具（或按住空白鍵）"><i data-i="hand"></i>手形</button>
-    <button class="rb" data-tool="extract" data-need title="像截圖一樣拖曳框出範圍來擷取；頁面中的圖片有紅框，點選可擷取整張"><i data-i="image"></i>擷取圖片</button>
+    <button class="rb" data-tool="extract" data-need title="像截圖一樣拖曳框出範圍來擷取；頁面中的圖片有藍框，點選可擷取整張"><i data-i="image"></i>擷取圖片</button>
     <button class="rb" data-tool="ocr" data-need title="框選頁面上的區塊，辨識出文字後可以複製（掃描檔、圖片也可以）"><i data-i="ocr"></i>文字辨識</button>
   </div><div class="cap">工具</div></div>
   <div class="grp"><div class="btns">
@@ -1385,6 +1386,13 @@ function toast(msg, kind){
   const t = document.createElement('div'); t.className = 'toast' + (kind === 'err' ? ' err' : ''); t.textContent = msg;
   if (kind === 'hint') { $$('.toast.hintmsg').forEach(x => x.remove()); t.classList.add('hintmsg'); }   // (tools changed quickly: only the last one's)
   $('#toasts').appendChild(t); setTimeout(() => t.remove(), kind === 'long' ? 6500 : kind === 'err' ? 4200 : 2400);
+}
+// files opened one after another (several chosen or dropped at once): one notice with their number, not one each
+function toastOpened(name, tail){
+  const was = $('.toast.opened'), n = was ? +was.dataset.n + 1 : 1, same = !was || was.dataset.tail === tail;
+  if (was) was.remove();
+  toast(n > 1 ? `已開啟 ${n} 個檔案${same ? tail : ''}` : '已開啟 ' + name + tail);
+  const t = $('#toasts').lastElementChild; t.classList.add('opened'); t.dataset.n = n; t.dataset.tail = same ? tail : '';
 }
 let busyT = 0;
 function busy(on, txt){   // input is blocked at once; the veil and spinner only appear if the work takes a while
@@ -1757,6 +1765,7 @@ function renderTabs(){
   if (docs.length > 1) {   // 〔▾〕 all the tabs, to close several at once
     const ls = document.createElement('button'); ls.className = 'dtab-list'; ls.dataset.tablist = '1'; ls.title = '所有分頁：勾選後一次關閉'; ls.textContent = `${docs.length} ▾`;
     ls.onclick = e => { e.stopPropagation(); if (ctx.style.display === 'block' && ctx.dataset.for === 'tl') { hideCtx(); return; } showTabList(ls); }; bar.appendChild(ls);
+    add.style.right = ls.offsetWidth + 'px'; bar.style.scrollPaddingRight = ls.offsetWidth + add.offsetWidth + 10 + 'px';   // (more tabs than fit: 〔＋〕 stays beside it, over the tabs)
   }
   const on = bar.querySelector('.dtab.on'); if (on) on.scrollIntoView({block:'nearest', inline:'nearest'});
   document.title = S.name ? `${S.name} - PDF 工作台` : 'PDF 工作台';   // (several windows: told apart in the taskbar)
@@ -3575,7 +3584,7 @@ async function openFile(file, handle = null, {rethrow = false, said = '', t0 = n
     const start = (t0 ?? w0) + (performance.now() - w0);   // (the waits above left out)
     const bytes = file.bytes instanceof Uint8Array ? file.bytes : new Uint8Array(await file.arrayBuffer());
     await openInNewTab(bytes, file.name, handle, {t0:start, ask});
-    toast(said || '已開啟 ' + file.name + (SAVE.mode === 'over' && handle && handle.path ? '（按〔儲存〕會存回原檔，原檔會先備份）' : '（修改不會動到原檔，完成後請另存新檔）'), said ? 'long' : undefined);
+    if (said) toast(said, 'long'); else toastOpened(file.name, (SAVE.mode === 'over' && handle && handle.path ? '（按〔儲存〕會存回原檔，原檔會先備份）' : '（修改不會動到原檔，完成後請另存新檔）'));
     if (handle && handle.path && DESK) addRecent(handle.path);
   } catch (e) {
     if (!(e && e.name === 'PasswordCancelled')) console.error(e);
@@ -4306,7 +4315,7 @@ const HINTS = {
   cropPage:'在頁面上拖曳，框出要保留的範圍；放開後選擇要套用到哪些頁面。框外的部分只是不顯示、不列印，內容仍在檔案裡（要刪除敏感內容請用「塗黑」）；可以復原或「還原整頁」',
   link:'在頁面上拖曳一個框（通常框住要點的那幾個字）建立連結：連到網址、本文件的某一頁或電子郵件。點一下已有的連結（藍色框）可以修改或刪除；任何工具下 Ctrl＋點連結都可以開啟它。',
   ocr:'在頁面上拖曳框選要辨識的區塊：PDF 本身的文字會直接取出，掃描檔或圖片會用影像辨識（OCR）；辨識結果可以修改後再複製。按「原位改字」可在頁面上修改，並自動比對字型。',
-  extract:'像截圖一樣，在頁面上拖曳框出要擷取的範圍（按住不放畫面會慢慢拉近）；放開後可拖曳把手調整，按 Enter 或「確定擷取」。也可以點紅框裡的圖片。整頁請用〔另存新檔〕；掃描頁的整張圖要刪除或更換請按兩下。',
+  extract:'像截圖一樣，在頁面上拖曳框出要擷取的範圍（按住不放畫面會慢慢拉近）；放開後可拖曳把手調整，按 Enter 或「確定擷取」。也可以點藍框裡的圖片。整頁請用〔另存新檔〕；掃描頁的整張圖要刪除或更換請按兩下。',
   note:'在頁面上點一下新增便利貼並直接輸入文字；點頁面上的便利貼圖示可開啟、編輯。',
   hlText:'從文字上拖曳選取要高亮的文字。', strike:'從文字上拖曳選取要加刪除線的文字。', underline:'從文字上拖曳選取要加底線的文字。',
   arrow:'拖曳畫出箭頭（按住 Shift 以 15° 為單位）。', line:'拖曳畫出線條（按住 Shift 以 15° 為單位）。',
@@ -5867,7 +5876,7 @@ async function openAddPage(presetAt){
         </select></div>
       <div class="field" id="apAtF" style="display:none"><label>在第幾頁之後（0 = 最前面）</label><input type="number" id="apAt" min="0" max="${n}" style="width:90px"></div>
     </div>
-    <div class="flab" style="margin-bottom:6px">🖱 用滑鼠<b>拖曳紅色虛線的「新頁」</b>到想放的位置，或<b>點一下某一頁</b>插在它後面</div>
+    <div class="flab" style="margin-bottom:6px">🖱 用滑鼠<b>拖曳藍色虛線的「新頁」</b>到想放的位置，或<b>點一下某一頁</b>插在它後面</div>
     <div class="ap-strip" id="apStrip"><div class="ap-mark" id="apMark"></div></div>
     <div class="ap-sum" id="apSum"></div>`;
   const $b = q => body.querySelector(q);
@@ -18158,7 +18167,7 @@ async function openSettings(tab = 'look'){
   body.innerHTML = `<div class="set-tabs">${tabs.map(([k, n]) => `<button data-st="${k}">${n}</button>`).join('')}</div><div class="set-pane"></div>`;
   const pane = body.querySelector('.set-pane');
   let keys = null;
-  const opt = (type, name, value, on, label, extra = '') => `<label class="set-opt"><input type="${type}" name="${name}" value="${value}"${on ? ' checked' : ''}>${label}${extra}</label>`;
+  const opt = (type, name, value, on, label, extra = '') => `<label class="set-opt"><input type="${type}" name="${name}" value="${value}"${on ? ' checked' : ''}><span class="so-l">${label}</span>${extra}</label>`;
   const panes = {
     look:() => `<div class="set-h">視窗顯示</div>
       ${[['system', 'themeAuto'], ['dark', 'moon'], ['light', 'sun']].map(([k, ic]) => opt('radio', 'th', k, THEME === k, `${icon(ic)}${THEME_NAMES[k]}`, k === 'system' ? `<small>目前：${darkMQ.matches ? '暗色' : '亮色'}</small>` : '')).join('')}
@@ -18172,7 +18181,7 @@ async function openSettings(tab = 'look'){
       <div class="note" style="margin-top:8px">預設使用 PP-OCRv5 mobile，可切換至 Tesseract。兩者皆可離線使用，程式會記住你的選擇。</div>`,
     bar:() => `<div class="set-h">工具列</div>
       ${opt('checkbox', 'iconsOnly', '1', !!RIBBON.iconsOnly, '只顯示圖示，不顯示文字', '<small>滑鼠移到按鈕上會顯示名稱</small>')}
-      <div class="note" style="margin-top:12px">「加頁」「旋轉」「簽署」按鈕的 ▾ 會列出同一類的其他功能，按鈕上會留著你最近用的那一個。工具列放不下時，把滑鼠移到工具列上滾動滾輪即可左右捲動。</div>`,
+      <div class="note" style="margin-top:12px">「加頁」「旋轉」「簽署」按鈕的 ▾ 會列出同一類的其他功能，按鈕上會留著你最近用的那一個。視窗太窄、按鈕放不下時，會收進最右邊的〔更多 ▾〕。</div>`,
     save:() => `<div class="set-h">按〔存檔〕按鈕或 Ctrl+S 時</div>
       ${opt('radio', 'saveMode', 'saveAs', SAVE.mode !== 'over', '另存新檔（預設）', '<small>存成新的檔案，原本的檔案不會被改動</small>')}
       ${opt('radio', 'saveMode', 'over', SAVE.mode === 'over', '直接儲存', '<small>存回原本的檔案；沒有原檔的文件（例如合併、從網址或 Word、PowerPoint、Excel 開的）仍會另存新檔</small>')}
