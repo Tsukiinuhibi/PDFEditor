@@ -92,8 +92,14 @@ function createWindow({ bounds = null, adopt = null } = {}) {
     if (!url.startsWith('app://')) { e.preventDefault(); if (/^https?:/i.test(url)) shell.openExternal(url); }
   });
 
-  // the renderer blocks unload while there are unsaved edits; ask the user
+  // the renderer blocks unload while there are unsaved edits. Closing: the window stays and asks itself, with the list of
+  // files and saving them (win:close-ask; it says win:close-seen at once, win:close-go when it may close). One that
+  // does not answer, or is busy, and a reload: asked here
+  w.on('close', () => { st().closing = true; });
   w.webContents.on('will-prevent-unload', e => {
+    const s0 = st(), closing = s0.closing; s0.closing = false;
+    if (s0.closeOk) { e.preventDefault(); return; }
+    if (closing && s0.ready && !s0.gone && !s0.loading) { askInWindow(w, s0); return; }
     const choice = dialog.showMessageBoxSync(w, {
       type: 'warning', buttons: ['不儲存並關閉', '取消'], defaultId: 1, cancelId: 1,
       title: 'PDF 工作台', message: '文件有尚未儲存的修改', detail: '關閉後這些修改將會遺失。',
@@ -120,6 +126,26 @@ function createWindow({ bounds = null, adopt = null } = {}) {
   w.webContents.on('render-process-gone', () => { const s0 = st(); s0.gone = true; if (s0.run) rcKeep.add(s0.run); if (s0.settle) s0.settle(false); dropClaudeCalls('PDF 工作台的畫面停止回應了，這個呼叫沒有完成', id); });
   return w;
 }
+// a window to be closed with changes not saved: it asks (closeAsked in the page)
+function askInWindow(w, s0) {
+  if (w.isMinimized()) w.restore();
+  w.focus(); clearTimeout(s0.closeT);
+  s0.closeT = setTimeout(() => askHere(w, s0), 2500);
+  w.webContents.send('win:close-ask');
+}
+async function askHere(w, s0) {   // (the page did not answer, or is in the middle of something)
+  clearTimeout(s0.closeT); if (w.isDestroyed() || s0.asking) return;
+  s0.asking = true;
+  try {
+    const r = await dialog.showMessageBox(w, {
+      type: 'warning', buttons: ['不儲存並關閉', '取消'], defaultId: 1, cancelId: 1,
+      title: 'PDF 工作台', message: '文件有尚未儲存的修改', detail: '程式正在處理中，或暫時沒有回應。現在關閉，沒有儲存的修改會遺失。',
+    });
+    if (r && r.response === 0 && !w.isDestroyed()) w.destroy();
+  } finally { s0.asking = false; }
+}
+ipcMain.on('win:close-seen', (e, ok) => { const s0 = wstate.get(e.sender.id), w = winOf(e); if (!s0) return; clearTimeout(s0.closeT); if (ok === false && w) askHere(w, s0); });
+ipcMain.on('win:close-go', e => { const s0 = wstate.get(e.sender.id), w = BrowserWindow.fromWebContents(e.sender); if (s0 && w && !w.isDestroyed()) { s0.closeOk = true; w.close(); } });
 // 多視窗: a new window — empty, or with a tab moved out of another (adopt: its document, given to it once its page asks);
 // at: where the tab was let go (the window there, as large as the one it came from); tile: the two side by side, each
 // half the screen the first is on
@@ -323,15 +349,26 @@ ipcMain.handle('file:read', async (_e, p, opts) => {
   const data = await fs.readFile(p);
   return { name: path.basename(p), path: p, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
 });
-ipcMain.handle('file:write', async (_e, p, data) => {
-  // write to a temp file first, then replace, so a crash never leaves a half-written PDF
+// why a file could not be written, in words a person can act on
+function whyNotSaved(e, p) {
+  const name = path.basename(String(p || '')), c = String(e && e.code || '');
+  if (/^(ENOSPC|EDQUOT)$/.test(c)) return `磁碟空間不足，放不下「${name}」`;
+  if (/^(EBUSY|EPERM|EACCES|EROFS|EISDIR)$/.test(c)) return `「${name}」正被其他程式開著，或這個位置不能寫入`;
+  if (/^(ENOENT|ENOTDIR|ENODEV|ENXIO|EIO|UNKNOWN|ETIMEDOUT|ENOTCONN|ECONNRESET|ENETDOWN|ENETUNREACH|EHOSTDOWN|EHOSTUNREACH)$/.test(c)) return `連不到要存「${name}」的資料夾（可能是隨身碟拔掉了，或網路磁碟斷線了）`;
+  if (/^(ENAMETOOLONG|EINVAL)$/.test(c)) return `「${name}」的檔名或位置太長，或有不能用的字`;
+  return '寫入檔案時發生問題：' + (e && e.message || e);
+}
+// written to a temp file beside it, then put in place: a full disk or a crash never leaves half a file, or an empty one
+// where there was a file before
+async function writeSafely(p, data) {
   const tmp = p + '.pdfeditor-tmp';
   try {
     await fs.writeFile(tmp, toBuf(data));
     try { await fs.rename(tmp, p); } catch (err) { await fs.copyFile(tmp, p); }
   } finally { await fs.unlink(tmp).catch(() => {}); }   // (renamed: nothing there; failed anywhere, a full disk too: the temp file goes)
-  return true;
-});
+}
+const saidWhy = (e, p) => new Error(whyNotSaved(e, p) + (e && e.code ? `（${e.code}）` : ''));   // (the code kept: 轉存 Word looks for it)
+ipcMain.handle('file:write', async (_e, p, data) => { try { await writeSafely(p, data); } catch (e) { throw saidWhy(e, p); } return true; });
 // 直接儲存 (the person's choice; 另存新檔 stays the default): the opened PDF written over. The file as it was is copied
 // into userData/originals first (kept 30 days); a file changed since it was opened (expect: its time and size then) is
 // not written unless force. Written to a temp file beside it and then put in place, so a crash never leaves half a PDF.
@@ -361,14 +398,8 @@ ipcMain.handle('file:save-over', async (_e, p, data, opts) => {
   try { await fs.mkdir(origDir(), {recursive:true}); backup = path.join(origDir(), `${Date.now()}-${name}`); await fs.copyFile(p, backup); }
   catch (e) { return {error:'無法先備份原本的檔案，沒有儲存：' + (e.message || e)}; }
   pruneOriginals().catch(() => {});
-  const tmp = p + '.pdfeditor-tmp';
-  try {
-    await fs.writeFile(tmp, toBuf(data));
-    try { await fs.rename(tmp, p); } catch (err) { await fs.copyFile(tmp, p); }
-  } catch (e) {
-    const why = /^(EBUSY|EPERM|EACCES|EROFS)$/.test(e && e.code) ? `這個檔案正被其他程式開著，或不能寫入：${name}` : '儲存失敗：' + (e.message || e);
-    return {error:why + '。原本的檔案已備份（〔設定〕→〔存檔〕→〔開啟原檔備份資料夾〕）'};
-  } finally { await fs.unlink(tmp).catch(() => {}); }
+  try { await writeSafely(p, data); }
+  catch (e) { return {error:'沒有存成功：' + whyNotSaved(e, p) + '。原本的檔案已備份（〔設定〕→〔存檔〕→〔開啟原檔備份資料夾〕）'}; }
   const now = await fs.stat(p).catch(() => null);
   return {ok:true, mtimeMs:now ? now.mtimeMs : 0, size:now ? now.size : 0, backup};
 });
@@ -383,14 +414,19 @@ ipcMain.handle('file:save-as', async (_e, suggested, data, opts) => {
       filters: [{ name: ext.toUpperCase() + ' 檔案', extensions: [ext] }, { name: '所有檔案', extensions: ['*'] }],
     });
     if (r.canceled || !r.filePath) return null;
-    if (!avoid.includes(path.resolve(r.filePath).toLowerCase())) break;
-    // never write over the file that was opened for editing
-    await dialog.showMessageBox(winOf(_e), { type: 'warning', title: '不能覆蓋原檔', message: '不能存回原本的檔案', detail: '修改後的內容一律另存新檔，請換一個檔名或位置。', buttons: ['重新選擇'] });
-    suggested = r.filePath.replace(/(\.[^.\\/]+)?$/, '_已編輯$1');
+    if (avoid.includes(path.resolve(r.filePath).toLowerCase())) {   // never write over the file that was opened for editing
+      await dialog.showMessageBox(winOf(_e), { type: 'warning', title: '不能覆蓋原檔', message: '不能存回原本的檔案', detail: '修改後的內容一律另存新檔，請換一個檔名或位置。', buttons: ['重新選擇'] });
+      suggested = r.filePath.replace(/(\.[^.\\/]+)?$/, '_已編輯$1');
+      continue;
+    }
+    try { await writeSafely(r.filePath, data); allowDir(path.dirname(r.filePath)); return r.filePath; }
+    catch (e) {   // (a full disk, a drive gone, the file open elsewhere: said, and another place chosen at once)
+      const why = whyNotSaved(e, r.filePath);
+      const a = await dialog.showMessageBox(winOf(_e), { type: 'warning', title: '沒有存成功', message: '沒有存成功', detail: `${why}。\n開著的文件和原本的檔案都沒有改變，可以換一個位置再存一次。`, buttons: ['換個位置再存', '取消'], defaultId: 0, cancelId: 1 });
+      if (!a || a.response !== 0) return {error:'沒有存成功：' + why};
+      suggested = path.basename(r.filePath);
+    }
   }
-  await fs.writeFile(r.filePath, toBuf(data));
-  allowDir(path.dirname(r.filePath));
-  return r.filePath;
 });
 // PDFs encrypted with only a permissions password (no password to open them): the window gets them decrypted, so they
 // can be edited and their pages copied (pdfcrypt.js; loaded when first needed)
@@ -525,7 +561,7 @@ ipcMain.handle('export:write', async (_e, root, sub, name, data) => {
   await fs.mkdir(dir, { recursive: true });
   const full = path.join(dir, safeName(path.basename(name, path.extname(name))) + path.extname(name));
   if (path.dirname(full) !== dir) throw new Error('檔名無效');
-  await fs.writeFile(full, toBuf(data));
+  try { await fs.writeFile(full, toBuf(data)); } catch (e) { throw saidWhy(e, full); }
   return full;
 });
 ipcMain.handle('export:open-folder', (_e, dir) => { if (isAllowed(dir)) shell.openPath(dir); });

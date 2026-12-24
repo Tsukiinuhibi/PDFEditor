@@ -1,6 +1,6 @@
 # PDF 工作台（PDFEditor）交接文件
 
-這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新為 2026-12-23，目前開發版本為 **v4.40.0**。
+這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新為 2026-12-24，目前開發版本為 **v4.41.0**。
 
 ---
 
@@ -958,6 +958,19 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 - **選頁視窗的頁碼框**：點在已選取的字上，瀏覽器要到 click 之後才取消選取，所以第一次點擊要用 `setTimeout` 再全選。
 - 測試：`copy-table`、`tab-menu`、`file-facts`、`comments`、`scan-hints`、`find-mark`、`tool-keys`、`empty-menu`、`radical-chars`（Chromium＋替身，共用 `_files.mjs`）。貼到真正的 Excel、開啟所在資料夾沒有實測。
 
+### 3.9.83 存檔失敗、關閉時儲存、自動換行、跨頁選字、拖曳縮圖、空白頁、放到其他頁（v4.41.0）
+- **存檔失敗**：主程式 `writeSafely` 寫檔，失敗時 `whyNotSaved` 把錯誤碼換成中文原因（`saidWhy` 會保留錯誤碼，轉存 Word 要用）。另存新檔失敗時由主程式問要不要換位置再存。`preload.js` 的 `invoke()` 會去掉 Electron 加在錯誤前面的英文，新的橋接方法都要用它。
+- **關閉程式**：主程式送 `win:close-ask`，頁面回 `win:close-seen`（2.5 秒內沒有回，或頁面正在忙，就改用系統的對話框 `askHere`），處理完送 `win:close-go`。頁面這邊是 `closeAsked` 和 `askUnsaved`。
+- **視窗的保護**：有〔取消〕按鈕的視窗才有（`MODAL.guard`）。點外面走 `besideModal`，Esc 走 `leaveModal`。數字欄位不算「打過字」，因為很多視窗會自動帶入數字；要另外判斷有沒有改過時，傳 `edited` 給 `openModal`。
+- **檔案有新的內容**：`openAlready` 比對檔案的時間和大小。有還沒儲存的修改時不會直接蓋掉。
+- **自動換行**：編輯時用 CSS（`.tbed.wrap`），存檔時 `softWrap` 照編輯畫面一行一行拆開。自動換的行記在 `box.soft`、寬度記在 `box.wrap`，再打開時 `joinSoft` 接回同一段；`Contents` 和 `RC` 放的是接回的文字。
+- **跨頁選字**：`TS = {v, parts:[{i, C, lo, hi}], a, b}`，一頁一個 part。`createTextMarks` 一次在好幾頁加標記，只算一步。
+- **拖曳縮圖**：`startThumbDrag`，換順序和〔排列頁面〕共用 `reorderPages`。
+- **搜尋**：`findIn` 先照原字找，再用 `skim` 去掉千分位逗號和中文旁邊的空格找一次。英文單字之間的空格仍然算數。取代數字時 `likeFound` 會照找到的寫法加或不加逗號。
+- **空白頁**：`pageBlank` 和 `inkOn`。有文字、註解或任何線條就不算空白；掃描頁會忽略灰塵、紙邊陰影和打孔。不確定時一律當成不是空白。
+- **放到其他頁**：`spreadObjects`，和貼上共用 `putObjects`。頁面大小不同時，保持和同一個邊角一樣的距離。
+- 測試：`save-fails`、`modal-keep`、`reopen-changed`、`close-unsaved`、`textbox-wrap`、`select-pages`、`thumb-drag`、`find-loose`、`blank-pages`、`object-spread`（Chromium＋替身），`save-fails-main`、`close-unsaved-main`（真正的 `main.js`＋替身 Electron，共用 `_main.mjs`）。真正的 Windows 上，存檔失敗和關閉流程沒有實測；空白頁沒有用真的掃描機掃出來的檔案測過。
+
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
 - 檢視列（v1.0.25）：`#viewbar` 的項目不會被壓縮（`flex-shrink:0`）。`fitViewbar()`（ResizeObserver）在放不下時依序加上 `c1`～`c5`：拿掉「縮放」「檢視」小標籤、縮放按鈕只留圖示、檢視模式只留圖示（「封面單獨」→「封面」）、輔助工具與圖層只留圖示、縮小間距；還是放不下就用滾輪左右捲動（`wheelSideways`，和上方工具列共用）。按鈕文字包在 `<span class="vt">` 裡，新增按鈕時也要這樣包。
@@ -1084,6 +1097,18 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | tab-menu | 分頁右鍵選單、視窗變窄時目前分頁看得到（Chromium）|
 | file-facts | 檔案資訊顯示的內容（Chromium）|
 | radical-chars | 瀏覽器列印的 PDF：部首字與沒有字高的字型可以搜尋、選取、取代、轉存（Chromium）|
+| save-fails | 另存新檔失敗：說明原因、換位置再存、文件保持沒有儲存的狀態（Chromium）|
+| save-fails-main | 主程式寫檔失敗：原因、原本的檔案不變（替身 Electron）|
+| modal-keep | 點視窗外面內容還在、Esc 先問、沒有填過的視窗照舊關閉（Chromium）|
+| reopen-changed | 檔案在外面改過再打開：載入新的、留著目前的、有修改時不蓋掉（Chromium）|
+| close-unsaved | 關閉程式時列出沒有儲存的檔案並儲存（Chromium）|
+| close-unsaved-main | 關閉流程的主程式部分：頁面沒有回應時改用系統對話框（替身 Electron）|
+| textbox-wrap | 文字方塊與修改原文的自動換行，再打開接回同一段（Chromium）|
+| select-pages | 跨頁選取、複製、標記，一次復原（Chromium）|
+| thumb-drag | 拖曳縮圖換順序：單頁、多頁、取消、捲動（Chromium）|
+| find-loose | 搜尋與取代忽略千分位逗號、中文之間的空格（Chromium）|
+| blank-pages | 選取空白頁：一般頁與掃描頁（Chromium）|
+| object-spread | 物件放到其他頁的同一個位置，一次復原（Chromium）|
 | word-layout | 轉存 Word 保留原本版面：每行一個文字方塊、表格每格分開、樣式與顏色、斜放的字留在背景、頁面大小；LibreOffice 排版後每個字在 3 pt 內、像素相近；記住選擇、一般段落照舊 |
 | office-main | word.js 的 officeToPdf：種類、PowerPoint 與 Excel 腳本、副本、有密碼的 zip 格式直接說（權限保護檔、改名的舊檔不算）、程式忙碌的訊息、取消與逾時關掉對的程式（有視窗的不關）|
 | ocr | 文字辨識：PDF 文字一字不差、剪貼簿內容、乾淨掃描（橫書、直書）與低品質掃描的辨識率、強制影像辨識、Esc 關閉 |
@@ -1209,6 +1234,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | 4.35.0 | 工作台改版、工具搜尋、拍照掃描與辨識強化（見 3.9.65）|
 | 4.36.0 | PP-OCRv5 mobile 與 Tesseract 雙引擎（見 3.9.66）|
 | 4.37.0 | 框選原位改字與本機字型比對（見 3.9.67）|
+| 4.41.0 | 存檔失敗說明原因、關閉時一起儲存、視窗內容不會不見、自動換行、跨頁選字、拖曳縮圖換順序、選取空白頁、放到其他頁、搜尋忽略千分位與空格（見 3.9.83）|
 | 4.40.0 | 複製表格貼進 Excel、高亮留言與回覆、搜尋結果全部標示、工具快速鍵、右鍵選單、掃描檔提示、瀏覽器列印的 PDF 可以搜尋（見 3.9.82）|
 | 4.39.0 | 貼上截圖、可調整的簽名、合併保留書籤與表單、塗黑後可搜尋、選好的頁面自動帶入（見 3.9.81）|
 | 4.38.0 | 選取文字、跨行搜尋、損壞檔案詢問修復、比對先對齊頁面、表單自動換行、復原紀錄省記憶體（見 3.9.80）|
