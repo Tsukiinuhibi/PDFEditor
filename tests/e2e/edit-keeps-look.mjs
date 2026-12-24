@@ -57,4 +57,20 @@ await o.open('靠左.pdf', await makePdf([[['一般文字', 200, 120]]])); await
 const press = k => Ev(k => { const b = document.querySelector(`#hint [data-tba="${k}"]`); if (b) b.click(); return !!b; }, k);
 check('修改原文時可以選靠左、置中、靠右', await press('right')); a = await shown('一般文字'); check('　選了靠右：字還在原來的位置', a && near(a[0], 200, 1.5), a);
 await pg.keyboard.press('Control+a'); await pg.keyboard.type('改成比較長的一般文字'); await put(); b = find(await items(), '改成比較長'); check('　改長了：往左邊長', near(b[2], 256, 1.5) && b[1] < 150, b);
+// ---- a paragraph: its first line set in, the lines full to the right edge. It is not text set right (v4.42.1)
+{ const Z = n => '保養合約內容應依照雙方約定辦理並於期限內完成各項工作不得無故拖延或變更其中任何條款內容'.slice(0, n), z = 13.2, ln = (n, y, x = 60) => [Z(n), x, y, z], at = async y => find((await items()).map(t => [String(t[3]), ...t.slice(1)]), String(y)), cut = async (n = 6) => { await pg.keyboard.press('End'); for (let k = 0; k < n; k++) await pg.keyboard.press('Backspace'); };
+  const one = async (what, lines, y, x0) => { await o.open(what + '.pdf', await makePdf([lines])); await click(200, y - 4); await cut(); await put(); const t = (await items()).find(t => near(t[3], y, .5)); check(`內文刪幾個字，左邊不動：${what}`, t && near(t[1], x0), t); };
+  await one('縮排的第一行寫滿', [ln(34, 100, 86.4), ln(36, 120), ln(12, 140)], 100, 86.4);
+  await one('縮排的第一行寫滿，段落很長', [ln(34, 100, 86.4), ln(36, 120), ln(36, 140), ln(36, 160), ln(20, 180)], 100, 86.4);
+  await one('兩行的段落，改第二行', [ln(20, 60), ln(34, 100, 86.4), ln(36, 120), ln(34, 160, 86.4), ln(36, 180)], 120, 60);
+  await one('兩行的段落，改第一行', [ln(20, 60), ln(34, 100, 86.4), ln(36, 120), ln(34, 160, 86.4), ln(36, 180)], 160, 86.4);
+  await one('縮排的一行，兩邊留白剛好一樣', [ln(36, 100), ln(36, 120), ln(30, 140), ln(32, 160, 86.4), ln(36, 180), ln(9, 200)], 160, 86.4);
+  await one('頁面上只有兩行，都寫滿，改第二行', [ln(34, 100, 86.4), ln(36, 120)], 120, 60);
+  await o.open('兩行一起改.pdf', await makePdf([[ln(34, 100, 86.4), ln(36, 120), ln(12, 140), ln(20, 200)]])); await drag(55, 84, 540, 126); await cut(); await put(); const l = await items(), p = l.find(t => near(t[3], 100, .5)), q = l.find(t => near(t[3], 120, .5)); check('　一次選兩行（都寫滿）：刪字後左邊不動', p && q && near(q[1], 60) && near(p[1], 86.4, 14), [p, q]);
+  // and text that is set right stays so beside a paragraph
+  await o.open('長標題.pdf', await pdf(({T, C}) => { C('設備保養合約書暨附件清單補充協議內容說明', 297.5, 70, 20); C('（本協議自簽訂日起生效，雙方均應遵守）', 297.5, 95, z); T(Z(34), 86.4, 130, z); T(Z(36), 60, 150, z); T(Z(12), 60, 170, z); }));
+  for (const [y, n] of [[70, '長的標題'], [95, '標題下面的一行小字']]) { await click(297, y - 4); await cut(4); await put(); const t = (await items()).find(t => near(t[3], y, .5)); check(`段落上面${n}：還是置中`, t && near((t[1] + t[2]) / 2, 297.5, 1.5), t); }
+  await o.open('靠右的落款 二.pdf', await pdf(({T, R}) => { T(Z(34), 86.4, 100, z); T(Z(36), 60, 120, z); T(Z(12), 60, 140, z); R('立合約書人：範例股份有限公司', 535.2, 200); R('代表人：王小明', 535.2, 225); R('中華民國一一五年一月一日', 535.2, 250); }));
+  await click(500, 221); await pg.keyboard.press('End'); await pg.keyboard.type('（簽章）'); await put(); const t = (await items()).find(t => near(t[3], 225, .5)); check('段落下面靠右的落款：還是靠右', t && near(t[2], 535.2, 1.5), t);
+}
 await done(o);

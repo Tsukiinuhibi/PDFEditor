@@ -11004,21 +11004,35 @@ async function pageTextEdit(i, items, src = null, alias = false){
 // cell of a table it stands in, else by the lines near it that share an edge or their middle with it, else by its place on the page
 async function sideOfText(i, rows, items){
   const L = rows.map(r => ({a0:Math.min(...r.items.map(t => t.a0)), a1:Math.max(...r.items.map(t => t.a1))})), fs = items[0].fs, tol = Math.max(1.2, fs * .12), span = f => { const v = L.map(f); return Math.max(...v) - Math.min(...v); };
-  if (rows.length > 1) return span(l => l.a0) < tol ? '' : span(l => l.a1) < tol ? 'right' : span(l => l.a0 + l.a1) < tol * 2 ? 'center' : '';
-  const {a0, a1} = L[0], base = rows[0].base, mid = (a0 + a1) / 2, text = rows[0].items.map(t => t.str).join('').trim(), way = items[0], all = (await pageTextItems(i)).filter(t => sameWay(t, way) && !items.includes(t));
-  const money = /^[\s$＄NTUSD¥€£()（）+＋\-−－]*\d[\d,，]*([.．]\d+)?[\s%％元)）]*$/i.test(text) && /[,，.．$＄%％]/.test(text);
+  const way = items[0], all = (await pageTextItems(i)).filter(t => sameWay(t, way) && !items.includes(t));
+  const seg = [], left = new Set(all); while (left.size) { const l = lineOf([...left], left.values().next().value); l.forEach(t => left.delete(t)); seg.push({a0:Math.min(...l.map(t => t.a0)), a1:Math.max(...l.map(t => t.a1)), base:l[0].base, fs:l[0].fs}); }
+  // running text: a long line that begins where others begin that end elsewhere. The first line of a paragraph, set in, and the full lines
+  // below it end at the same place too: they are not set right for that (nor in the middle, when as far from the right as set in);
+  // neither are two long lines (over 16 characters), whatever else is on the page, nor long lines of one width, nor one set in by two
+  // characters. text (s): does a line that ends where ours ends stand for running text (or for nothing: another size) → not counted
+  const same = (p, q) => Math.abs(p - q) < tol, runs = s => s.a1 - s.a0 > fs * 8 ? seg.filter(o => o !== s && same(o.a0, s.a0) && !same(o.a1, s.a1)).length : 0, long = s => s.a1 - s.a0 > fs * 16, wide = s => s.a1 - s.a0 > fs * 8;
+  const text = (s, me) => s.fs > fs * 1.3 || fs > s.fs * 1.3 || (wide(s) && (seg.some(o => o !== s && same(o.a0, s.a0)) || (long(s) && long(me)) || setIn(s)));
+  if (rows.length > 1) {
+    if (span(l => l.a0) < tol) return ''; const m = Math.min(...L.map(l => l.a0)), first = L.filter(l => same(l.a0, m));
+    if (span(l => l.a1) < tol) return L.every(long) || (first[0].a1 - m > fs * 8 && (first.length > 1 || runs(first[0]))) ? '' : 'right'; return span(l => l.a0 + l.a1) < tol * 2 ? 'center' : '';
+  }
+  const {a0, a1} = L[0], base = rows[0].base, mid = (a0 + a1) / 2, str = rows[0].items.map(t => t.str).join('').trim();
+  const money = /^[\s$＄NTUSD¥€£()（）+＋\-−－]*\d[\d,，]*([.．]\d+)?[\s%％元)）]*$/i.test(str) && /[,，.．$＄%％]/.test(str);
   if (!way.rot) {
     const y = base - fs * .35, c = (await pageGrids(i)).map(g => cellAt(g, mid, y)).filter(c => c && a0 > c.x0 - 1 && a1 < c.x1 + 1 && c.x1 - c.x0 < S.pages[i].w * .92).sort((p, q) => (p.x1 - p.x0) - (q.x1 - q.x0))[0];
     if (c && !all.some(t => Math.abs(t.base - base) < fs * .5 && t.a0 > c.x0 - 1 && t.a1 < c.x1 + 1)) {   // (alone on its line of the cell)
       const l = a0 - c.x0, r = c.x1 - a1; if (Math.abs(l - r) < Math.max(1.5, fs * .15) && l > fs * .9) return 'center'; if (r < fs * 1.1 && l > r + fs) return 'right'; if (l < fs * 1.1 && r > l + fs) return '';
     }
   }
-  const seg = [], left = new Set(all); while (left.size) { const l = lineOf([...left], left.values().next().value); l.forEach(t => left.delete(t)); seg.push({a0:Math.min(...l.map(t => t.a0)), a1:Math.max(...l.map(t => t.a1)), base:l[0].base}); }
-  const by = {l:0, r:0, c:0, both:0};
-  for (const s of seg) { if (Math.abs(s.base - base) > fs * 14 || Math.abs(s.base - base) < fs * .5) continue; const l = Math.abs(s.a0 - a0) < tol, r = Math.abs(s.a1 - a1) < tol, c = Math.abs((s.a0 + s.a1) / 2 - mid) < tol * .7; by[l && r ? 'both' : l ? 'l' : r ? 'r' : c ? 'c' : 'x']++; }
+  const by = {l:0, r:0, c:0, both:0}, me = L[0], pg = S.pages[i], c0 = unturn({x:0, y:0}, way.rot).x, c1 = unturn({x:pg.w, y:pg.h}, way.rot).x, p0 = Math.min(c0, c1), p1 = Math.max(c0, c1), m0 = seg.length ? Math.min(...seg.map(s => s.a0)) : p0, m1 = seg.length ? Math.max(...seg.map(s => s.a1)) : p1;
+  const other = s => Math.max(s.fs, fs) > Math.min(s.fs, fs) * 1.3, setIn = s => wide(s) && wide(me) && same(Math.abs(s.a0 - a0), fs * 2);
+  if (seg.length > 1 && Math.abs(mid - (p0 + p1) / 2) < tol && a0 - m0 > fs * .8 && m1 - a1 > fs * .8 && seg.filter(s => fs > s.fs * 1.3).length >= seg.length * .7) return 'center';   // (a title: larger than the text, in the middle of the page)
+  for (const s of seg) { if (Math.abs(s.base - base) > fs * 14 || Math.abs(s.base - base) < fs * .5) continue; const l = Math.abs(s.a0 - a0) < tol, r = Math.abs(s.a1 - a1) < tol, c = Math.abs((s.a0 + s.a1) / 2 - mid) < tol * .7; const t = r && text(s, me);
+    if (t && wide(me) && Math.abs(s.a0 - a0) < fs * 4.6) by.p = 1; by[l && r ? 'both' : l ? 'l' : r ? (t ? 'x' : 'r') : c && !runs(s) && !setIn(s) && !(long(me) && other(s)) ? 'c' : 'x']++; }
+  if (wide(me) && (by.both || by.p) && !by.r) return ''; if (runs(me) > Math.max(by.r, by.c)) return '';
   if (by.r > by.l && by.r >= by.c) return 'right'; if (money && by.both && !by.l && !by.c) return 'right'; if (by.c > by.l) return 'center'; if (by.l || by.both) return '';
   // alone: in the middle of the page (or of what is written on it), or against its right edge
-  const pg = S.pages[i], c0 = unturn({x:0, y:0}, way.rot).x, c1 = unturn({x:pg.w, y:pg.h}, way.rot).x, p0 = Math.min(c0, c1), p1 = Math.max(c0, c1), m0 = seg.length ? Math.min(...seg.map(s => s.a0)) : p0, m1 = seg.length ? Math.max(...seg.map(s => s.a1)) : p1;
+  if (long(me) && a0 - m0 < fs * 4.6 && seg.some(s => Math.abs(s.fs - fs) < fs * .06 && long(s))) return '';   // (a line of the text, set in)
   if (a0 - Math.min(m0, a0) > fs * 2 || (!seg.length && a0 - p0 > (p1 - p0) * .2)) {
     if (Math.abs(mid - (p0 + p1) / 2) < tol || (seg.length > 2 && Math.abs(mid - (m0 + m1) / 2) < tol)) return 'center';
     if (seg.length > 2 && (Math.abs(a1 - m1) < tol || Math.abs((p1 - a1) - (m0 - p0)) < tol) && a0 - m0 > (Math.max(m1, a1) - m0) * .35) return 'right';   // (as far from the right as the rest from the left)
