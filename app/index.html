@@ -325,6 +325,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .findbar button{border:0;background:none;border-radius:5px;padding:4px 7px;cursor:pointer;color:var(--ink2);font:inherit;font-size:12px;white-space:nowrap}
 .findbar button:hover{background:#fff3bf;color:#1f2328}
 .findbar .fb-o.on{background:rgba(28,100,217,.14);color:#1c64d9}
+html[data-theme="dark"] .findbar .fb-o.on:not(:hover){background:rgba(127,179,255,.2);color:#9cc4ff}
 .findbar .fb-row[hidden]{display:none}
 .findbar [data-fa="one"],.findbar [data-fa="all"]{border:1px solid var(--line2);background:var(--surface)}
 .fhit{position:absolute;background:rgba(255,212,59,.45);mix-blend-mode:multiply;pointer-events:none;border-radius:1px;z-index:2}
@@ -333,6 +334,12 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .page.ontext,.page.ontext .ovl{cursor:text}
 .tsbar{position:absolute;z-index:6;display:flex;gap:2px;align-items:center;background:#22262b;color:#fff;padding:4px;border-radius:8px;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,.25);cursor:default}
 .tsbar button{display:flex;align-items:center;gap:4px;border:0;border-radius:5px;padding:4px 8px;cursor:pointer;font:inherit;font-size:12px;background:none;color:#fff}
+.scanask{position:absolute;z-index:6;display:flex;gap:6px;align-items:center;background:#22262b;color:#fff;padding:6px 8px;border-radius:8px;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,.25);font-size:12.5px;cursor:default}
+.scanask button{display:flex;align-items:center;gap:4px;border:0;border-radius:5px;padding:4px 9px;cursor:pointer;font:inherit;background:#ffe066;color:#1f2328}.scanask button:hover{background:#ffd43b}.scanask svg.i{width:14px;height:14px}
+.scanask [data-sa="no"]{background:none;color:#fff;padding:4px 6px}.scanask [data-sa="no"]:hover{background:rgba(255,255,255,.2)}
+.fb-scan{font-size:12px;color:var(--ink2);border-top:1px solid var(--line);padding-top:6px;gap:6px}.fb-scan span{flex:1}
+.fd-scan{display:flex;flex-wrap:wrap;gap:6px;font-size:12px;color:var(--ink2);background:var(--surface);border:1px solid var(--line2);border-radius:8px;padding:8px;margin:4px 0 8px}.fd-scan span{flex:1 1 100%}
+.findbar .fb-scan button,.fd-scan button{border:1px solid var(--line2);background:var(--surface);color:var(--ink);border-radius:5px;padding:4px 8px;cursor:pointer;font:inherit;font-size:12px}.findbar .fb-scan button:hover,.fd-scan button:hover{background:#fff3bf;color:#1f2328}
 .tsbar button:hover{background:rgba(255,255,255,.2)}.tsbar svg.i{width:14px;height:14px}
 .fhit.cur{background:rgba(255,140,0,.55);outline:2px solid #f08c00}
 .fd-sum{font-size:12px;color:var(--ink2);margin:2px 0 6px}
@@ -427,6 +434,8 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .kb td.act{font-weight:500;white-space:nowrap;padding-right:12px}
 .kcell{display:flex;align-items:center;justify-content:space-between;gap:6px;border:1.5px solid var(--line2);border-radius:7px;padding:6px 6px 6px 10px;min-height:34px;cursor:pointer;background:var(--surface);font-size:12.5px}
 .kcell:hover{border-color:var(--ink3)}
+.kb-h td{font-size:12px;font-weight:600;color:var(--ink2);padding-top:12px}
+#toolMenu button kbd{margin-left:auto}
 .kcell.empty span{color:var(--ink3)}
 .kcell.rec{border-color:var(--seal);background:var(--tint);color:var(--seal-ink);animation:krec 1s ease-in-out infinite}
 @keyframes krec{50%{box-shadow:0 0 0 3px color-mix(in srgb,var(--seal) 18%,transparent)}}
@@ -436,7 +445,27 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .annhit.txt{cursor:pointer}
 .annhit.noap{background:none!important;border:0!important;width:20px!important;height:20px!important}
 .npend{position:absolute;pointer-events:none;z-index:5}
+.fi{max-width:680px;font-size:13px;line-height:1.55;user-select:text}
+.fi-t{border-collapse:collapse;width:100%}
+.fi-t th{text-align:left;font-weight:600;color:var(--ink2);white-space:nowrap;vertical-align:top;padding:3px 16px 3px 0}
+.fi-t td{padding:3px 0;white-space:pre-line;overflow-wrap:anywhere}
+.fi-t tr+tr>*{border-top:1px solid var(--line)}
+.fi-go{margin-left:10px;border:0;background:none;color:var(--seal-ink);cursor:pointer;font:inherit;padding:0;text-decoration:underline;white-space:nowrap}
+.fi details{margin-top:12px}.fi summary{cursor:pointer;color:var(--ink2)}.fi-m{white-space:pre-wrap;margin-top:6px}
 .npop{position:absolute;z-index:7;background:#ffef3a;border:1px solid #8a7f00;border-radius:3px;box-shadow:2px 3px 10px rgba(0,0,0,.28);display:flex;flex-direction:column;resize:both;overflow:hidden;min-width:200px;min-height:110px;font-size:13px}
+.nth{position:absolute;z-index:7;background:#fffbe0;color:#2b2a00;border:1px solid #8a7f00;border-radius:0 0 4px 4px;box-shadow:2px 4px 10px rgba(0,0,0,.24);font-size:13px;box-sizing:border-box}
+.nrs{max-height:230px;overflow:auto;overscroll-behavior:contain}
+.nre{padding:5px 8px 6px;border-bottom:1px solid #e6dc9a}.nre.on{background:#fff3a6}
+.nrh{display:flex;align-items:center;gap:6px;font-size:12px}.nrh b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nrh span{flex:1;color:#6b5e0d;white-space:nowrap}
+.nrh button{border:0;background:transparent;cursor:pointer;width:22px;height:22px;border-radius:5px;display:grid;place-items:center;color:#5c5200;padding:0}.nrh button svg{width:14px;height:14px}.nrh button:hover{background:#fff;color:var(--seal)}
+.nrt{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45}
+.nrb{display:flex;gap:6px;align-items:flex-end;padding:6px 8px}
+.nrep{flex:1;min-width:0;resize:none;height:28px;border:1px solid #b8ac00;border-radius:4px;background:#fff;color:#1f2328;font:inherit;padding:4px 6px;line-height:1.35}
+.nrgo{border:1px solid #8a7f00;background:#ffe600;color:#2b2a00;border-radius:4px;height:28px;padding:0 10px;cursor:pointer;font:inherit}.nrgo:hover:not(:disabled){background:#ffd400}.nrgo:disabled{opacity:.45;cursor:default}
+.cmk{position:absolute;z-index:3;width:16px;height:16px;transform:translate(-5px,-11px);cursor:pointer}.cmk svg{width:16px;height:16px;display:block}.cmk path{fill:#ffe600;stroke:#6b5e0d;stroke-width:1.2;stroke-linejoin:round}.cmk:hover path{fill:#ffb300}
+.cmk b,.annhit.txt[data-n]::after{content:attr(data-n);position:absolute;left:11px;top:-6px;min-width:13px;height:13px;border-radius:7px;background:var(--seal);color:#fff;font:700 9.5px/13px sans-serif;text-align:center;padding:0 2px;box-sizing:border-box}
+.annhit.txt[data-n]::after{left:auto;right:-6px}
+.an-del{display:grid;gap:7px;min-width:320px;max-width:460px}.an-del label{display:flex;align-items:center;gap:8px;cursor:pointer}.an-del label span{flex:1}.an-del label b{font-weight:400;color:var(--ink2)}
 .nhd{display:flex;align-items:center;gap:5px;padding:4px 5px 4px 6px;cursor:move;user-select:none;color:#2b2a00}
 .nhd .nic{width:20px;height:20px;flex:none}
 .nhd .ndt{flex:1;text-align:right;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1193,9 +1222,10 @@ input.bm-ren{flex:1;min-width:0;font:inherit;margin-right:4px}
     <div class="fb-row"><input type="text" id="findQ" placeholder="尋找" spellcheck="false" autocomplete="off"><span class="fb-n" id="findN"></span>
       <button data-fa="prev" title="上一筆（Shift+Enter）">▲</button><button data-fa="next" title="下一筆（Enter）">▼</button>
       <button class="fb-o" data-fo="case" title="區分大小寫">Aa</button><button class="fb-o" data-fo="word" title="全字相符（英文、數字）">全字</button><button class="fb-o" data-fo="width" title="全形、半形視為相同">全＝半</button><button class="fb-o" data-fo="scans" title="也搜尋掃描頁：沒有文字的頁用文字辨識讀（只能找，不能取代）">掃描頁</button>
-      <button data-fa="stopocr" title="停止辨識其餘的掃描頁" hidden>停止辨識</button><button data-fa="rep" title="取代">取代 ▸</button><button data-fa="close" title="關閉（Esc）">✕</button></div>
+      <button data-fa="stopocr" title="停止辨識其餘的掃描頁" hidden>停止辨識</button><button data-fa="mark" title="把找到的地方一次全部標示：高亮、底線、刪除線、塗黑">標示 ▾</button><button data-fa="rep" title="取代">取代 ▸</button><button data-fa="close" title="關閉（Esc）">✕</button></div>
     <div class="fb-row" id="findRepRow" hidden><input type="text" id="findR" placeholder="取代為（空白＝刪除）" spellcheck="false" autocomplete="off">
       <button data-fa="one" title="取代目前這一筆，再到下一筆（Enter）">取代</button><button data-fa="all" title="全部取代（一個復原步驟）">全部取代</button></div>
+    <div class="fb-row fb-scan" hidden></div>
   </div>
   <div class="viewer" id="viewer" tabindex="0">
     <div class="pages" id="pages"></div>
@@ -1266,6 +1296,7 @@ window.gifenc = { GIFEncoder, quantize, applyPalette };
 <script type="module">
 "use strict";
 import { imageBoxesOf as imageBoxesOf_, boxMeet, sameBox } from './imgboxes.mjs';
+import { rulesOf, gridsOf, cellsOf, selectionText } from './tables.mjs';
 import { stripExif } from './jpeg.mjs';
 /* ====================================================================
    PDF 工作台 — reader + editor
@@ -1294,6 +1325,8 @@ const FONT = '"PDFE Sans","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans
 /* ---------------- icons ---------------- */
 const ICONS = {
   tick:'M4 12l5 6L21 5',
+  bookmark:'M6 3h12v18l-6-4-6 4z',
+  cross:'M6 6l12 12M18 6L6 18',
   speaker:'M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14',
   star:'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z',
   clock:'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3.5 2',
@@ -1780,9 +1813,11 @@ function renderTabs(){
     ls.onclick = e => { e.stopPropagation(); if (ctx.style.display === 'block' && ctx.dataset.for === 'tl') { hideCtx(); return; } showTabList(ls); }; bar.appendChild(ls);
     add.style.right = ls.offsetWidth + 'px'; bar.style.scrollPaddingRight = ls.offsetWidth + add.offsetWidth + 10 + 'px';   // (more tabs than fit: 〔＋〕 stays beside it, over the tabs)
   }
-  const on = bar.querySelector('.dtab.on'); if (on) on.scrollIntoView({block:'nearest', inline:'nearest'});
+  tabInSight();
   document.title = S.name ? `${S.name} - PDF 工作台` : 'PDF 工作台';   // (several windows: told apart in the taskbar)
 }
+const tabInSight = () => { const on = $('#tabbar .dtab.on'); if (on) on.scrollIntoView({block:'nearest', inline:'nearest'}); };
+new ResizeObserver(tabInSight).observe($('#tabbar'));   // (the window narrower: the tab in use is not left under 〔＋〕〔N ▾〕)
 /* 多視窗: a tab dragged — along the bar, put in its new place; down out of the bar (or out of the window), let go: the
    document moves into a new window there. Its menu: 移到新視窗, 在新視窗左右並排 (the two windows side by side), 關閉. The
    document moves whole: its bytes, name, file, changes not saved, undo and redo steps (moveTabToWindow → main
@@ -1828,15 +1863,23 @@ function moveTabTo(from, to){
 }
 function showTabMenu(e, d){
   const can = !!(DESK && DESK.win), h = docField(d, 'handle'), fp = DESK && h && h.path && !h.recovered ? h.path : '';
-  ctx.innerHTML = `<div class="hd">${esc(docField(d, 'name'))}</div>${fp ? `<button data-tw="fav">${isFav(fp) ? '☆ 從我的最愛移除' : '★ 加入我的最愛'}</button><hr>` : ''}${can ? `<button data-tw="move">${icon('open')}移到新視窗</button><button data-tw="tile">${icon('vTwo')}在新視窗左右並排</button><hr>` : ''}<button data-tw="close">${icon('trash')}關閉分頁</button>`;
+  ctx.innerHTML = `<div class="hd">${esc(docField(d, 'name'))}</div>${fp ? `<button data-tw="fav">${isFav(fp) ? '☆ 從我的最愛移除' : '★ 加入我的最愛'}</button><hr>` : ''}${can ? `<button data-tw="move">${icon('open')}移到新視窗</button><button data-tw="tile">${icon('vTwo')}在新視窗左右並排</button><hr>` : ''}${fp ? `<button data-tw="path">${icon('copy')}複製檔案路徑</button>${DESK.showInFolder ? `<button data-tw="folder">${icon('open')}開啟所在資料夾</button>` : ''}<hr>` : ''}<button data-tw="close">${icon('cross')}關閉分頁</button>${docs.length > 1 ? `<button data-tw="others">${icon('cross')}關閉其他分頁（${docs.length - 1}）</button>` : ''}`;
   ctx.dataset.for = 'tm'; ctx.style.display = 'block'; ctxShownAt = performance.now();
   ctx.style.left = Math.max(8, Math.min(e.clientX, innerWidth - ctx.offsetWidth - 8)) + 'px'; ctx.style.top = Math.max(8, Math.min(e.clientY, innerHeight - ctx.offsetHeight - 8)) + 'px';
   ctx.onclick = ev => {
     const b = ev.target.closest('[data-tw]'); if (!b) return; hideCtx();
     if (b.dataset.tw === 'fav') { toggleFav(fp); return; }
+    if (b.dataset.tw === 'path') { navigator.clipboard.writeText(fp).then(() => toast('已複製檔案路徑'), () => toast('無法複製，請再試一次', 'err')); return; }
+    if (b.dataset.tw === 'folder') { DESK.showInFolder(fp).then(ok => { if (!ok) toast('找不到這個檔案：可能已經移走、改名，或在沒有連線的位置', 'err'); }, () => toast('無法開啟資料夾', 'err')); return; }
+    if (b.dataset.tw === 'others') { closeOtherTabs(d); return; }
     if (b.dataset.tw === 'close') { const k = docs.indexOf(d); if (k >= 0) closeTab(k); }
     else moveTabToWindow(d, {tile:b.dataset.tw === 'tile'});
   };
+}
+// every tab but one closed, one at a time (a file with changes not saved asks first; one kept, 取消: the rest stay too)
+async function closeOtherTabs(d){
+  const k0 = docs.indexOf(d); if (k0 < 0) return; if (k0 !== active) await switchTab(k0);
+  for (const o of docs.filter(o => o !== d)) { const k = docs.indexOf(o); if (k >= 0 && !(await closeTab(k))) return; }
 }
 // a document moved into a new window: everything of it handed over, then its tab here closed (nothing asked: it lives on)
 async function moveTabToWindow(d, o = {}){
@@ -2122,15 +2165,47 @@ async function fileInfoText(doc){
   if (notes.length) L.push('說明：', ...notes.map(x => '  ' + x));
   return L.join('\n');
 }
+/* the facts of the file, as [[what, text]…]: where it is, pages and their size, who made it and when, password, signature,
+   which pages are pictures only (looked at for a second and a half at most: the first pages of a very long file) */
+const infoMm = pt => Math.round(pt / 72 * 25.4), INFO_PAPER = [['A0', 841, 1189], ['A1', 594, 841], ['A2', 420, 594], ['A3', 297, 420], ['A4', 210, 297], ['A5', 148, 210], ['A6', 105, 148], ['B4', 257, 364], ['B5', 182, 257], ['Letter', 216, 279], ['Legal', 216, 356]];
+async function fileFacts(){
+  const L = [], add = (k, v) => { if (v) L.push([k, v]); }, d = activeDoc(), h = S.handle, n = S.pages.length, pdf = S.pdf, pages = S.pages, t0 = performance.now(), late = () => performance.now() - t0 > 1500;
+  const m = await pdf.getMetadata().catch(() => null), info = (m && m.info) || {}, str = k => typeof info[k] === 'string' ? info[k].replace(/[\0\r\n]+/g, ' ').trim() : '';
+  const date = v => { const t = pdfjsLib.PDFDateString.toDateObject(v || ''), z = x => String(x).padStart(2, '0'); return t && !isNaN(t) ? `${t.getFullYear()}/${z(t.getMonth() + 1)}/${z(t.getDate())} ${z(t.getHours())}:${z(t.getMinutes())}` : ''; };
+  add('檔案', S.name); add('位置', h && h.path && !h.recovered ? h.path + (h.word ? '（由這個檔案轉換而來，還沒有存成 PDF）' : '') : h && h.recovered ? '從備份恢復，還沒有存檔' : '還沒有存成檔案');
+  add('大小', fmtBytes(S.bytes.length) + (S.dirty ? '（有還沒儲存的修改）' : '')); add('頁數', `${n} 頁`);
+  const sizes = new Map(); pages.forEach((p, i) => { const w = infoMm(p.w), t = infoMm(p.h), z = INFO_PAPER.find(([, a, b]) => Math.abs(Math.min(w, t) - a) <= 2 && Math.abs(Math.max(w, t) - b) <= 2), k = `${z ? `${z[0]} ${w > t ? '橫向' : '直向'}　` : ''}${w} × ${t} 公釐`; if (!sizes.has(k)) sizes.set(k, []); sizes.get(k).push(i); });
+  const many = [...sizes], cut = s => s.length > 60 ? s.slice(0, 57) + '…' : s;
+  add('頁面大小', many.slice(0, 5).map(([k, l]) => k + (many.length > 1 ? `（第 ${cut(rangeText(l))} 頁）` : '')).join('\n') + (many.length > 5 ? `\n另有 ${many.length - 5} 種大小` : ''));
+  add('標題', str('Title')); add('作者', str('Author')); add('主旨', str('Subject')); add('關鍵字', str('Keywords'));
+  add('製作程式', [...new Set([str('Creator'), str('Producer')].filter(Boolean))].join('　／　')); add('建立日期', date(info.CreationDate)); add('修改日期', date(info.ModDate)); add('PDF 版本', str('PDFFormatVersion'));
+  add('密碼保護', d.pw || (h && h.locked === true) ? '有，要輸入密碼才能開啟' : h && h.locked === 'perm' ? '原本有「限制編輯」的保護，開啟時已解除' : info.EncryptFilterName ? '有「限制編輯」的保護' : '沒有');
+  add('數位簽章', S.signed || info.IsSignaturesPresent ? '有（修改內容後簽章會失效）' : '沒有');
+  const pics = await pageImagesInfo().then(x => new Set(x.list.filter(p => !p.bad && p.w * p.h > 400).map(p => p.i)), () => new Set()), no = []; let seen = 0, notes = 0;
+  for (; seen < n && (seen < 5 || !late()); seen++) {
+    if (pdf !== S.pdf) return L;
+    const [t, a] = await Promise.all([pages[seen].page.getTextContent().then(t => t.items.some(x => x.str && x.str.trim()), () => true), getAnns(seen).then(l => l.length, () => 0)]); if (!t) no.push(seen); notes += a;
+  }
+  const some = seen < n ? `前 ${seen} 頁中，` : '', pic = no.filter(i => pics.has(i)), empty = no.filter(i => !pics.has(i));
+  add('文字', !no.length ? some + (seen < n ? '每一頁都有文字，可以搜尋' : '全部的頁都有文字，可以搜尋') : `${some}${seen - no.length} 頁有文字` + (pic.length ? `\n第 ${cut(rangeText(pic))} 頁只有圖片，要先辨識文字才能搜尋` : '') + (empty.length ? `\n第 ${cut(rangeText(empty))} 頁沒有文字` : ''));
+  const count = async p => { try { const o = await p; return o ? Object.keys(o).length : 0; } catch (_) { return 0; } };
+  const marks = await geoDoc().then(doc => { let c = 0; const w = l => l.forEach(b => { c++; w(b.kids || []); }); w(bmRead(doc)); return c; }).catch(() => 0), files = await count(pdf.getAttachments()), fields = await count(pdf.getFieldObjects());
+  add('書籤', marks ? `${marks} 個` : ''); add('註解', notes ? `${some}${notes} 個` : ''); add('附件', files ? `${files} 個` : ''); add('表單欄位', fields ? `${fields} 個` : '');
+  return L;
+}
 async function showFileInfo(){
   if (!S.pdf) { toast('請先開啟檔案'); return; }
   if (isBusy()) return;
   const doc = {name:S.name, bytes:S.bytes, pages:S.pages, timing:S.timing, renderMs:S.renderMs}, ver = S.version;
   busy(true, '整理檔案資訊…');
-  let text; try { text = await fileInfoText(doc); } finally { busy(false); }
+  let more, facts; try { facts = await fileFacts(); more = (await fileInfoText(doc)).split('\n').slice(2); } finally { busy(false); }
   if (ver !== S.version || $('#mask').classList.contains('show')) return;   // (another tab, or another window opened meanwhile)
-  const body = document.createElement('div'); body.style.cssText = 'max-width:640px;white-space:pre-wrap;font-size:13px;line-height:1.6;user-select:text';
-  body.textContent = text.split('\n').slice(1).join('\n');
+  const text = ['檔案資訊', ...facts.map(([k, v]) => `${k}：${v.replace(/\n/g, '\n　　')}`), '', ...more].join('\n'), fp = S.handle && S.handle.path && !S.handle.recovered ? S.handle.path : '';
+  const body = document.createElement('div'); body.className = 'fi'; const slow = doc.timing && doc.timing.first && doc.timing.first.at > SLOW_OPEN;
+  body.innerHTML = `<table class="fi-t">${facts.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}${k === '位置' && fp && DESK && DESK.showInFolder ? '<button class="fi-go" title="在檔案總管裡顯示這個檔案">開啟資料夾</button>' : ''}</td></tr>`).join('')}</table>
+    <details${slow ? ' open' : ''}><summary>開啟花的時間、圖片與畫圖方式（檔案開得很慢時看這裡）</summary><div class="fi-m"></div></details>`;
+  body.querySelector('.fi-m').textContent = more.join('\n');
+  const go = body.querySelector('.fi-go'); if (go) go.onclick = () => DESK.showInFolder(fp).then(ok => { if (!ok) toast('找不到這個檔案：可能已經移走、改名，或在沒有連線的位置', 'err'); }, () => {});
   const next=await openModal({title:'檔案資訊', body, buttons:[
     {label:'編輯屬性與清除資料',value:'properties'},
     {label:'複製文字', handler:async () => { try { await navigator.clipboard.writeText(text); toast('已複製檔案資訊，可以貼給我們看'); } catch (_) { toast('無法複製，請手動選取文字', 'err'); } return undefined; }},
@@ -3588,14 +3663,15 @@ async function showCropPage(i, box){
    like any object), then 套用塗黑: each page with marks is drawn as one picture (300 dpi at most) with the boxes black
    and becomes that picture alone — its text, pictures, drawn lines and notes are no longer in the file at all (what was
    under a box cannot be copied, searched or uncovered); the other pages are untouched. One undo step. */
-async function addRedactMark(i, box){
-  await mutate('已標記塗黑範圍（尚未套用）', doc => {
+function redactMarkIn(doc, i, box){
     const g = visToPdf(i, box), w = box.w.toFixed(2), h = box.h.toFixed(2);
     const ap = formAP(doc, `/GS0 gs .86 .1 .1 rg 0 0 ${w} ${h} re f /GS1 gs .86 .1 .1 RG 1.5 w [4 3] 0 d .75 .75 ${(box.w - 1.5).toFixed(2)} ${(box.h - 1.5).toFixed(2)} re S`, box.w, box.h, g.rot,
       {ExtGState:{GS0:{Type:'ExtGState', ca:.15}, GS1:{Type:'ExtGState', ca:1, CA:1}}});
     addAnnot(doc, i, {Type:'Annot', Subtype:'Square', Rect:g.rect, C:[.86, .1, .1], BS:{W:1.5, D:[4, 3]}, F:4, PDFE:true, PDFE_Redact:true,
       Subj:PDFHexString.fromText('塗黑'), Contents:PDFHexString.fromText('塗黑範圍（尚未套用）'), T:PDFHexString.fromText(AUTHOR), M:nowStr(), AP:{N:ap}});
-  });
+}
+async function addRedactMark(i, box){
+  await mutate('已標記塗黑範圍（尚未套用）', doc => { redactMarkIn(doc, i, box); });
   paintRedactCount();
 }
 // the marks: [{i, boxes:[{x, y, w, h} as seen]}]
@@ -4239,9 +4315,10 @@ async function ensureOverlay(i){
   const st = S.st[i]; if (st.ovlVer === S.version) return; st.ovlVer = S.version;
   const ver = S.version, el = S.els[i], ovl = el.querySelector('.ovl'), pg = S.pages[i];
   const [anns, lnks] = await Promise.all([getAnns(i), pageLinks(i), S.hasGroups !== false ? loadGroups(i) : null]);   // (which objects are grouped: known before they can be clicked)
+  const every = anns.length ? await getAllAnns(i) : [];   // (replies are hidden on the page)
   const imgsP = detectImages(i);   // (the pictures' boxes: put in when they are known, the rest is not held up by them)
   if (ver !== S.version) return;
-  ovl.querySelectorAll('.annhit,.imgbox,.lnk,.fldhit').forEach(n => n.remove());
+  ovl.querySelectorAll('.annhit,.imgbox,.lnk,.fldhit,.cmk').forEach(n => n.remove());
   formWidgets(i).then(ws => { if (ver !== S.version) return; ws.forEach(w => {
     const d = document.createElement('div'); d.className = 'fldhit';
     d.style.left = pct(w.x, pg.w); d.style.top = pct(w.y, pg.h); d.style.width = pct(w.w, pg.w); d.style.height = pct(w.h, pg.h);
@@ -4255,12 +4332,20 @@ async function ensureOverlay(i){
     d.style.left = pct(a.x, pg.w); d.style.top = pct(a.y, pg.h); d.style.width = pct(a.w, pg.w); d.style.height = pct(a.h, pg.h);
     if (a.subtype === 'Text') {
       if (a.noap) d.innerHTML = NOTE_SVG;
-      d.title = (a.author ? a.author + '：' : '') + (a.contents || '').slice(0, 80);
+      const re = repliesTo(every, a.id); if (re.length) d.dataset.n = re.length;
+      d.title = (a.author ? a.author + '：' : '') + (a.contents || '').slice(0, 80) + (re.length ? `\n（${re.length} 則回覆）` : '');
       d.addEventListener('pointerdown', ev => { if ((S.tool === 'select' || S.tool === 'note') && !S.spaceDown && ev.button === 0) { ev.stopPropagation(); if (S.tool === 'select') { if (addKey(ev)) toggleMulti(i, a); else noteIconDown(ev, i, a); } } });
       d.addEventListener('click', ev => { if (S.tool === 'note' && !S.spaceDown) { ev.stopPropagation(); if (NP && NP.note.id === a.id) return; closeNote(true); openNoteById(i, a.id); } });
       ovl.appendChild(d); return;
     }
-    d.addEventListener('pointerenter', ev => showTip(ev, a.label + (a.contents && a.contents !== a.kind ? '\n' + a.contents : '')));
+    const re = canComment(a) ? repliesTo(every, a.id) : [];
+    d.addEventListener('pointerenter', ev => NP && NP.note.id === a.id ? hideTip() : showTip(ev, a.label + (a.contents && a.contents !== a.kind ? '\n' + a.contents : '') + re.slice(0, 5).map(r => `\n↳ ${r.author ? r.author + '：' : ''}${r.contents.slice(0, 80)}`).join('') + (canComment(a) && S.tool === 'select' ? (a.contents || re.length ? '\n（點兩下看留言、回覆）' : '\n（點兩下加上留言）') : '')));
+    if (canComment(a) && (a.contents || re.length)) {
+      const q = a.quads && a.quads[0] || a, m = document.createElement('div'); m.className = 'cmk'; m.innerHTML = '<svg viewBox="0 0 16 16"><path d="M2 2.5h12v8.5H7.5L4 14v-3H2z"/></svg>' + (re.length ? `<b>${re.length}</b>` : '');
+      m.style.left = pct(Math.min(q.x + q.w, pg.w - 4), pg.w); m.style.top = pct(Math.max(q.y, 6), pg.h); m.title = (a.contents || '').slice(0, 200) + (re.length ? `\n（${re.length} 則回覆）` : '');
+      m.addEventListener('pointerdown', ev => { if (ev.button === 0 && !S.spaceDown && (S.tool === 'select' || S.tool === 'note' || S.tool === 'hand')) ev.stopPropagation(); }); m.addEventListener('click', ev => { if (S.tool === 'select' || S.tool === 'note' || S.tool === 'hand') { ev.stopPropagation(); openNoteById(i, a.id); } });
+      setTimeout(() => { if (ver === S.version && ovl.isConnected) ovl.appendChild(m); }, 0);   // (over the objects)
+    }
     d.addEventListener('pointerenter', () => { clearTimeout(d._pu); if (S.tool === 'select' && movableAnn(a)) d._pu = setTimeout(() => prepUnder(i, [a.id]), 120); });   // (ready before a drag)
     d.addEventListener('pointerleave', () => clearTimeout(d._pu));
     d.addEventListener('pointermove', moveTip);
@@ -4322,6 +4407,13 @@ async function getAnns(i){
   const blocked = await blockedAnnots();
   return all.filter(a => !a.flagHidden && !(blocked && blocked.has(a.id)));
 }
+// the replies to an annotation (and to those), each right after what it answers, the older first: from all of a page's
+function repliesTo(all, id){
+  const out = [], seen = new Set([id]), put = k => all.filter(a => a.irt === k && !a.group && !seen.has(a.id)).sort((x, y) => (pdfDate(x.mdate) || 0) - (pdfDate(y.mdate) || 0)).forEach(a => { seen.add(a.id); out.push(a); put(a.id); });
+  put(id); return out;
+}
+// what a comment can be written on (a text box, a stamp, a picture and a link have their own text or none)
+const COMMENT_ON = new Set(['Highlight', 'Underline', 'StrikeOut', 'Squiggly', 'Ink', 'Square', 'Circle', 'Line']), canComment = a => !!a && COMMENT_ON.has(a.subtype) && a.kind !== '塗黑範圍';
 async function getAllAnns(i){
   const key = S.version + ':' + i; if (S.annCache.has(key)) return S.annCache.get(key);
   const pg = S.pages[i];
@@ -4340,7 +4432,7 @@ async function getAllAnns(i){
       contents, author, sig:isSig, noap:a.subtype === 'Text' && !a.hasAppearance, flagHidden:!!(a.annotationFlags & 2), mdate:a.modificationDate || a.creationDate || null,
       popupBox:a.popupRef && popups[a.popupRef] ? vbox(popups[a.popupRef]) : null,
       kind: isSig ? '數位簽章欄位' : a.subtype === 'Square' && /^塗黑範圍/.test(contents) ? '塗黑範圍' : a.subtype === 'Stamp' && contents === '手寫簽名' ? contents : ANN_LABEL[a.subtype],   // (塗黑: a mark not applied yet)
-      color:hex(a.color), irt:a.inReplyTo || null};
+      color:hex(a.color), irt:a.inReplyTo || null, group:a.replyType === 'Group'};
     o.label = o.kind + (!isSig && author ? ' · ' + author : '');
     if (a.quadPoints && a.quadPoints.length >= 8) {   // (a highlight / underline …: the boxes it marks, 8 numbers each)
       o.quads = [];
@@ -5164,6 +5256,7 @@ viewer.addEventListener('contextmenu', async e => {
   // on one of the selected group: the group's menu (the group stays selected)
   if (pt && MS && MS.i === i && S.tool === 'select' && MS.items.some(a => pt.x >= a.x && pt.x <= a.x + a.w && pt.y >= a.y && pt.y <= a.y + a.h)) { showMultiMenu(e); return; }
   if (pt && textSel() && TS.i === i && S.tool === 'select' && textBoxes(TS).some(b => pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h)) { showTextSelMenu(e); return; }   // on the text selected: its menu
+  const idle = S.tool === 'select' && !NP && !TBE && !textSel();   // (else this right-click finishes something: that alone)
   clearTextSel();
   const drew = await backToSelect();   // (a drawing this right-click finished: the new shape is not selected)
   if (pt && !drew && S.tool === 'select' && S.els[i]) {   // on an object: select it, and its menu
@@ -5173,9 +5266,33 @@ viewer.addEventListener('contextmenu', async e => {
       const mem = g ? (await getAnns(i)).filter(x => grpOf(i, x.id) === g && movableAnn(x)) : [];
       if (mem.length > 1) { setMulti(i, mem); if (MS) showMultiMenu(e); return; }
       selectAnnot(i, a); showObjMenu(e, i, a);
-    }
+    } else if (!a && idle && activeDoc() === d0 && S.els[i] && S.tool === 'select') showSpotMenu(e, i, pt);
   }
 });
+/* an empty spot of page i with the 選取 tool: what can be put there — at the place clicked, pt — and what can be done with the
+   page. A page without text that has a picture is a scan: read instead of copied */
+let PASTE_AT = null;   // {i, p}: where 貼上 of this menu puts things, in place of the pointer
+const pointerSpot = () => { if (PASTE_AT && S.els[PASTE_AT.i]) { const at = PASTE_AT; PASTE_AT = null; return at; } const over = PTR && document.elementFromPoint(PTR.x, PTR.y), pel = over && over.closest && over.closest('.page'); return pel && pagesEl.contains(pel) ? {i:+pel.dataset.i, p:pagePointXY(+pel.dataset.i, PTR.x, PTR.y)} : null; };
+async function showSpotMenu(e, i, pt){
+  const d0 = activeDoc(), ver = S.version, pg = S.pages[i], late = new Promise(r => setTimeout(() => r(null), 600));
+  const got = await Promise.race([Promise.all([textChars(i).catch(() => []), detectImages(i).catch(() => [])]), late]); if (activeDoc() !== d0 || S.version !== ver || S.tool !== 'select' || AS || MS || NP || TBE || !S.els[i] || $('#mask').classList.contains('show')) return;
+  const words = !got || got[0].some(c => c.ch.trim()), scan = !words && got[1].reduce((s, b) => s + b.w * b.h, 0) > pg.w * pg.h * .12, key = t => toolKey(t) || undefined;
+  if (S.current !== i) { S.current = i; updatePager(); }
+  showEntries(e, `第 ${i + 1} 頁`, [
+    [{label:'貼上', ic:'paste', kb:'Ctrl+V', run:() => { PASTE_AT = {i, p:pt}; setTimeout(() => { PASTE_AT = null; }, 1500); viewer.focus({preventScroll:true}); awaitPaste(700); if (DESK && DESK.editCmd) DESK.editCmd('paste').catch(() => {}); }}],
+    [{label:'加便利貼', ic:'note', kb:key('note'), run:() => newNoteAt(i, pt.x, pt.y)},
+      {label:'加文字方塊', ic:'text', kb:key('textbox'), run:() => { setTool('textbox'); const lh = TB_STYLE.size * 1.3; openTextEditor(i, clamp(pt.x - TB_PAD, 0, pg.w - 20), clamp(pt.y - lh / 2 - TB_PAD, 0, pg.h - lh)); }},
+      {label:'打勾', ic:'tick', run:() => placeCheck(i, pt)},
+      {label:'插入圖片…', ic:'insImg', run:async () => { const img = await pickImage(); if (img && activeDoc() === d0 && S.pages[i]) insertImage(i, {cx:pt.x, cy:pt.y}, img); }},
+      {label:'手寫簽名', ic:'pen', run:() => { if (S.sigImg) placeSignature(i, pt.x, pt.y); else openSigPad(); }}],
+    [...(words ? [{label:'複製這一頁的文字', ic:'copy', run:() => copyPageText(i)}] : scan ? [{label:'辨識這一頁的文字', ic:'ocr', run:() => readRegion(i, {x:0, y:0, w:pg.w, h:pg.h})}] : []),
+      {label:'在這一頁加書籤', ic:'bookmark', run:async () => { showTab('marks'); await buildMarksPanel(); S.current = i; bmStartAdd(); }}],
+    [{label:'向左轉 90°', ic:'rotL', run:() => rotate(-90, [i])}, {label:'向右轉 90°', ic:'rotR', run:() => rotate(90, [i])}]]);
+}
+async function copyPageText(i){
+  const C = await textChars(i), t = C.length ? (await textOfSel({i, C, lo:0, hi:C.length})).t : ''; if (!t.trim()) { toast(`第 ${i + 1} 頁沒有可以複製的文字`, 'err'); return; }
+  try { await navigator.clipboard.writeText(t); toast(`已複製第 ${i + 1} 頁的文字（${[...t.replace(/\s/g, '')].length} 個字）`); } catch (_) { toast('無法複製，請再試一次', 'err'); }
+}
 /* 右鍵編輯物件: the menu of a right-clicked object lists what its bar above the pages can change (colours, line width,
    opacity, arrow heads, the text box's font, size and look, the stamp or the picture), then 編輯文字, the order, copy, cut
    and delete. Each choice works the bar's own control (a list opens as a second page of the menu), so the menu always
@@ -5284,6 +5401,7 @@ async function showObjMenu(e, i, a){
     rows.push({t:'chips', label:'透明度', items:L.map(o => ({label:Math.round(o * 100) + '%', on:Math.abs(o - op) < .005, run:() => set('opacity')(o)}))}); }
   if (AS.bar.querySelector('[data-x^="z-"]')) rows.push({t:'hr'}, {t:'z', i, id:a.id});
   rows.push({t:'hr'});
+  if (canComment(a)) rows.push({t:'it', label:a.contents ? '留言與回覆…' : '加上留言…', ic:'note', kb:'雙擊', run:() => openNoteById(i, a.id)}, {t:'hr'});
   if (copyableAnn(a)) rows.push({t:'it', label:'複製', ic:'copy', kb:'Ctrl+C', run:() => copyObjects(i, [a])}, {t:'it', label:'剪下', ic:'cut', kb:'Ctrl+X', run:() => copyObjects(i, [a], {cut:true})});
   rows.push({t:'it', label:'刪除', ic:'trash', kb:'Delete', run:() => { if (AS && AS.a.id === a.id) deleteSelected(); }});   // (the object right-clicked, not another selected meanwhile)
   const name = $('#hint').classList.contains('objbar') && $('#hint .sb-t') ? $('#hint .sb-t').textContent.trim() : '已選取：' + a.label;
@@ -6617,7 +6735,11 @@ async function pagePicker({title, mode, count, initial = [], current = -1, getPa
     sel.clear(); r.forEach(k => sel.add(k)); sync();
     const first = cards[Math.min(...r)]; if (first) first.scrollIntoView({block:'nearest'});
   });
-  body.querySelector('#ppRange').addEventListener('focus', e => setTimeout(() => e.target.select(), 0));
+  // clicked into: all of it chosen, so that what is typed takes its place (the window opens with the box already in use, and a
+  // click left the caret at its end: "1-5" typed after the "1" there was 11-5). Only the first click; the next ones place the caret.
+  let fresh = true; const rb = body.querySelector('#ppRange');
+  rb.addEventListener('focus', () => { fresh = true; setTimeout(() => rb.select(), 0); }); rb.addEventListener('input', () => { fresh = false; });
+  rb.addEventListener('click', () => { if (fresh) { fresh = false; setTimeout(() => { if (rb.selectionStart === rb.selectionEnd) rb.select(); }, 0); } });   // (a click on chosen text lets go of it only after the click)
   body.querySelector('#ppSize').addEventListener('input', e => grid.style.setProperty('--tw', e.target.value + 'px'));
   // lazy thumbnails
   const done = new Set();
@@ -6819,10 +6941,10 @@ async function cutNote(i, a){
 async function pasteNote(){
   const clip = NOTE_CLIP; if (!clip || !S.pdf) return;
   let i = -1, icon = null;
-  const over = PTR && document.elementFromPoint(PTR.x, PTR.y), pel = over && over.closest && over.closest('.page');
-  if (pel && pagesEl.contains(pel)) {
-    i = +pel.dataset.i;
-    const pg = S.pages[i], p = pagePointXY(i, PTR.x, PTR.y);
+  const spot = pointerSpot();
+  if (spot) {
+    i = spot.i;
+    const pg = S.pages[i], p = spot.p;
     icon = {x:clamp(p.x - 10, 0, pg.w - 20), y:clamp(p.y - 10, 0, pg.h - 20), w:20, h:20};
   } else {
     i = S.current;
@@ -6918,16 +7040,15 @@ async function copyObjects_(i, list, {cut = false} = {}){
   if (!cut) { toast(`已複製${what}：到任何頁面或其他分頁，按 Ctrl+V 貼到滑鼠所在的位置`); return; }
   if (activeDoc() !== d0) { toast('已複製，但已換到別的分頁，所以沒有剪下', 'err'); return; }   // (the copy took a while and another tab is open now)
   const ids = list.map(a => a.id);   // (what was copied is taken away, whatever is selected by now)
-  const ok = await mutate(`已剪下${what}，按 Ctrl+V 貼上`, doc => { let n = 0; for (const id of ids) { const ref = findAnnotRef(doc, i, id); if (ref) { removeAnnotRefs(doc, i, ref); n++; } } if (!n) { toast('找不到要剪下的物件', 'err'); return false; } });
+  const ok = await mutate(`已剪下${what}，按 Ctrl+V 貼上`, doc => { const n = deleteAnnots(doc, i, ids); if (!n) { toast('找不到要剪下的物件', 'err'); return false; } });
   if (ok) { if (MS && MS.i === i) clearMulti(); if (AS && AS.i === i && ids.includes(AS.a.id)) deselectAnnot(); }
 }
 // on the page under the mouse, centred on it; with the mouse elsewhere, on the current page where they were (a step
 // further when that is the page they came from). One undo step; what was pasted is selected
 async function pasteObjects({inPlace = false} = {}){   // inPlace (Ctrl+Shift+V): where they were on their page, on the page under the mouse or the current one
   const clip = OBJ_CLIP; if (!clip || !S.pdf) return;
-  let i, at = null;
-  const over = PTR && document.elementFromPoint(PTR.x, PTR.y), pel = over && over.closest && over.closest('.page');
-  if (pel && pagesEl.contains(pel)) { i = +pel.dataset.i; if (!inPlace) at = pagePointXY(i, PTR.x, PTR.y); } else i = S.current;
+  let i, at = null; const spot = pointerSpot();
+  if (spot) { i = spot.i; if (!inPlace) at = spot.p; } else i = S.current;
   const pg = S.pages[i]; if (!pg) return;
   const same = !at && !inPlace && clip.src.docId === (activeDoc() || {}).id && clip.src.i === i, step = same ? clip.step + 1 : 0;   // (a step further each time it goes back on its own page)
   const ids = []; let lost = 0;
@@ -7003,7 +7124,7 @@ function markClip(text){
   CLIP_MARK = null; try { navigator.clipboard.writeText(text).then(() => { CLIP_MARK = text; }, () => {}); } catch (_) {}
 }
 function pasteOurs(){ if (LAST_CLIP === 'note' && NOTE_CLIP) pasteNote(); else if (LAST_CLIP === 'objs' && OBJ_CLIP) pasteObjects(); else pasteClip(); }
-function awaitPaste(){ clearTimeout(PASTE_WAIT); PASTE_WAIT = setTimeout(() => { PASTE_WAIT = 0; pasteOurs(); }, 250); }   // (no such event: ours, as before)
+function awaitPaste(ms = 250){ clearTimeout(PASTE_WAIT); PASTE_WAIT = setTimeout(() => { PASTE_WAIT = 0; pasteOurs(); }, ms); }   // (no such event: ours, as before)
 window.addEventListener('paste', e => {
   if (!PASTE_WAIT) return; clearTimeout(PASTE_WAIT); PASTE_WAIT = 0; e.preventDefault(); if (!S.pdf || isBusy() || $('#mask').classList.contains('show')) return;
   const d = e.clipboardData, line = t => String(t || '').replace(/\r\n?/g, '\n'), text = line(d && d.getData('text/plain')), html = d ? d.getData('text/html') : '', pic = d ? [...d.files].find(f => /^image\//.test(f.type)) : null;
@@ -7015,7 +7136,7 @@ window.addEventListener('paste', e => {
 });
 // where something is pasted: the page under the pointer and the place on it, else the middle of what shows of the current page
 function pastePlace(){
-  const over = PTR && document.elementFromPoint(PTR.x, PTR.y), pel = over && over.closest && over.closest('.page'); if (pel && pagesEl.contains(pel)) return {i:+pel.dataset.i, p:pagePointXY(+pel.dataset.i, PTR.x, PTR.y)};
+  const at = pointerSpot(); if (at) return at;
   const i = S.current, v = viewer.getBoundingClientRect(), r = S.els[i].getBoundingClientRect(); return {i, p:pagePointXY(i, (r.left + r.right) / 2, (Math.max(v.top, r.top) + Math.min(v.bottom, r.bottom)) / 2)};
 }
 async function pastePicture(file){
@@ -7101,6 +7222,7 @@ async function noteAt(i, cx, cy){
 function showNoteMenu(e, i, a){
   ctx.innerHTML = `<div class="hd">便利貼${a.author ? ' · ' + esc(a.author) : ''}</div>
     <button data-c="edit">${icon('note')}編輯</button>
+    <button data-c="reply">${icon('note')}回覆…</button>
     <button data-c="copy">${icon('copy')}複製</button>
     <hr>
     <button data-c="del">${icon('trash')}刪除</button>`;
@@ -7115,7 +7237,7 @@ function showNoteMenu(e, i, a){
     if (c === 'del') { if (NP && NP.note.id === a.id) closeNoteDom(); else if (NP) await closeNote(true); await deleteAnnot(i, a.id); return; }
     if (NP) await closeNote(true);   // an open note is written first (it may be this one, with new text)
     const cur = (await getAnns(i)).find(x => x.id === a.id) || a;
-    if (c === 'edit') openNoteById(i, cur.id);
+    if (c === 'edit' || c === 'reply') openNoteById(i, cur.id, c === 'reply');
     if (c === 'copy') copyNote(i, cur);
   };
 }
@@ -7227,6 +7349,26 @@ async function makeIdCopy(){
    - every character a box covers, even in part. Which one that is, is told by the page's own text commands (pageGlyphs), whose
      places are exact; a piece of text they cannot place that a box touches is left out whole
    - what cannot be seen on the page (under an older black box, white on white): it could not be read before and must not be now */
+// each character as the page writes it: [{u, b: its box as seen}] (g: pageGlyphs')
+const glyphText = t => realChars(t).normalize('NFKC').replace(/\s/g, '');
+function glyphBoxes(pg, g){
+  const glyphs = []; if (g) for (const r of g.runs) if (r.gl) { const s = !r.vert && r.fsText * r.Th < 0 ? -1 : 1, a = [r.along[0] * s, r.along[1] * s], [lo, hi] = r.vert ? [-.5, .5] : [-.22, .86], up = [r.side[0] * r.fs, r.side[1] * r.fs];
+    for (const e of r.gl) { const p = [e.at, e.at + e.adv].flatMap(t => [lo, hi].map(u => pg.vp1.convertToViewportPoint(r.p0[0] + a[0] * t + up[0] * u, r.p0[1] + a[1] * t + up[1] * u))), xs = p.map(v => v[0]), ys = p.map(v => v[1]);
+      const b = {x:Math.min(...xs), y:Math.min(...ys)}; b.w = Math.max(...xs) - b.x; b.h = Math.max(...ys) - b.y; if (e.u) glyphs.push({u:e.u, b}); } }
+  return glyphs;
+}
+/* the boxes of characters [s, e) of a piece of text it: by the page's own commands when they read the same — then they are
+   exact — or by the widths of an ordinary face (exact: false) */
+function exactPiece(it, s, e, glyphs){
+  const v = it.v, way = textWay(it), flat = way % 180 === 0, sign = way === 0 || way === 90 ? 1 : -1;
+  const ch = glyphs.filter(q => { const x = q.b.x + q.b.w / 2, y = q.b.y + q.b.h / 2; return x > v.x - .5 && x < v.x + v.w + .5 && y > v.y && y < v.y + v.h; }).sort((p, q) => sign * (flat ? p.b.x + p.b.w / 2 - q.b.x - q.b.w / 2 : p.b.y + p.b.h / 2 - q.b.y - q.b.h / 2));
+  if (glyphText(ch.map(q => q.u).join('')) !== glyphText(it.str)) return {b:pieceBox(it, s, e), exact:false};
+  const a = glyphText(it.str.slice(0, s)).length, z = a + glyphText(it.str.slice(s, e)).length; let at = 0, b = null;
+  for (const q of ch) { const n = glyphText(q.u).length, on = n && at < z && at + n > a; at += n; if (!on) continue;
+    if (!b) b = {x0:q.b.x, y0:q.b.y, x1:q.b.x + q.b.w, y1:q.b.y + q.b.h}; else b = {x0:Math.min(b.x0, q.b.x), y0:Math.min(b.y0, q.b.y), x1:Math.max(b.x1, q.b.x + q.b.w), y1:Math.max(b.y1, q.b.y + q.b.h)}; }
+  if (!b) return {b:pieceBox(it, s, e), exact:false};
+  return {b:flat ? {x:b.x0, y:Math.min(b.y0, v.y), w:b.x1 - b.x0, h:Math.max(b.y1, v.y + v.h) - Math.min(b.y0, v.y)} : {x:Math.min(b.x0, v.x), y:b.y0, w:Math.max(b.x1, v.x + v.w) - Math.min(b.x0, v.x), h:b.y1 - b.y0}, exact:true};
+}
 async function wordsOnPicture(i, c, boxes = []){
   const pg = S.pages[i], items = await pageTextItems(i), g = await pageGlyphs(i, new Map()), out = [];
   const k = Math.min(1.5, 1400 / Math.max(pg.w, pg.h)), m = document.createElement('canvas'); m.width = Math.max(1, Math.round(pg.w * k)); m.height = Math.max(1, Math.round(pg.h * k));
@@ -7236,11 +7378,8 @@ async function wordsOnPicture(i, c, boxes = []){
     const x0 = clamp(Math.floor(b.x * k), 0, m.width - 1), x1 = clamp(Math.ceil((b.x + b.w) * k), x0 + 1, m.width), y0 = clamp(Math.floor(b.y * k), 0, m.height - 1), y1 = clamp(Math.ceil((b.y + b.h) * k), y0 + 1, m.height); let lo = 255, hi = 0;
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const o = (y * m.width + x) * 4, v = (px[o] * 3 + px[o + 1] * 6 + px[o + 2]) / 10; if (v < lo) lo = v; if (v > hi) hi = v; } return hi - lo > 14; };
   const over = (b, along) => boxes.some(r => { const w = Math.min(b.x + b.w, r.x + r.w) - Math.max(b.x, r.x), h = Math.min(b.y + b.h, r.y + r.h) - Math.max(b.y, r.y), flat = along % 180 === 0; return flat ? w > b.w * .04 && h > b.h * .12 : h > b.h * .04 && w > b.w * .12; });   // (a box that only grazes a line: its characters are still there to be read)
-  // each character as the page writes it: {u, box (as seen), at, end (along the line)}
-  const glyphs = []; if (g) for (const r of g.runs) if (r.gl) { const s = !r.vert && r.fsText * r.Th < 0 ? -1 : 1, a = [r.along[0] * s, r.along[1] * s], [lo, hi] = r.vert ? [-.5, .5] : [-.22, .86], up = [r.side[0] * r.fs, r.side[1] * r.fs];
-    for (const e of r.gl) { const p = [e.at, e.at + e.adv].flatMap(t => [lo, hi].map(u => pg.vp1.convertToViewportPoint(r.p0[0] + a[0] * t + up[0] * u, r.p0[1] + a[1] * t + up[1] * u))), xs = p.map(v => v[0]), ys = p.map(v => v[1]);
-      const b = {x:Math.min(...xs), y:Math.min(...ys)}; b.w = Math.max(...xs) - b.x; b.h = Math.max(...ys) - b.y; if (e.u) glyphs.push({u:e.u, b}); } }
-  const plain = t => t.normalize('NFKC').replace(/\s/g, '');
+  const glyphs = glyphBoxes(pg, g);
+  const plain = glyphText;
   for (const it of items) {
     const way = textWay(it), flat = way % 180 === 0, v = it.v, from = way === 0 ? v.x : way === 180 ? v.x + v.w : way === 90 ? v.y : v.y + v.h, sign = way === 0 || way === 90 ? 1 : -1, len = flat ? v.w : v.h;
     const place = b => { const a = ((flat ? b.x : b.y) - from) * sign, e = ((flat ? b.x + b.w : b.y + b.h) - from) * sign; return [Math.min(a, e), Math.max(a, e)]; };
@@ -7420,7 +7559,7 @@ async function pagePlainText(i, md=false){
   const {w,h} = S.pages[i];
   const parts = [(await pdfTextIn(i, {x:0,y:0,w,h},md)).text];
   for (const a of await getAllAnns(i)) if (a.subtype === 'FreeText' && a.contents) parts.push(md ? mdLiteral(a.contents) : a.contents);
-  return parts.filter(Boolean).join(md?'\n\n':'\n');
+  return realChars(parts.filter(Boolean).join(md?'\n\n':'\n'));
 }
 async function exportPlainText(){
   const o = await toolDialog('轉存文字／Markdown', `${rangeField()}
@@ -8165,8 +8304,7 @@ function nextZoom(dir){
   const v = dir > 0 ? STEPS.find(s => s > cur + 0.5) ?? 800 : [...STEPS].reverse().find(s => s < cur - 0.5) ?? 10;
   return v / 100 * PX;
 }
-function rotate(delta){
-  const sel = selectedPages();
+function rotate(delta, sel = selectedPages()){
   return mutate(`第 ${rangeText(sel)} 頁已${delta < 0 ? '向左' : '向右'}旋轉`, doc => {
     sel.forEach(i => { const p = doc.getPage(i); p.setRotation(degrees((((p.getRotation().angle + delta) % 360) + 360) % 360)); });
   });
@@ -8207,9 +8345,7 @@ function highlightAnnot(doc, i, box, color){
 }
 async function deleteAnnot(i, id, label = '已刪除註解'){
   return mutate(label, doc => {
-    const ref = findAnnotRef(doc, i, id);
-    if (!ref) { toast('找不到此註解', 'err'); return false; }
-    removeAnnotRefs(doc, i, ref);
+    if (!deleteAnnots(doc, i, [id])) { toast('找不到此註解', 'err'); return false; }
   });
 }
 
@@ -10217,6 +10353,10 @@ const TXT_CACHE = new Map();
 const unturn = (p, deg) => { const r = deg * Math.PI / 180, c = Math.cos(r), s = Math.sin(r); return {x:p.x * c + p.y * s, y:-p.x * s + p.y * c}; };
 const returnTurn = (p, deg) => { const r = deg * Math.PI / 180, c = Math.cos(r), s = Math.sin(r); return {x:p.x * c - p.y * s, y:p.x * s + p.y * c}; };
 const CJK_RE = /[⺀-鿿豈-﫿＀-￯]/;
+/* Files printed from Chrome or Edge write 大, 文, 人, 日, 月, 金 … as the radicals that look the same (⼤ U+2F24): words with them
+   are not found, and pasted elsewhere they are not found there either. realChars: the ordinary characters, the same length */
+const RADICALS = new Map([...'⺅亻⺉刂⺋㔾⺏尣⺐尢⺒巳⺓幺⺔彑⺖忄⺘扌⺙攵⺜日⺝月⺞歺⺠民⺡氵⺣灬⺤爫⺦丬⺨犭⺭礻⺯糹⺰纟⺱罓⺹耂⺺肀⺿艹⻁虎⻂衤⻄西⻅见⻆角⻈讠⻉贝⻋车⻎辶⻐钅⻑長⻒镸⻓长⻔门⻖阝⻘青⻙韦⻚页⻛风⻜飞⻝食⻠饣⻢马⻣骨⻤鬼⻥鱼⻦鸟⻧卤⻨麦⻩黄⻪黾⻫斉⻬齐⻭歯⻮齿⻯竜⻰龙⻱龜⻲亀'.matchAll(/(.)(.)/gu)].map(m => [m[1], m[2]]));
+const realChars = t => t.replace(/[\u2e80-\u2fd5\uf900-\ufaff]/g, c => { const n = RADICALS.get(c) || c.normalize('NFKC'); return n.length === 1 ? n : c; });
 /* the text on page i, one entry per piece pdf.js reports:
    rot  - which way it reads on screen (0 / 90 / 180 / 270, clockwise); text at other angles is left out
    vert - written top to bottom (a vertical font, or characters stacked one per line)
@@ -10236,7 +10376,7 @@ function pageTextItems(i){
       if (it.type === 'endMarkedContent') { if (blk >= 0 && depth === blkAt) blk = -1; depth--; if (hide) hide--; continue; }
       if (hide || !it.str || !it.str.trim()) continue;
       const [a, b, c, d, e, f] = it.transform, fs = Math.hypot(c, d) || Math.hypot(a, b); if (!fs) continue;
-      const sty = tc.styles[it.fontName] || {}, vert = !!sty.vertical || it.dir === 'ttb', asc = sty.ascent || .88, desc = sty.descent != null ? sty.descent : -.22;
+      const sty = tc.styles[it.fontName] || {}, vert = !!sty.vertical || it.dir === 'ttb', asc = sty.ascent || .88, desc = Number.isFinite(sty.descent) ? sty.descent : -.22;   // (NaN in the fonts of files printed by a browser)
       const ux = {x:a / Math.hypot(a, b), y:b / Math.hypot(a, b)}, uy = {x:c / fs, y:d / fs}, P = (dx, dy) => ({x:e + dx, y:f + dy});
       const s0 = vp(e, f), sx = vp(e + ux.x, f + ux.y), sy = vp(e + uy.x, f + uy.y);
       const ang = Math.atan2(sx.y - s0.y, sx.x - s0.x) * 180 / Math.PI, rot = ((Math.round(ang / 90) * 90) % 360 + 360) % 360;
@@ -10716,20 +10856,32 @@ function noteDefaults(icon, pg){
   if (x + w > pg.w + 40) x = Math.max(-20, icon.x - 28 - w);
   return {x, y, w, h};
 }
+// a double-click on a highlight … opens its comment (the press before chose it, and its frame lets the pointer through)
+viewer.addEventListener('dblclick', e => {
+  if (S.tool !== 'select' || S.spaceDown || e.button !== 0 || (e.target.closest && e.target.closest('.npop,.nth,.xbar,.tsbar,.asel'))) return;
+  const pel = e.target.closest && e.target.closest('.page'), h = pel && document.elementsFromPoint(e.clientX, e.clientY).map(n => HIT_ANN.get(n)).find(a => a); if (!h || !canComment(h)) return;
+  clearTextSel(); openNoteById(+pel.dataset.i, h.id);
+});
+// a comment on a highlight …: beside it, or under it when there is no room
+function markBox(a, pg){
+  const w = 280 / PX, h = 112 / PX, x = a.x + a.w + 26; if (x + w <= pg.w + 40) return {x, y:Math.max(0, a.y - 4), w, h};
+  return {x:clamp(a.x + a.w - w, 0, Math.max(0, pg.w - w)), y:a.y + a.h + 18, w, h};
+}
 function openNotePopup(i, note){
   closeNoteDom();
   const pg = S.pages[i], el = S.els[i]; if (!el) return;
-  const box = note.popupBox ? {...note.popupBox} : noteDefaults(note.icon, pg);
+  const box = note.popupBox ? {...note.popupBox} : note.mark ? markBox(note.icon, pg) : noteDefaults(note.icon, pg);
   const call = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); call.setAttribute('class', 'ncall');
   call.innerHTML = '<polygon/>';
   const pop = document.createElement('div'); pop.className = 'npop';
   const d = note.date || new Date();
   pop.innerHTML = `<div class="nhd"><span class="nic">${NOTE_SVG}</span><button class="nau" title="換作者"></button><span class="ndt" title="${esc(zhDateTime(d))}">${esc(noteTime(d))}</span>
-      <button class="ndel" title="刪除這張便利貼">${icon('trash')}</button><button class="nx" title="關閉 (Esc)">×</button></div>
-    <div class="nbd"><textarea placeholder="輸入註解…" spellcheck="false"></textarea></div>`;
+      <button class="ndel" title="${note.mark ? '刪除留言（頁面上的標示保留）' : '刪除這張便利貼'}"${note.mark && !note.contents && !(note.replies || []).length ? ' style="display:none"' : ''}>${icon('trash')}</button><button class="nx" title="關閉 (Esc)">×</button></div>
+    <div class="nbd"><textarea placeholder="${note.mark ? '輸入留言…' : '輸入註解…'}" spellcheck="false"></textarea></div>`;
   pop.style.width = Math.round(clamp(box.w * PX, 200, 640)) + 'px';
   pop.style.height = Math.round(clamp(box.h * PX, 110, 520)) + 'px';
-  el.appendChild(call); el.appendChild(pop); el.style.zIndex = 6;
+  const th = note.id && (!note.mark || note.contents || (note.replies || []).length) ? noteThread(note) : null;
+  el.appendChild(call); el.appendChild(pop); if (th) el.appendChild(th); el.style.zIndex = 6;
   let pend = null;
   if (!note.id) {   // a new note is only an icon on screen until it gets text
     pend = document.createElement('div'); pend.className = 'npend'; pend.innerHTML = NOTE_SVG;
@@ -10737,8 +10889,8 @@ function openNotePopup(i, note){
     el.appendChild(pend);
   }
   const ta = pop.querySelector('textarea'); ta.value = note.contents || '';
-  const who = note.id ? note.author || '' : note.author || AUTHOR;   // (a note another program wrote may have no author: it stays without one until one is picked)
-  NP = {i, note, box, pop, call, pend, ta, orig:note.contents || '', moved:false, author:who, origAuthor:who};
+  const who = note.id ? note.author || (note.mark && !note.contents ? AUTHOR : '') : note.author || AUTHOR;   // (a note another program wrote may have no author: it stays without one until one is picked)
+  NP = {i, note, box, pop, call, pend, th, ta, orig:note.contents || '', moved:false, author:who, origAuthor:who, edit:null};
   paintNoteAuthor();
   positionNote();
   const ro = new ResizeObserver(() => { if (NP && NP.pop === pop) { NP.moved = NP.moved || NP.resizedOnce; NP.resizedOnce = true; positionNote(); } });
@@ -10749,7 +10901,7 @@ function openNotePopup(i, note){
     if (!NP) return;
     const {i, note} = NP;
     if (!note.id) { closeNote(false); return; }
-    closeNoteDom(); await deleteAnnot(i, note.id);
+    closeNoteDom(); if (note.mark) await dropComment(i, note.id); else await deleteAnnot(i, note.id);
   };
   ta.addEventListener('keydown', e => {
     if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); e.stopPropagation(); closeNote(true); }
@@ -10764,7 +10916,25 @@ function openNotePopup(i, note){
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
   });
   pop.addEventListener('pointerdown', e => e.stopPropagation());
-  setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 30);
+  setTimeout(() => { const t = note.toReply && th ? th.querySelector('.nrep') : ta; if (!t.isConnected) return; t.focus({preventScroll:!!th}); t.setSelectionRange(t.value.length, t.value.length);
+    if (th) { const b = th.getBoundingClientRect(), v = viewer.getBoundingClientRect(), over = b.bottom + 8 - v.bottom; if (over > 0) viewer.scrollTop += Math.min(over, Math.max(0, pop.getBoundingClientRect().top - v.top - 8)); } }, 30);   // (all of it in sight)
+}
+// under the text: the replies, each with 編輯 and 刪除, and a box for one more
+function noteThread(note){
+  const th = document.createElement('div'), l = note.replies || []; th.className = 'nth';
+  th.innerHTML = (l.length ? `<div class="nrs">${l.map(r => `<div class="nre" data-id="${esc(r.id)}"><div class="nrh"><b>${esc(r.author || '（沒有作者）')}</b><span>${esc(noteTime(pdfDate(r.mdate)))}</span><button data-re="edit" title="修改這則回覆">${icon('text')}</button><button data-re="del" title="刪除這則回覆">${icon('trash')}</button></div><div class="nrt">${esc(r.contents)}</div></div>`).join('')}</div>` : '')
+    + `<div class="nrb"><textarea class="nrep" rows="1" placeholder="回覆…" spellcheck="false"></textarea><button class="nrgo" title="加上回覆（Ctrl+Enter）" disabled>回覆</button></div>`;
+  const ta = th.querySelector('.nrep'), go = th.querySelector('.nrgo'), fit = () => { go.disabled = !ta.value.trim(); ta.style.height = 'auto'; ta.style.height = clamp(ta.scrollHeight + 2, 28, 110) + 'px'; };
+  const send = async () => { if (!NP || NP.th !== th || !ta.value.trim()) return; const {i, note} = NP; await closeNote(true); await openNoteById(i, note.id, true); };
+  ta.addEventListener('input', fit); go.onclick = send;
+  ta.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeNote(true); } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); send(); } });
+  th.addEventListener('pointerdown', e => e.stopPropagation());
+  th.addEventListener('click', async e => {
+    const b = e.target.closest('[data-re]'); if (!b || !NP || NP.th !== th) return; const id = b.closest('.nre').dataset.id, r = l.find(x => x.id === id), {i, note} = NP;
+    if (b.dataset.re === 'edit') { NP.edit = id; ta.value = r.contents; go.textContent = '更新'; th.querySelectorAll('.nre').forEach(x => x.classList.toggle('on', x.dataset.id === id)); fit(); ta.focus(); return; }
+    ta.value = ''; await closeNote(true); await deleteAnnot(i, id, '已刪除回覆'); await openNoteById(i, note.id);
+  });
+  return th;
 }
 function paintNoteAuthor(){
   const b = NP && NP.pop.querySelector('.nau'); if (!b) return;
@@ -10800,29 +10970,31 @@ function positionNote(){
   call.setAttribute('width', W); call.setAttribute('height', H); call.setAttribute('viewBox', `0 0 ${W} ${H}`);
   const cx = (note.icon.x + note.icon.w / 2) * sc, cy = (note.icon.y + note.icon.h / 2) * sc;
   const pl = box.x * sc, pt = box.y * sc, pw = pop.offsetWidth;
-  const ex = pl + pw / 2 < cx ? pl + pw - 2 : pl + 2;
-  call.querySelector('polygon').setAttribute('points', `${cx},${cy} ${ex},${pt + 14} ${ex},${pt + 46}`);
+  const ex = pl + pw / 2 < cx ? pl + pw - 2 : pl + 2, under = cx > pl && cx < pl + pw && pt > cy, ux = clamp(cx - 12, pl + 6, Math.max(pl + 6, pl + pw - 30));
+  call.querySelector('polygon').setAttribute('points', under ? `${cx},${cy} ${ux},${pt + 2} ${ux + 24},${pt + 2}` : `${cx},${cy} ${ex},${pt + 14} ${ex},${pt + 46}`);
+  if (NP.th) Object.assign(NP.th.style, {left:pop.style.left, top:`calc(${pop.style.top} + ${pop.offsetHeight - 1}px)`, width:pw + 'px'});
 }
 function closeNoteDom(){
   if (!NP) return;
   NP.ro && NP.ro.disconnect();
   if (ctx.querySelector('#nauOther')) hideCtx();   // its author list goes with it
-  NP.pop.remove(); NP.call.remove(); NP.pend && NP.pend.remove();
+  NP.pop.remove(); NP.call.remove(); NP.pend && NP.pend.remove(); NP.th && NP.th.remove();
   if (S.els[NP.i]) S.els[NP.i].style.zIndex = '';
   NP = null;
 }
 function closeNote(save = true){
   if (!NP) return noteSaving;
-  const {i, note, ta, orig, moved, pop, author, origAuthor} = NP;
+  const {i, note, ta, orig, moved, pop, author, origAuthor, th, edit} = NP, typed = th ? th.querySelector('.nrep').value.trim() : '', was = edit && (note.replies || []).find(r => r.id === edit);
+  const reply = typed && !(was && was.contents.trim() === typed) ? {id:edit, text:typed} : null;   // (one typed and not sent is kept too)
   const text = ta.value, box = {...NP.box, w:pop.offsetWidth / PX, h:pop.offsetHeight / PX};
   closeNoteDom();
   if (!save) return noteSaving;
   if (!note.id) { if (text.trim()) noteSaving = createNote(i, note.icon, text, box, {author}); }
-  else if (text !== orig || moved || author !== origAuthor) noteSaving = updateNote(i, note.id, text, box, author !== origAuthor ? author : undefined);
+  else { const own = text !== orig || (moved && (!note.mark || text.trim())) || (author !== origAuthor); if (own || reply) noteSaving = updateNote(i, note.id, own ? text : null, box, author !== origAuthor || (own && note.mark && !note.author) ? author : undefined, reply, note.mark); }
   return noteSaving;
 }
 document.addEventListener('pointerdown', e => {
-  if (!NP || NP.pop.contains(e.target) || (e.target.closest && e.target.closest('.annhit.txt, #ctx'))) return;
+  if (!NP || NP.pop.contains(e.target) || (e.target.closest && e.target.closest('.annhit.txt, .nth, .cmk, #ctx'))) return;
   if (e.button === 2 && viewer.contains(e.target)) return;   // the document's right-click closes it itself (backToSelect, the note menu)
   closeNote(true);
 }, true);
@@ -10847,10 +11019,18 @@ function findAnnotRef(doc, i, id){
   for (let k = 0; k < annots.size(); k++) { const r = annots.get(k); if (r instanceof PDFRef && r.objectNumber === num) return r; }
   return null;
 }
-async function updateNote(i, id, text, box, author){   // author: only when it changed
-  await mutate('已更新註解', doc => {
+async function updateNote(i, id, text, box, author, reply, mark){   // author: only when it changed; text null: only the reply ({id: the one changed, or null: a new one, text})
+  await mutate(text == null ? reply.id ? '已更新回覆' : '已新增回覆' : mark ? text.trim() ? '已更新留言' : '已刪除留言' : '已更新註解', doc => {
     const ref = findAnnotRef(doc, i, id); if (!ref) { toast('找不到此註解', 'err'); return false; }
     const dict = doc.context.lookup(ref, PDFDict);
+    if (reply) {
+      const old = reply.id && findAnnotRef(doc, i, reply.id), now = nowStr();
+      if (old) { const d = doc.context.lookup(old, PDFDict); d.set(N_('Contents'), PDFHexString.fromText(reply.text)); d.set(N_('M'), now); d.delete(N_('RC')); }
+      else addAnnot(doc, i, {Type:'Annot', Subtype:'Text', Rect:dict.lookup(N_('Rect')), Contents:PDFHexString.fromText(reply.text), ...(AUTHOR ? {T:PDFHexString.fromText(AUTHOR)} : {}), M:now, CreationDate:now, Name:'Comment', Subj:PDFHexString.fromText('回覆'), C:[1, .92, .23], F:30, Open:false, IRT:ref, RT:'R'});   // (F 30: hidden on the page and on paper, as other programs write a reply)
+      if (text == null) return;
+    }
+    dict.delete(N_('RC'));   // (the same text with styles, which another program would show in its place)
+    if (mark && !text.trim()) { dict.delete(N_('Contents')); dropPopup(doc, i, ref); return; }
     dict.set(PDFName.of('Contents'), PDFHexString.fromText(text)); dict.set(PDFName.of('M'), nowStr());
     if (author != null) dict.set(PDFName.of('T'), PDFHexString.fromText(author));
     const pref = dict.get(PDFName.of('Popup'));
@@ -10858,11 +11038,15 @@ async function updateNote(i, id, text, box, author){   // author: only when it c
     else addPopupAnnot(doc, i, ref, box);
   });
 }
-async function openNoteById(i, id){
+async function openNoteById(i, id, toReply = false){
   await noteSaving;
   const a = (await getAnns(i)).find(x => x.id === id); if (!a) return;
-  openNotePopup(i, {id:a.id, icon:{x:a.x, y:a.y, w:a.w, h:a.h}, contents:a.contents, author:a.author, date:pdfDate(a.mdate), popupBox:a.popupBox});
+  const mark = a.subtype !== 'Text', q = mark && a.quads && a.quads.length ? a.quads.reduce((p, r) => r.x + r.w > p.x + p.w ? r : p) : a; if (mark) { deselectAnnot(); hideTip(); }
+  openNotePopup(i, {id:a.id, icon:{x:q.x, y:q.y, w:q.w, h:q.h}, contents:a.contents, author:a.author, date:mark && !a.contents ? new Date() : pdfDate(a.mdate), popupBox:!mark || a.contents ? a.popupBox : null, mark, toReply, replies:repliesTo(await getAllAnns(i), id)});
 }
+// the comment of a mark, with its replies: gone, the mark stays
+const dropPopup = (doc, i, ref) => { const l = doc.getPage(i).node.lookupMaybe(N_('Annots'), PDFArray), d = doc.context.lookup(ref, PDFDict); d.delete(N_('Popup')); if (l) for (let k = l.size() - 1; k >= 0; k--) { const p = doc.context.lookup(l.get(k)), par = p instanceof PDFDict && subOf(p) === 'Popup' && p.get(N_('Parent')); if (par instanceof PDFRef && par.objectNumber === ref.objectNumber) l.remove(k); } };
+const dropComment = (i, id) => mutate('已刪除留言', doc => { const ref = findAnnotRef(doc, i, id); if (!ref) { toast('找不到此註解', 'err'); return false; } answersOf(doc, i, [ref]).forEach(r => removeAnnotRefs(doc, i, r)); const d = doc.context.lookup(ref, PDFDict); d.delete(N_('Contents')); d.delete(N_('RC')); dropPopup(doc, i, ref); });
 function newNoteAt(i, x, y){
   const pg = S.pages[i];
   const icon = {x:clamp(x - 10, 0, pg.w - 20), y:clamp(y - 10, 0, pg.h - 20), w:20, h:20};
@@ -11579,6 +11763,12 @@ function selectionQuads(chars, a, b){
   }
   return runs.map(r => r.q);
 }
+function textMarkIn(doc, i, quads, t){
+  const st = STYLES[t], def = DRAW_TOOLS[t], {b, ops, res} = markupGeom(def.sub, quads, st), g = visToPdf(i, b);
+  addAnnot(doc, i, {...baseDict(def.sub, def.label.replace('工具', ''), st, {QuadPoints:quads.flatMap(q => toPdfPts(i, q))}), Rect:g.rect, AP:{N:formAP(doc, ops, b.w, b.h, g.rot, res)}});
+}
+// the corners of a box as its text reads: top left, top right, bottom left, bottom right of its letters
+const quadOf = ({x, y, w, h}, way) => { const a = {x, y}, b = {x:x + w, y}, c = {x, y:y + h}, d = {x:x + w, y:y + h}; return way === 0 ? [a, b, c, d] : way === 90 ? [b, d, a, c] : way === 180 ? [d, c, b, a] : [c, a, d, b]; };
 async function createTextMark(i, quads, t){
   const st = STYLES[t], def = DRAW_TOOLS[t], {b, ops, res} = markupGeom(def.sub, quads, st);
   const qp = quads.flatMap(q => toPdfPts(i, q));
@@ -11656,6 +11846,17 @@ async function eraseInk(i, path, radius){
       });
     }
   }, {fromPen:true});
+}
+// the annotations of page i that answer these (and those that answer them)
+function answersOf(doc, i, refs){
+  const l = doc.getPage(i).node.lookupMaybe(N_('Annots'), PDFArray), have = new Set(refs.map(r => r.objectNumber)), out = []; if (!l) return out;
+  const all = l.asArray().filter(r => r instanceof PDFRef && !have.has(r.objectNumber)).map(r => { const d = doc.context.lookup(r), t = d instanceof PDFDict ? d.get(N_('IRT')) : null; return {r, to:t instanceof PDFRef ? t.objectNumber : null}; }).filter(x => x.to != null);
+  for (let more = true; more;) { more = false; for (const x of all) if (!have.has(x.r.objectNumber) && have.has(x.to)) { have.add(x.r.objectNumber); out.push(x.r); more = true; } }
+  return out;
+}
+// annotations deleted by the person: with their replies
+function deleteAnnots(doc, i, ids){
+  const refs = ids.map(id => findAnnotRef(doc, i, id)).filter(Boolean); [...answersOf(doc, i, refs), ...refs].forEach(r => removeAnnotRefs(doc, i, r)); return refs.length;
 }
 function removeAnnotRefs(doc, i, ref){
   const annots = doc.getPage(i).node.lookupMaybe(PDFName.of('Annots'), PDFArray); if (!annots) return;
@@ -11977,7 +12178,7 @@ function showToolMenu(btn, which){
   const m = $('#toolMenu');
   if (m.style.display === 'block' && m.dataset.w === which) { m.style.display = 'none'; return; }
   m.dataset.w = which;
-  m.innerHTML = TOOL_MENUS[which].map(t => `<button data-t="${t}" class="${S.tool === t ? 'on' : ''}">${icon(toolIcon(t))}${toolLabel(t)}${t === 'polyline' || t === 'polygon' ? '<small>點選各點，雙擊完成</small>' : ''}</button>`).join('');
+  m.innerHTML = TOOL_MENUS[which].map(t => `<button data-t="${t}" class="${S.tool === t ? 'on' : ''}">${icon(toolIcon(t))}${toolLabel(t)}${t === 'polyline' || t === 'polygon' ? '<small>點選各點，雙擊完成</small>' : ''}${toolKey(t) ? `<kbd>${esc(toolKey(t))}</kbd>` : ''}</button>`).join('');
   const r = btn.getBoundingClientRect(); m.style.display = 'block';
   m.style.left = Math.min(r.left, innerWidth - m.offsetWidth - 8) + 'px'; m.style.top = (r.bottom + 2) + 'px';
   m.onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; m.style.display = 'none'; setTool(b.dataset.t); };
@@ -12355,15 +12556,15 @@ function textBoxes({C, lo, hi}){
   }
   return out;
 }
-function textOfSel({C, lo, hi}){
-  let t = '';
-  for (let k = lo; k < hi; k++) {
-    const c = C[k], p = k > lo && C[k - 1];
-    if (p && p.it !== c.it) { if (!sameRow(p.it, c.it) || c.it.a0 < p.it.a0) t = t.trimEnd() + '\n'; else if (c.it.a0 - p.it.a1 > c.it.fs * .2 && !/\s$/.test(t) && c.ch.trim()) t += ' '; }
-    t += c.ch;
-  }
-  return t.trim();
+// a table in the selection is copied with a Tab between its columns (tables.mjs): the cells by the lines drawn on the page
+const TABLES = new WeakMap();   // the page's characters → promise of the cell each one is in
+function tableCells(i, C){
+  if (TABLES.has(C)) return TABLES.get(C); const pg = S.pages[i];
+  // (a scan with text over it: its lines are in the picture, which is not decoded for this)
+  const p = detectImages(i).then(l => l.reduce((s, b) => s + b.w * b.h, 0) > pg.w * pg.h * .5 ? [] : pg.page.getOperatorList({annotationMode:pdfjsLib.AnnotationMode.DISABLE}).then(ops => gridsOf(rulesOf(ops, pg.vp1.transform, pdfjsLib)))).catch(() => []).then(g => cellsOf(C, g, pg.w, pg.h));
+  TABLES.set(C, p); return p;
 }
+const textOfSel = async s => { const o = selectionText(s.C, await tableCells(s.i, s.C), s.lo, s.hi); return {...o, t:realChars(o.t)}; };
 function clearTextSel(){ if (!TS) return; TS = null; $$('.tsel,.tsbar').forEach(d => d.remove()); }
 function paintTextSel(bar = true){
   $$('.tsel,.tsbar').forEach(d => d.remove()); const s = textSel(), el = s && S.els[s.i], ovl = el && el.querySelector('.ovl'); if (!ovl) return;
@@ -12376,16 +12577,17 @@ function paintTextSel(bar = true){
   ovl.appendChild(d); const h = d.offsetHeight / S.scale, w = d.offsetWidth / S.scale, y = y1 + 6 / S.scale;   // (below the text; above it at the foot of the page)
   d.style.left = clamp(x0, 0, Math.max(0, pg.w - w)) / pg.w * 100 + '%'; d.style.top = (y + h <= pg.h ? y : Math.max(0, y0 - h - 6 / S.scale)) / pg.h * 100 + '%';
 }
-const TS_DO = [['copy', '複製', 'copy', '複製選取的文字（Ctrl+C）'], ['hlText', '高亮', 'hlText', '把選取的文字畫上螢光'], ['underline', '底線', 'underline', '在選取的文字加底線'], ['strike', '刪除線', 'strike', '在選取的文字加刪除線']];
+const TS_DO = [['copy', '複製', 'copy', '複製選取的文字（Ctrl+C）'], ['hlText', '高亮', 'hlText', '把選取的文字畫上螢光'], ['underline', '底線', 'underline', '在選取的文字加底線'], ['strike', '刪除線', 'strike', '在選取的文字加刪除線'], ['note', '留言', 'note', '把選取的文字畫上螢光，並加上留言']];
 async function copyTextSel(more = ''){
-  const s = textSel(), t = s && textOfSel(s); if (!t) { toast('沒有可以複製的文字', 'err'); return; }
-  try { await navigator.clipboard.writeText(t); toast(`已複製 ${[...t.replace(/\s/g, '')].length} 個字${more}`, more ? 'long' : undefined); } catch (_) { toast('無法複製，請再試一次', 'err'); }
+  const s = textSel(), o = s && await textOfSel(s), t = o && o.t; if (!t) { toast('沒有可以複製的文字', 'err'); return; }
+  const n = [...t.replace(/\s/g, '')].length, tab = o.rows ? `${o.rows} 列 × ${o.cols} 欄` : '';
+  try { await navigator.clipboard.writeText(t); toast((tab && o.all ? `已複製表格（${tab}），可以直接貼到 Excel` : `已複製 ${n} 個字${tab ? `，其中的表格（${tab}）可以直接貼到 Excel` : ''}`) + more, more || tab ? 'long' : undefined); } catch (_) { toast('無法複製，請再試一次', 'err'); }
 }
 async function doTextSel(k){
   const s = textSel(); if (!s) return; if (k === 'copy') { await copyTextSel(); return; }
-  // the corners as the text reads: top left, top right, bottom left, bottom right of its letters
-  const quads = textBoxes(s).map(({x, y, w, h, way}) => { const a = {x, y}, b = {x:x + w, y}, c = {x, y:y + h}, d = {x:x + w, y:y + h}; return way === 0 ? [a, b, c, d] : way === 90 ? [b, d, a, c] : way === 180 ? [d, c, b, a] : [c, a, d, b]; });
-  clearTextSel(); await createTextMark(s.i, quads, k);
+  const quads = textBoxes(s).map(b => quadOf(b, b.way));
+  clearTextSel(); if (k !== 'note') { await createTextMark(s.i, quads, k); return; }
+  const was = new Set((await getAnns(s.i)).map(a => a.id)); await createTextMark(s.i, quads, 'hlText'); const a = (await getAnns(s.i)).find(a => a.subtype === 'Highlight' && !was.has(a.id)); if (a) await openNoteById(s.i, a.id);
 }
 function showTextSelMenu(e){ showEntries(e, '選取的文字', [[{label:'複製文字', ic:'copy', kb:'Ctrl+C', run:() => doTextSel('copy')}], TS_DO.slice(1).map(([k, t, ic]) => ({label:t, ic, run:() => doTextSel(k)}))]); }
 // a press on a character: true when it is one (its page's characters are read by then: the pointer was over the page)
@@ -12434,6 +12636,21 @@ function textHover(e){
   const set = C => { if (job !== TS_HOV || S.els[i] !== pel) return; pel.classList.toggle('ontext', !!own && S.tool === 'select' && charAt(C, pagePointXY(i, x, y), 1) >= 0); };
   const C = charsNow(i); if (C) set(C); else textChars(i).then(set);
 }
+/* a drag over a scan with the 選取 tool: there is no text to select, and it says why — with the ways to get it (〔✕〕: not said
+   again in this document) */
+const SCAN_ASKED = new WeakSet(); let SCAN_ASK = null;
+const closeScanAsk = () => { if (SCAN_ASK) { SCAN_ASK.remove(); SCAN_ASK = null; } };
+async function scanAsk(i, box){
+  closeScanAsk(); const d = activeDoc(), ver = S.version, pg = S.pages[i]; if (!d || SCAN_ASKED.has(d)) return;
+  const C = await textChars(i); if (C.length) return; const im = await detectImages(i).catch(() => []); if (ver !== S.version || S.tool !== 'select' || !S.els[i] || MS || AS) return;
+  if (!im.some(b => Math.min(b.x + b.w, box.x + box.w) - Math.max(b.x, box.x) > box.w * .5 && Math.min(b.y + b.h, box.y + box.h) - Math.max(b.y, box.y) > box.h * .5)) return;
+  const el = document.createElement('div'); el.className = 'scanask'; SCAN_ASK = el;
+  el.innerHTML = `<span>這一頁是掃描的圖片，沒有可以選取的文字。</span><button data-sa="read">${icon('ocr')}辨識框到的文字</button><button data-sa="all">整份轉成可選取的文字…</button><button data-sa="no" title="關閉（這份文件不再提示）">✕</button>`;
+  el.addEventListener('pointerdown', e => e.stopPropagation()); el.addEventListener('click', e => { const b = e.target.closest('[data-sa]'); e.stopPropagation(); if (!b) return; closeScanAsk(); if (b.dataset.sa === 'read') readRegion(i, box); else if (b.dataset.sa === 'all') showSearchable(); else SCAN_ASKED.add(d); });
+  S.els[i].querySelector('.ovl').appendChild(el); const w = el.offsetWidth / S.scale, h = el.offsetHeight / S.scale, y = box.y + box.h + 6 / S.scale;
+  el.style.left = clamp(box.x, 0, Math.max(0, pg.w - w)) / pg.w * 100 + '%'; el.style.top = (y + h <= pg.h ? y : Math.max(0, box.y - h - 6 / S.scale)) / pg.h * 100 + '%';
+}
+document.addEventListener('pointerdown', e => { if (SCAN_ASK && !SCAN_ASK.contains(e.target)) closeScanAsk(); }, true);
 // a box dragged over empty space with the select tool (add: keep what was selected)
 function startMarquee(i, e, add, at = null){
   const pg = S.pages[i], p0 = at || pagePoint(i, e);
@@ -12454,6 +12671,7 @@ function startMarquee(i, e, add, at = null){
       return movableAnn(a) && x1 >= x0 && y1 >= y0 && x0 >= box.x - .5 && y0 >= box.y - .5 && x1 <= box.x + box.w + .5 && y1 <= box.y + box.h + .5;
     });
     if (S.tool === 'select' && S.els[i]) setMulti(i, withGroups(i, await getAnns(i), [...base, ...inside]));
+    if (!base.length && !inside.length && box.w > 12 && box.h > 6) scanAsk(i, box);
   };
   window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
 }
@@ -12545,7 +12763,7 @@ async function deleteMulti(){
   if (!MS || MS_DEL) return;
   const {i, items} = MS; MS_DEL = true;
   try {
-    const ok = await mutate(`已刪除 ${items.length} 個物件`, doc => { items.forEach(a => { const ref = findAnnotRef(doc, i, a.id); if (ref) removeAnnotRefs(doc, i, ref); }); });
+    const ok = await mutate(`已刪除 ${items.length} 個物件`, doc => { deleteAnnots(doc, i, items.map(a => a.id)); });
     if (ok && MS && MS.items === items) clearMulti();   // (declined: the group stays selected)
   } finally { MS_DEL = false; }
 }
@@ -12568,6 +12786,8 @@ function selectAnnot(i, a){
   const bar = document.createElement('div'); bar.className = 'xbar abar';
   const snip = a.contents && a.subtype !== 'Stamp' ? `：${esc(a.contents.slice(0, 24))}${a.contents.length > 24 ? '…' : ''}` : '';
   bar.innerHTML = `<span class="dim">${esc(a.label)}${snip}</span>${movable ? `<span class="dim hintk">拖曳移動${resizable ? '・把手調整大小' : ''}</span>` : ''}${a.subtype === 'FreeText' ? '<button data-x="edit">✎ 編輯文字</button>' : ''}${a.sig ? '' : zButtons()}${copyableAnn(a) ? '<button data-x="copy" title="複製 (Ctrl+C)，到任何頁面或其他分頁按 Ctrl+V 貼上">⧉ 複製</button>' : ''}<button data-x="del">🗑 刪除 (Del)</button>`;
+  if (canComment(a)) bar.querySelector('[data-x="del"]').insertAdjacentHTML('beforebegin', `<button data-x="note" title="${a.contents ? '看留言、回覆' : '在這裡加上留言'}（也可以點兩下）">💬 留言</button>`);
+  if (canComment(a)) el.addEventListener('dblclick', e => { e.stopPropagation(); openNoteById(i, a.id); });
   if (a.subtype === 'FreeText') el.addEventListener('dblclick', e => { e.stopPropagation(); const k = AS.i; deselectAnnot(); editTextBox(k, a); });
   ovl.appendChild(el); ovl.appendChild(bar); S.els[i].style.zIndex = 4;
   AS = {i, a, box:{x:a.x, y:a.y, w:a.w, h:a.h}, el, bar, movable, resizable, keep:a.subtype === 'Stamp'};
@@ -12584,6 +12804,7 @@ function selectAnnot(i, a){
     if (e.target.closest('[data-x="del"]')) deleteSelected();
     if (e.target.closest('[data-x="copy"]')) { if (a.subtype === 'Text') copyNote(i, a); else copyObjects(i, [a]); }
     if (e.target.closest('[data-x="edit"]')) { deselectAnnot(); editTextBox(i, a); }
+    if (e.target.closest('[data-x="note"]')) { openNoteById(i, a.id); return; }
     const z = e.target.closest('[data-x^="z-"]'); if (z) stackObj(i, a.id, Z_HOW[z.dataset.x]);
   });
   drawASel();
@@ -15203,7 +15424,7 @@ async function editReadRegion() {
 
 async function copyOcr(){
   const ta = OCR.panel && OCR.panel.querySelector('.ocr-tx'); if (!ta) return;
-  const t = ta.value; if (!t.trim()) { toast('沒有可以複製的文字', 'err'); return; }
+  const t = realChars(ta.value); if (!t.trim()) { toast('沒有可以複製的文字', 'err'); return; }
   try { await navigator.clipboard.writeText(t); }
   catch (_) { ta.focus(); ta.select(); document.execCommand('copy'); }
   toast(`已複製 ${[...t.replace(/\s/g, '')].length} 個字`);
@@ -15551,23 +15772,34 @@ function makeZip(files){
 const AN = {q:'', type:'', author:'', sort:'page', rows:null};
 const MARKUP_SUBS = new Set(['Highlight', 'Underline', 'StrikeOut', 'Squiggly']);
 const anTime = d => d ? `${d.getFullYear()}/${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}` : '';
+// the words of a highlight's boxes as one text: a line can be in many pieces, with nothing between them; a space only where
+// there is a gap on the line, or between two words of a language that has them
+function joinMarked(parts){
+  return parts.reduce((s, {q, t}, k) => {
+    if (!k) return t;
+    const p = parts[k - 1].q, h = Math.min(p.h, q.h), w = Math.min(p.w, q.w), row = Math.abs(p.y + p.h / 2 - q.y - q.h / 2) < h * .4, col = Math.abs(p.x + p.w / 2 - q.x - q.w / 2) < w * .4;
+    const gap = row ? q.x - p.x - p.w > h * .25 : col && (CJK_RE.test(s.slice(-1)) || CJK_RE.test(t[0])) ? false : !(CJK_RE.test(s.slice(-1)) && CJK_RE.test(t[0]));
+    return s + (gap ? ' ' : '') + t;
+  }, '');
+}
 // all the annotations, in page order with each reply right after what it answers: [{i, a, kind, author, date, marked, text, depth}]
 async function annListRows(){
   const all = [];
-  for (let i = 0; i < S.pages.length; i++) for (const a of await getAnns(i)) {
+  for (let i = 0; i < S.pages.length; i++) { const shown = await getAnns(i), every = shown.length ? await getAllAnns(i) : [], re = shown.flatMap(a => repliesTo(every, a.id));
+   for (const a of [...new Set([...shown, ...re])]) {   // (a reply is hidden on the page)
     let marked = '';
     if (MARKUP_SUBS.has(a.subtype) && a.quads) {
       const parts = [];
-      for (const q of a.quads) parts.push((await pickTextIn(i, q).catch(() => [])).map(t => t.str).join(''));
-      marked = parts.join(' ').replace(/\s+/g, ' ').trim();
+      for (const q of a.quads) parts.push({q, t:realChars((await pickTextIn(i, q).catch(() => [])).map(t => t.str).join(''))});
+      marked = joinMarked(parts.filter(p => p.t)).replace(/\s+/g, ' ').trim();
     }
-    all.push({i, a, kind:a.kind, author:a.author || '', date:pdfDate(a.mdate), marked, text:a.contents || '', depth:0});
-  }
+    all.push({i, a, kind:a.irt && !a.group ? '回覆' : a.kind, author:a.author || '', date:pdfDate(a.mdate), marked, text:a.contents || '', depth:0});
+  } }
   const byId = new Map(all.map(r => [r.a.id, r])), kids = new Map();
   all.forEach(r => { if (r.a.irt && byId.has(r.a.irt) && r.a.irt !== r.a.id) { if (!kids.has(r.a.irt)) kids.set(r.a.irt, []); kids.get(r.a.irt).push(r); } });
   const out = [], seen = new Set();
-  const put = (r, depth) => { if (seen.has(r)) return; seen.add(r); r.depth = depth; out.push(r);
-    (kids.get(r.a.id) || []).sort((x, y) => (x.date || 0) - (y.date || 0)).forEach(k => put(k, depth + 1)); };
+  const put = (r, depth, root = r) => { if (seen.has(r)) return; seen.add(r); r.depth = depth; r.root = root; out.push(r);
+    (kids.get(r.a.id) || []).sort((x, y) => (x.date || 0) - (y.date || 0)).forEach(k => put(k, depth + 1, root)); };
   all.forEach(r => { if (!(r.a.irt && byId.has(r.a.irt))) put(r, 0); });
   all.forEach(r => put(r, 0));   // (a loop of replies: still listed)
   return out;
@@ -15592,11 +15824,11 @@ async function buildAnnsPanel(){
     panel.innerHTML = `<div class="an-head"><input id="anQ" type="search" placeholder="搜尋註解內容、作者、標示的文字…">
       <div class="an-row"><select id="anType" title="只列出這種註解"></select><select id="anAuthor" title="只列出這位作者的註解"></select></div>
       <div class="an-row"><select id="anSort" title="排列順序"><option value="page">依頁碼</option><option value="time">依時間（新到舊）</option></select>
-      <span class="an-count"></span><button class="mini" data-an="export" title="把清單上的註解匯出成文字檔、表格（Excel）或摘要 PDF">匯出 ▾</button></div></div><div class="an-list"></div>`;
+      <span class="an-count"></span><button class="mini" data-an="del" title="一次刪除清單上的註解（可以選種類）">刪除…</button><button class="mini" data-an="export" title="把清單上的註解匯出成文字檔、表格（Excel）或摘要 PDF">匯出 ▾</button></div></div><div class="an-list"></div>`;
     const q = panel.querySelector('#anQ'); q.value = AN.q;
     q.oninput = () => { AN.q = q.value; drawAnnList(); };
     ['Type', 'Author', 'Sort'].forEach(k => { panel.querySelector('#an' + k).onchange = e => { AN[k.toLowerCase()] = e.target.value; drawAnnList(); }; });
-    panel.querySelector('[data-an="export"]').onclick = e => annExportMenu(e.currentTarget);
+    panel.querySelector('[data-an="export"]').onclick = e => annExportMenu(e.currentTarget); panel.querySelector('[data-an="del"]').onclick = () => annDeleteMany();
   }
   // the kinds and authors there are (a choice no longer there: all)
   const opts = (sel, first, list, key) => { if (!list.some(([v]) => v === AN[key])) AN[key] = '';
@@ -15625,12 +15857,28 @@ function drawAnnList(){
       list.querySelectorAll('.annitem.on').forEach(x => x.classList.remove('on')); d.classList.add('on');
       scrollToPage(i); setTool('select');
       await new Promise(res => requestAnimationFrame(res));
-      const b = (await getAnns(i)).find(x => x.id === a.id);
+      const o = r.root.a, b = (await getAnns(i)).find(x => x.id === o.id);
       if (b && S.els[i] && S.pdf) selectAnnot(i, b);
-      if (a.subtype === 'Text') openNoteById(i, a.id);
+      if (o.subtype === 'Text' || (canComment(o) && (o.contents || r !== r.root))) openNoteById(i, o.id);   // (a reply: with what it answers)
     };
     list.appendChild(d);
   });
+}
+// 刪除…: what the list shows, by kind — comments and marks ticked; what is content or a signature only when asked for
+async function annDeleteMany(){
+  if (!AN.rows || !S.pdf) return; if (NP) { await closeNote(true); await buildAnnsPanel(); }
+  const rows = annShown(AN.rows).filter(r => !r.a.sig), own = new Set(rows.map(r => r.a.id)), roots = rows.filter(r => !(r.root !== r && own.has(r.root.a.id))), kinds = new Map(), note = annFilterNote(), ver = S.version;
+  if (!roots.length) { toast('清單上沒有可以刪除的註解', 'err'); return; }
+  roots.forEach(r => { if (!kinds.has(r.kind)) kinds.set(r.kind, []); kinds.get(r.kind).push(r); });
+  const ON = new Set(['便利貼', '回覆', '高亮', '底線', '刪除線', '波浪線', '畫筆']), re = l => AN.rows.filter(r => r.root !== r && l.includes(r.root)).length, body = document.createElement('div'); body.className = 'an-del';
+  body.innerHTML = `${note ? `<div class="note">只會刪除清單上篩選出來的註解（${esc(note)}）。要刪除全部，請先清除篩選條件。</div>` : ''}<div>要刪除哪些？</div>
+    ${[...kinds].map(([k, l], n) => `<label><input type="checkbox" data-k="${n}"${ON.has(k) ? ' checked' : ''}><span>${esc(k)}</span><b>${l.length} 個${re(l) ? `（連同 ${re(l)} 則回覆）` : ''}</b></label>`).join('')}
+    <div class="note">刪除後按「復原」可以全部找回來。</div>`;
+  const list = () => [...kinds.values()].filter((_, n) => body.querySelector(`[data-k="${n}"]`).checked).flat();
+  const paint = () => { const b = $('#modal .mf .primary') || [...$$('#modal .mf button')].pop(), n = list().length; if (b) { b.textContent = `刪除 ${n} 個`; b.disabled = !n; } };
+  body.onchange = paint;
+  const ok = await openModal({title:'刪除註解', body, onOpen:paint, buttons:[{label:'取消', value:null}, {label:'刪除', value:'go', primary:true}]}), l = ok ? list() : []; if (!l.length || ver !== S.version) return;
+  await mutate(`已刪除 ${l.length} 個註解`, doc => { const by = new Map(); l.forEach(r => { if (!by.has(r.i)) by.set(r.i, []); by.get(r.i).push(r.a.id); }); let n = 0; by.forEach((ids, i) => { n += deleteAnnots(doc, i, ids); }); if (!n) { toast('找不到要刪除的註解', 'err'); return false; } });
 }
 function annExportMenu(btn){
   const box = $('#toolMenu');
@@ -16404,7 +16652,7 @@ async function toggleObjHidden(oid){
 async function deleteObjs(oids){
   const lm = await layerModel(), list = oids.map(x => lm.byId.get(x)).filter(Boolean); if (!list.length) return;
   if (onLocked(lm, list)) { toast('這個圖層已鎖定，解鎖後才能隱藏或刪除它的物件', 'err'); return; }
-  await layerEdit('已刪除', doc => { list.forEach(o => { const ref = findAnnotRef(doc, o.i, o.id); if (ref) removeAnnotRefs(doc, o.i, ref); }); });
+  await layerEdit('已刪除', doc => { list.forEach(o => deleteAnnots(doc, o.i, [o.id])); });
 }
 async function gotoObj(oid){
   const lm = await layerModel(), o = lm.byId.get(oid); if (!o) return;
@@ -17043,6 +17291,7 @@ function findLines(i){
 }
 // the text as compared, the same length as the original: full-width letters as half-width (全形＝半形), lower case
 function normFind(t, o){
+  t = realChars(t);
   if (o.width) t = t.replace(/[！-～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/　/g, ' ');
   return o.case ? t : t.replace(/\p{Lu}/gu, c => { const l = c.toLowerCase(); return l.length === c.length ? l : c; });
 }
@@ -17172,7 +17421,7 @@ const hitCtx = (h, before, after) => { const s = h.cs ?? h.s, e = h.ce ?? h.e, a
 const hitHidden = async h => { for (const p of h.parts || [h]) if (await lineHidden(h.i, p.line)) return true; return false; };
 async function searchDoc(){
   const seq = ++FIND.seq, o = {...FIND.opts}, q = FIND.q, before = FIND.hits[FIND.cur] || FIND.keep; FIND.keep = null;
-  if (!S.pdf || !q) { FIND.hits = []; FIND.cur = -1; FIND.done = ''; paintFind(); buildFindPanel(); return; }
+  paintScanNote(); if (!S.pdf || !q) { FIND.hits = []; FIND.cur = -1; FIND.done = ''; paintFind(); buildFindPanel(); return; }
   setFindLabel('搜尋中…');
   const nq = normFind(q, o), hits = [], scans = [];
   const look = (i, lines) => { lines.forEach((ln, li) => {
@@ -17199,6 +17448,7 @@ async function searchDoc(){
   FIND.cur = !FIND.hits.length ? -1 : same >= 0 ? same : next >= 0 ? next : Math.max(0, FIND.hits.findIndex(h => h.i >= S.current));
   paintFind(); buildFindPanel();
   if (FIND.cur >= 0 && same < 0) showHit(FIND.cur);
+  if (!o.scans && scans.length) unreadScans(scans, seq);
   if (!o.scans || !scans.length) return;
   FIND.scanSeq = seq; FIND.stopOcr = false; FIND.tailNote = '';
   const sb = $('#findBar [data-fa="stopocr"]'); if (sb) { sb.disabled = false; sb.textContent = '停止辨識'; }
@@ -17505,6 +17755,74 @@ async function replaceCurrent(){
   FIND.after = {i:h.i, li:h.li, s:h.s + (h.parts ? 1 : repl.length), base:it ? it.base : null, rot:it ? it.rot : 0};
   if (!(await replaceHits([h], repl))) FIND.after = null;
 }
+/* 標示 ▾: all the matches at once, one undo step — highlighted, underlined, struck out, or marked for 塗黑. A mark stands on
+   the characters as the page writes them; where these cannot be told (words read from a picture, a font without a list of
+   its characters) a mark for 塗黑 is made wider, so that nothing of the word is left out */
+function findMarkMenu(btn){
+  const box = $('#toolMenu'); if (box.style.display === 'block' && box.dataset.w === 'fmark') { box.style.display = 'none'; return; }
+  if (!FIND.hits.length) { toast(FIND.q ? '沒有找到可以標示的地方' : '請先輸入要找的字', 'err'); return; }
+  box.dataset.w = 'fmark'; box.innerHTML = [['hlText', 'hlText', '全部高亮'], ['underline', 'underline', '全部加底線'], ['strike', 'strike', '全部加刪除線'], ['redact', toolIcon('redact'), '全部標記塗黑']].map(([k, ic, t]) => `<button data-mk="${k}">${icon(ic)}${t}</button>`).join('');
+  const r = btn.getBoundingClientRect(); box.style.display = 'block'; box.style.left = Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8)) + 'px'; box.style.top = (r.bottom + 4) + 'px';
+  box.onclick = e => { const b = e.target.closest('[data-mk]'); if (!b) return; box.style.display = 'none'; markHits(b.dataset.mk); };
+}
+async function markHits(kind){
+  if (!S.pdf || isBusy()) return; if (FIND.done !== findKey()) await searchDoc();
+  const red = kind === 'redact', q = FIND.q; let hits = FIND.hits.slice(); if (!hits.length) { toast('沒有找到可以標示的地方', 'err'); return; }
+  if (red && FIND.unread && FIND.unread.seq === FIND.seq && FIND.unread.list.length) {
+    const v = await openModal({title:'還有掃描頁沒有搜尋', body:`<div style="max-width:440px">有 ${FIND.unread.list.length} 頁是掃描的圖片（第 ${esc(rangeText(FIND.unread.list))} 頁），裡面的字還沒有辨識，所以不知道那幾頁有沒有「${esc(q)}」。</div>`,
+      buttons:[{label:'取消', value:null}, {label:`只標找到的 ${hits.length} 處`, value:'go'}, {label:'先辨識並搜尋', value:'read', primary:true}]});
+    if (v === 'read') { scanFind('read'); return; } if (v !== 'go') return;
+  }
+  const ver = S.version, by = new Map(); hits.forEach(h => { if (!by.has(h.i)) by.set(h.i, []); by.get(h.i).push(h); });
+  const plan = []; let loose = 0, had = 0, sub = red ? '' : DRAW_TOOLS[kind].sub;
+  busy(true, '標示中…');
+  try {
+    for (const [i, l] of by) {
+      const pg = S.pages[i], glyphs = glyphBoxes(pg, l.some(h => h.line.at) ? await pageGlyphs(i, new Map()).catch(() => null) : null), old = (await getAnns(i)).filter(a => red ? a.kind === '塗黑範圍' : a.subtype === sub).flatMap(a => a.quads || [a]);
+      for (const h of l) {
+        const out = [];   // {b, way}
+        for (const p of h.parts || [h]) {
+          const ln = p.line; if (ln.boxes) { const g = lineGeo(ln); mergeBoxes(ln.boxes.slice(p.s, p.e).filter(Boolean), g.vert).forEach(b => out.push({b, way:g.vert ? 90 : 0, exact:false})); continue; }
+          const hid = red && h.ocr; ln.at.filter(a => a.to > p.s && a.from < p.e).forEach(a => { const o = exactPiece(a.item, Math.max(p.s, a.from) - a.from, Math.min(p.e, a.to) - a.from, glyphs); out.push({b:o.b, way:textWay(a.item), exact:o.exact && !hid}); });
+        }
+        if (!out.length) continue;
+        if (red) out.forEach(o => { const n = Math.min(o.b.w, o.b.h), px = o.exact ? 0 : o.way % 180 ? n * .12 : n * .45, py = o.exact ? 0 : o.way % 180 ? n * .45 : n * .12, x = Math.max(0, o.b.x - px), y = Math.max(0, o.b.y - py); if (!o.exact) loose++; o.b = {x, y, w:Math.min(pg.w, o.b.x + o.b.w + px) - x, h:Math.min(pg.h, o.b.y + o.b.h + py) - y}; });
+        if (out.every(o => old.some(r => Math.min(o.b.x + o.b.w, r.x + r.w) - Math.max(o.b.x, r.x) > o.b.w * .9 && Math.min(o.b.y + o.b.h, r.y + r.h) - Math.max(o.b.y, r.y) > o.b.h * .6))) { had++; continue; }
+        plan.push({i, out});
+      }
+    }
+  } finally { busy(false); }
+  if (ver !== S.version) return;
+  if (!plan.length) { toast(red ? '找到的地方都已經標記過了' : '找到的地方都已經標示過了'); if (red) setTool('redact'); return; }
+  const what = {hlText:'畫上螢光', underline:'加上底線', strike:'加上刪除線', redact:'標記塗黑'}[kind], pages = new Set(plan.map(p => p.i)).size;
+  const ok = await mutate(`已把 ${plan.length} 處「${q.length > 16 ? q.slice(0, 15) + '…' : q}」${what}（共 ${pages} 頁）${had ? `，另外 ${had} 處原本就有` : ''}`, doc => {
+    for (const p of plan) if (red) p.out.forEach(o => redactMarkIn(doc, p.i, o.b)); else textMarkIn(doc, p.i, p.out.map(o => quadOf(o.b, o.way)), kind);
+  });
+  if (!ok || !red) return;
+  setTool('redact'); await paintRedactCount();
+  toast(`只是標記，字還在檔案裡。請先看過每一處，再按〔套用塗黑〕才會真的塗掉${loose ? `。有 ${loose} 處抓不到精確位置，標得比較寬` : ''}`, 'long');
+}
+// boxes of characters side by side as one for each line
+function mergeBoxes(l, vert){
+  const out = []; for (const b of l) { const p = out[out.length - 1]; if (p && (vert ? Math.abs(b.x - p.x) < p.w * .8 && b.y >= p.y : Math.abs(b.y - p.y) < p.h * .8 && b.x >= p.x)) { const x1 = Math.max(p.x + p.w, b.x + b.w), y1 = Math.max(p.y + p.h, b.y + b.h); p.x = Math.min(p.x, b.x); p.y = Math.min(p.y, b.y); p.w = x1 - p.x; p.h = y1 - p.y; } else out.push({...b}); } return out;
+}
+/* 掃描頁 not searched: said under the box and in the 搜尋 panel, with what can be done about it (FIND.unread: the pages with
+   pictures and no text; a blank page is none) */
+async function unreadScans(list, seq){
+  const out = [], t0 = performance.now();
+  for (const i of list) { const pg = S.pages[i]; if (!pg) break; const l = performance.now() - t0 > 2500 ? null : await detectImages(i).catch(() => null); if (seq !== FIND.seq) return; if (!l || l.reduce((s, b) => s + b.w * b.h, 0) > pg.w * pg.h * .12) out.push(i); }
+  FIND.unread = {seq, list:out}; paintScanNote();
+}
+const scanNoteHtml = n => `<span>${n === S.pages.length ? '這份文件是掃描的圖片，要先辨識文字才能搜尋' : `有 ${n} 頁是掃描的圖片，裡面的字還沒有搜尋`}</span><button data-scan="read" title="用文字辨識讀這些頁，讀完就能找到上面的字（檔案不會改變）">辨識並搜尋</button><button data-scan="all" title="把辨識出來的文字放進檔案裡：以後都能搜尋、選取、複製">轉成可搜尋的 PDF…</button>`;
+function paintScanNote(){
+  const n = FIND.open && FIND.q && !FIND.opts.scans && FIND.unread && FIND.unread.seq === FIND.seq ? FIND.unread.list.length : 0, r = $('#findBar .fb-scan'); r.hidden = !n; r.innerHTML = n ? scanNoteHtml(n) : '';
+  let p = $('#p-find .fd-scan'); if (!n) { if (p) p.remove(); return; } if (!p) { p = document.createElement('div'); p.className = 'fd-scan'; $('#fdList').before(p); } p.innerHTML = scanNoteHtml(n);
+}
+function scanFind(k){
+  if (k === 'all') { closeFind(); showSearchable(); return; }
+  FIND.opts.scans = true; $$('#findBar [data-fo="scans"]').forEach(b => b.classList.add('on')); FIND.ocrStopped = null; paintScanNote(); searchDoc();   // (until the program is closed; the 掃描頁 button turns it off)
+}
+$('#p-find').addEventListener('click', e => { const b = e.target.closest('[data-scan]'); if (b) scanFind(b.dataset.scan); });
 function scheduleFind(ms = 150){ clearTimeout(FIND.timer); FIND.timer = setTimeout(searchDoc, ms); }
 function setFindLabel(t){   // (while scans are read for this search, their progress stays at the end, and 〔停止辨識〕 shows)
   const live = !!FIND.scanNote && FIND.scanSeq === FIND.seq, n = $('#findN'), b = $('#findBar [data-fa="stopocr"]');
@@ -17557,7 +17875,7 @@ function dropFindWorker(){ if (FIND.worker) { const w = FIND.worker; FIND.worker
 const progKey = e => (e.ctrlKey || e.metaKey) && !e.altKey && ['KeyS', 'KeyO', 'KeyP'].includes(e.code);
 function closeFind(){
   FIND.open = false; FIND.seq++; clearTimeout(FIND.timer); $('#findBar').hidden = true; $$('.fhit').forEach(d => d.remove());
-  dropFindWorker(); buildFindPanel();
+  dropFindWorker(); buildFindPanel(); paintScanNote();
   viewer.focus({preventScroll:true});
 }
 (() => {
@@ -17596,6 +17914,8 @@ function closeFind(){
     if (b.dataset.fa === 'close') closeFind();
     if (b.dataset.fa === 'stopocr') { FIND.stopOcr = true; b.disabled = true; b.textContent = '停止中…'; }
     if (b.dataset.fa === 'rep') { const r = $('#findRepRow'); r.hidden = !r.hidden; b.textContent = r.hidden ? '取代 ▸' : '取代 ▾'; if (!r.hidden) $('#findR').focus(); }
+    if (b.dataset.fa === 'mark') findMarkMenu(b);
+    if (b.dataset.scan) scanFind(b.dataset.scan);
     if (b.dataset.fa === 'one') replaceCurrent();
     if (b.dataset.fa === 'all') replaceHits(FIND.hits.slice(), $('#findR').value);
     if (b.dataset.fo) { const k = b.dataset.fo; FIND.opts[k] = !FIND.opts[k]; b.classList.toggle('on', FIND.opts[k]); saveFindOpts(); FIND.ocrStopped = null; searchDoc(); }
@@ -18097,7 +18417,7 @@ async function wordItems(page, vp){
     const w = it.width * Math.hypot(vp.transform[0], vp.transform[1]) || fs * it.str.length * 0.5;
     let font = null; try { if (page.commonObjs.has(it.fontName)) font = page.commonObjs.get(it.fontName); } catch (_) {}
     const name = String(font && font.name || '').replace(/^[A-Z]{6}\+/, '');
-    out.push({str:it.str, x:tx[4], base:tx[5], w, fs, top:tx[5] - fs * 0.85, bottom:tx[5] + fs * 0.2, name,
+    out.push({str:realChars(it.str), x:tx[4], base:tx[5], w, fs, top:tx[5] - fs * 0.85, bottom:tx[5] + fs * 0.2, name,
       bold:!!(font && (font.bold || font.black)) || /bold|black|heavy|semibold|demi|w[6-9]\b/i.test(name), italic:!!(font && font.italic) || /italic|oblique/i.test(name)});
   }
   return {items:out, ops};
@@ -18955,6 +19275,9 @@ const BIND_ACTIONS = [
   {id:'prevTab', label:'上一個分頁', run:() => docs.length > 1 && switchTab((active - 1 + docs.length) % docs.length)},
   {id:'nextTab', label:'下一個分頁', run:() => docs.length > 1 && switchTab((active + 1) % docs.length)},
   {id:'checkmark', label:'打勾', run:() => setTool('checkmark')},
+  ...[['select', '選取'], ['hand', '手形'], ['note', '便利貼'], ['textbox', '文字方塊'], ['hlText', '高亮文字'], ['underline', '底線文字'], ['strike', '刪除線文字'], ['highlight', '區域螢光筆'], ['redact', '塗黑'],
+    ['pen', '畫筆'], ['eraser', '橡皮擦'], ['arrow', '箭頭'], ['line', '線條'], ['rect', '矩形'], ['ellipse', '橢圓形'], ['fill', '填色'], ['stamp', '戳記'], ['extract', '擷取圖片'], ['ocr', '文字辨識'], ['link', '連結']]
+    .map(([t, label]) => ({id:'t:' + t, tool:t, label, run:() => { if (textSel() && TS_DO.some(d => d[0] === t)) doTextSel(t); else setTool(t); }})),   // (words selected: 高亮, 底線, 刪除線 mark them)
 ];
 const K = (code, label, m = {}) => ({type:'key', code, label, ctrl:!!m.ctrl, shift:!!m.shift, alt:!!m.alt});
 const MB = button => ({type:'mouse', button});
@@ -18963,7 +19286,9 @@ const DEFAULT_BINDS = {
   nextPage:[K('ArrowRight', '→'), K('PageDown', 'Page Down'), MB(4)],
   firstPage:[K('Home', 'Home')], lastPage:[K('End', 'End')],
   prevTab:[], nextTab:[], checkmark:[K('KeyK','K',{ctrl:1,shift:1})],
+  ...Object.fromEntries(BIND_ACTIONS.filter(a => a.tool).map(a => [a.id, []])), ...Object.fromEntries([...'V:select H:hand N:note T:textbox L:hlText U:underline P:pen E:eraser A:arrow'.matchAll(/(.):(\w+)/g)].map(m => ['t:' + m[2], [K('Key' + m[1], m[1])]])),
 };
+const sameBind = (a, b) => a && b && a.type === b.type && (a.type === 'mouse' ? a.button === b.button : a.code === b.code && a.ctrl === b.ctrl && a.shift === b.shift && a.alt === b.alt);
 const MAX_BINDS = 3;
 const BIND_KEY = 'pdfeditor.bindings.v1';
 function withDefaultBinds(custom){
@@ -18971,6 +19296,7 @@ function withDefaultBinds(custom){
   // Keep an existing assignment of Ctrl+Shift+K.
   if (!custom.checkmark && Object.values(custom).some(list => Array.isArray(list) &&
     list.some(b => b?.code === 'KeyK' && b.ctrl && b.shift && !b.alt))) merged.checkmark = [];
+  for (const a of BIND_ACTIONS) if (a.tool && !custom[a.id]) merged[a.id] = merged[a.id].filter(b => !Object.values(custom).some(l => Array.isArray(l) && l.some(x => sameBind(x, b))));   // (a letter already set for something else stays there)
   return merged;
 }
 let BINDS = (() => {
@@ -18983,7 +19309,6 @@ function bindLabel(b){
   if (b.type === 'mouse') return MOUSE_NAMES[b.button] || `滑鼠按鍵 ${b.button + 1}`;
   return [b.ctrl && 'Ctrl', b.alt && 'Alt', b.shift && 'Shift', b.label].filter(Boolean).join(' + ');
 }
-const sameBind = (a, b) => a && b && a.type === b.type && (a.type === 'mouse' ? a.button === b.button : a.code === b.code && a.ctrl === b.ctrl && a.shift === b.shift && a.alt === b.alt);
 const KEY_LABELS = {ArrowLeft:'←', ArrowRight:'→', ArrowUp:'↑', ArrowDown:'↓', PageUp:'Page Up', PageDown:'Page Down', Home:'Home', End:'End',
   Insert:'Insert', Delete:'Delete', Backspace:'Backspace', Enter:'Enter', Tab:'Tab', Space:'空白鍵', Escape:'Esc', Backquote:'`', Minus:'-', Equal:'=',
   BracketLeft:'[', BracketRight:']', Backslash:'\\', Semicolon:';', Quote:"'", Comma:',', Period:'.', Slash:'/'};
@@ -19023,9 +19348,13 @@ const mouseBound = button => !!findBinding(MB(button));
 // dispatch: keyboard (called from the main keydown handler) and mouse buttons
 function runKeyBinding(e){
   if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return false;
-  const a = findBinding(keyFromEvent(e)); if (!a) return false;
-  e.preventDefault(); a.run(); return true;
+  const a = findBinding(keyFromEvent(e)); if (!a || (a.tool && e.isComposing)) return false;
+  e.preventDefault(); if (!(a.tool && e.repeat)) a.run(); return true;
 }
+// the first key of a tool, for its button and the menus
+const toolKey = t => { const b = (BINDS['t:' + t] || []).find(b => b && b.type === 'key'); return b ? bindLabel(b) : ''; };
+function paintToolKeys(){ $$('.ribbon [data-tool]').forEach(b => { if (b.dataset.t0 == null) b.dataset.t0 = b.title; const k = toolKey(b.dataset.tool); b.title = b.dataset.t0 + (k ? `（${k}）` : ''); }); }
+setTimeout(paintToolKeys, 0);
 let lastMouseBind = 0;
 window.addEventListener('mousedown', e => {
   if (capture || !S.pdf || $('#mask').classList.contains('show') || isBusy() || e.button === 0 || e.button === 2) return;
@@ -19047,15 +19376,16 @@ if (DESK && DESK.onAppCommand) DESK.onAppCommand(cmd => {
 let capture = null;
 // the key / mouse-button editor shown in 設定 → 按鍵; every change is saved at once
 function keyEditor(){
-  const work = BINDS, save = () => { try { localStorage.setItem(BIND_KEY, JSON.stringify(BINDS)); } catch (_) {} };
+  const work = BINDS, save = () => { try { localStorage.setItem(BIND_KEY, JSON.stringify(BINDS)); } catch (_) {} paintToolKeys(); };
   const body = document.createElement('div');
   body.innerHTML = `<div class="note" style="margin-bottom:12px">點選格子後，按下想要的<b>鍵盤按鍵</b>（可搭配 Ctrl / Alt / Shift）或<b>滑鼠按鍵</b>（例如側鍵、中鍵）即可設定，修改後立即生效。每個動作最多 ${MAX_BINDS} 組。</div>
     <table class="kb"><thead><tr><th>動作</th>${Array.from({length:MAX_BINDS}, (_, k) => `<th>按鍵 ${k + 1}</th>`).join('')}</tr></thead><tbody id="kbBody"></tbody></table>
-    <div class="set-btns"><button class="btn" data-kb="reset">恢復預設</button><span class="ex-warn" id="kbMsg"></span></div>`;
+    <div class="set-btns"><button class="btn" data-kb="reset">恢復預設</button><button class="btn" data-kb="nokeys" title="按到單一個字母時不要換工具（搭配 Ctrl、Alt、Shift 的不受影響）">取消單鍵選工具</button><span class="ex-warn" id="kbMsg"></span></div>`;
   const tb = body.querySelector('#kbBody'), msg = body.querySelector('#kbMsg');
   const draw = () => {
     tb.innerHTML = '';
-    BIND_ACTIONS.forEach(a => {
+    BIND_ACTIONS.forEach((a, n) => {
+      if (n === 0 || (a.tool && !BIND_ACTIONS[n - 1].tool)) { const h = document.createElement('tr'); h.className = 'kb-h'; h.innerHTML = `<td colspan="${MAX_BINDS + 1}">${n ? '工具（按一下就換到這個工具）' : '頁面與分頁'}</td>`; tb.appendChild(h); }
       const tr = document.createElement('tr');
       tr.innerHTML = `<td class="act">${a.label}</td>` + Array.from({length:MAX_BINDS}, (_, k) => {
         const b = (work[a.id] || [])[k];
@@ -19102,6 +19432,7 @@ function keyEditor(){
   const onCtx = e => { e.preventDefault(); e.stopPropagation(); };
   body.addEventListener('click', e => {
     if (e.target.closest('[data-kb="reset"]')) { stopCapture(); Object.keys(work).forEach(k => delete work[k]); Object.assign(work, structuredClone(DEFAULT_BINDS)); save(); msg.textContent = '已恢復預設'; draw(); return; }
+    if (e.target.closest('[data-kb="nokeys"]')) { stopCapture(); BIND_ACTIONS.filter(a => a.tool).forEach(a => { work[a.id] = (work[a.id] || []).filter(b => b.type !== 'key' || b.ctrl || b.alt || b.shift); }); save(); msg.textContent = '已取消，按單一個字母不會再換工具'; draw(); return; }
     const x = e.target.closest('.kx');
     const c = e.target.closest('.kcell'); if (!c) return;
     const a = c.dataset.a, k = +c.dataset.k;
@@ -19541,7 +19872,7 @@ window.addEventListener('storage', e => {
   switch (e.key) {
     case STYLE_KEY: Object.keys(STYLES).forEach(k => Object.assign(STYLES[k], obj[k] || {})); break;
     case PEOPLE_KEY: { const names = [...new Set((Array.isArray(obj.names) ? obj.names : []).filter(n => typeof n === 'string').map(n => n.trim()).filter(Boolean))]; if (names.length) PEOPLE = {names, def:names.includes(obj.def) ? obj.def : names[0]}; break; }
-    case BIND_KEY: BINDS = withDefaultBinds(obj); break;
+    case BIND_KEY: BINDS = withDefaultBinds(obj); paintToolKeys(); break;
     case 'pdfeditor.colors.v1': into(CPS, {fav:[], use:{}, ...obj}); break;
     case 'pdfeditor.lasttool.v1': into(LAST_TOOL, obj); paintSplitButtons(); break;
     case 'pdfeditor.lastact.v1': into(LAST_ACT, obj); paintActionButtons(); break;

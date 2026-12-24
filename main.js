@@ -312,6 +312,12 @@ ipcMain.handle('file:url', (_e, p, opts) => {
   return `app://bundle/__file/${t}/${encodeURIComponent(path.basename(p))}`;
 });
 ipcMain.handle('file:exists', async (_e, p) => typeof p === 'string' && !!p && fs.stat(p).then(st => st.isFile(), () => false));
+// the file shown in its folder (Explorer): one that is there, in a folder the person opened files from
+ipcMain.handle('file:show', async (_e, p) => {
+  if (typeof p !== 'string' || !p || !isAllowed(path.dirname(p))) return false;
+  const full = path.resolve(p); if (!(await fs.stat(full).then(st => st.isFile(), () => false))) return false;
+  shell.showItemInFolder(full); return true;
+});
 ipcMain.handle('file:read', async (_e, p, opts) => {
   if (!(opts && opts.quiet)) allowDir(path.dirname(p));   // (quiet: a file Claude asked for; its folder is not added)
   const data = await fs.readFile(p);

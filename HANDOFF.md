@@ -1,6 +1,6 @@
 # PDF 工作台（PDFEditor）交接文件
 
-這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新為 2026-12-23，目前開發版本為 **v4.39.0**。
+這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新為 2026-12-23，目前開發版本為 **v4.40.0**。
 
 ---
 
@@ -946,6 +946,18 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 - **選字**：點三下是 `rowAround`；Shift 加點是 `longerTextSel`（拖曳仍是框選物件）。**連結**：`linkHover` 顯示提示，`handClick` 處理手形工具的點擊。
 - 測試：`selected-pages`、`signature`、`text-import`、`paste-anything`、`reading`、`merge-keeps`、`searchable-raster`（Chromium＋替身，共用 `_files.mjs`）。Windows 的截圖貼上、從 Excel 貼上沒有實測。
 
+### 3.9.82 複製表格、留言與回覆、全部標示、工具快速鍵、右鍵選單（v4.40.0）
+- **複製表格**：`app/tables.mjs`（沒有相依，Node 可以直接測）。`rulesOf` 取頁面的格線，`gridsOf` 組成表格，`cellsOf` 把字放進格子，沒有格線時用欄位對齊判斷；`selectionText(C, lab, lo, hi)` 的 `hi` 不包含在內。剪貼簿放 Tab 分隔的文字。
+- **留言與回覆**：留言就是註解本身的 `Contents`；回覆是 `Text` 註解，帶 `IRT` 和 `RT /R`，並設隱藏旗標，頁面上看不到，`getAllAnns` 才讀得到。刪除主註解時一起刪回覆。視窗共用 `openNotePopup`；視窗開著時不顯示滑鼠提示。
+- **搜尋結果標示**：`markHits(kind)`，一次 `mutate()`，復原一次全部取消。位置由 `exactPiece` 從頁面的文字指令算；算不準的，塗黑時框會放寬。有還沒辨識的掃描頁時，標記塗黑前會先問。
+- **掃描檔提示**：`unreadScans` 找出沒有文字的頁；搜尋列 `.fb-scan`、搜尋面板 `.fd-scan`、選取工具拖曳後的 `.scanask`（同一份文件按 ✕ 後不再出現）。
+- **工具快速鍵**：`BIND_ACTIONS` 的 `t:<工具>`。輸入文字、視窗開著時不作用。使用者已把那個字母設給別的動作時，保留使用者的設定。`ACTION_MENUS` 的順序不能改。
+- **右鍵選單**：空白處是 `showSpotMenu`（只有選取工具；其他工具照舊回到選取），分頁是 `showTabMenu`。「開啟所在資料夾」走 `file:show`，只接受允許清單裡的路徑。
+- **部首字**：瀏覽器列印的 PDF 會把「大、文、人」存成長得一樣的部首字（U+2E80–2FD5）。`realChars()` 在搜尋、選字複製、轉存文字與 Word、註解清單換回一般的字；檔案裡的內容不改。
+- **沒有字高的字型**：同類檔案的粗體是 Type 3 字型，pdf.js 給的 `descent` 是 `NaN`。`pageTextItems` 用 `Number.isFinite` 判斷，否則字框是空的，選不到也標不出來。
+- **選頁視窗的頁碼框**：點在已選取的字上，瀏覽器要到 click 之後才取消選取，所以第一次點擊要用 `setTimeout` 再全選。
+- 測試：`copy-table`、`tab-menu`、`file-facts`、`comments`、`scan-hints`、`find-mark`、`tool-keys`、`empty-menu`、`radical-chars`（Chromium＋替身，共用 `_files.mjs`）。貼到真正的 Excel、開啟所在資料夾沒有實測。
+
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
 - 檢視列（v1.0.25）：`#viewbar` 的項目不會被壓縮（`flex-shrink:0`）。`fitViewbar()`（ResizeObserver）在放不下時依序加上 `c1`～`c5`：拿掉「縮放」「檢視」小標籤、縮放按鈕只留圖示、檢視模式只留圖示（「封面單獨」→「封面」）、輔助工具與圖層只留圖示、縮小間距；還是放不下就用滾輪左右捲動（`wheelSideways`，和上方工具列共用）。按鈕文字包在 `<span class="vt">` 裡，新增按鈕時也要這樣包。
@@ -1063,6 +1075,15 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | reading | 點三下、Shift+點、連結提示與跳頁、回到上次看的頁（Chromium）|
 | merge-keeps | 合併、貼上、擷取、分割保留書籤與表單欄位，不夾帶別頁的欄位（Chromium）|
 | searchable-raster | 塗黑、灰階、平面化後的文字層：塗黑的、看不見的、裁切掉的字都沒有留下（Chromium）|
+| copy-table | 選取表格複製成每格分開的文字；有格線、沒有格線、合併儲存格、一格多行（Chromium）|
+| comments | 高亮、圖形的留言，回覆，一次刪除多個註解（Chromium）|
+| find-mark | 搜尋結果全部高亮、底線、刪除線、標記塗黑：位置正確，一次復原（Chromium）|
+| scan-hints | 掃描檔搜尋與選字的說明和辨識按鈕（Chromium）|
+| tool-keys | 工具快速鍵：預設、自訂、取消、輸入文字時不作用（Chromium）|
+| empty-menu | 頁面空白處的右鍵選單（Chromium）|
+| tab-menu | 分頁右鍵選單、視窗變窄時目前分頁看得到（Chromium）|
+| file-facts | 檔案資訊顯示的內容（Chromium）|
+| radical-chars | 瀏覽器列印的 PDF：部首字與沒有字高的字型可以搜尋、選取、取代、轉存（Chromium）|
 | word-layout | 轉存 Word 保留原本版面：每行一個文字方塊、表格每格分開、樣式與顏色、斜放的字留在背景、頁面大小；LibreOffice 排版後每個字在 3 pt 內、像素相近；記住選擇、一般段落照舊 |
 | office-main | word.js 的 officeToPdf：種類、PowerPoint 與 Excel 腳本、副本、有密碼的 zip 格式直接說（權限保護檔、改名的舊檔不算）、程式忙碌的訊息、取消與逾時關掉對的程式（有視窗的不關）|
 | ocr | 文字辨識：PDF 文字一字不差、剪貼簿內容、乾淨掃描（橫書、直書）與低品質掃描的辨識率、強制影像辨識、Esc 關閉 |
@@ -1188,6 +1209,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | 4.35.0 | 工作台改版、工具搜尋、拍照掃描與辨識強化（見 3.9.65）|
 | 4.36.0 | PP-OCRv5 mobile 與 Tesseract 雙引擎（見 3.9.66）|
 | 4.37.0 | 框選原位改字與本機字型比對（見 3.9.67）|
+| 4.40.0 | 複製表格貼進 Excel、高亮留言與回覆、搜尋結果全部標示、工具快速鍵、右鍵選單、掃描檔提示、瀏覽器列印的 PDF 可以搜尋（見 3.9.82）|
 | 4.39.0 | 貼上截圖、可調整的簽名、合併保留書籤與表單、塗黑後可搜尋、選好的頁面自動帶入（見 3.9.81）|
 | 4.38.0 | 選取文字、跨行搜尋、損壞檔案詢問修復、比對先對齊頁面、表單自動換行、復原紀錄省記憶體（見 3.9.80）|
 | 4.37.12 | 刪頁與擷取不留下、不夾帶其他頁的內容；取代只換找到的字（見 3.9.79）|

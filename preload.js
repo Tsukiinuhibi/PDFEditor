@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('desktop', {
   readFile: (p, opts) => ipcRenderer.invoke('file:read', p, opts),
   fileUrl: (p, opts) => ipcRenderer.invoke('file:url', p, opts),
   fileExists: p => ipcRenderer.invoke('file:exists', p),
+  showInFolder: p => ipcRenderer.invoke('file:show', p),
   recovery: {
     begin: run => ipcRenderer.invoke('recovery:begin', run),
     url: (id, meta) => ipcRenderer.invoke('recovery:url', id, meta),

@@ -31,7 +31,8 @@ const rect = (await anns(0, 'Square'))[0];
 await tool('select'); await click(await see(0, rect.x + 4, rect.y + rect.h / 2));
 const sel0 = await A(() => window.__pdfapp.sel());
 await rclick(await blank());
-check('選取: a right-click on an empty spot opens no menu and drops the selection', !!sel0 && (await menu()) === null && (await curTool()) === 'select' && (await A(() => window.__pdfapp.sel())) === null, {sel0, menu:await menu(), tool:await curTool()});
+check('選取: a right-click on an empty spot opens the menu of the page and drops the selection', !!sel0 && /加便利貼/.test(await A(() => document.querySelector('#ctx').innerText)) && (await curTool()) === 'select' && (await A(() => window.__pdfapp.sel())) === null, {sel0, menu:await menu(), tool:await curTool()});
+await win.keyboard.press('Escape'); await win.waitForTimeout(200);
 const back = [];
 for (const t of ['textbox', 'note', 'rect', 'pen', 'eraser', 'highlight', 'extract', 'ocr', 'stamp', 'hand', 'fill']) {
   await tool(t); const was = await curTool();

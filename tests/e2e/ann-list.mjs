@@ -50,7 +50,7 @@ check('a rectangle with no text still listed', r.some(x => /矩形/.test(x.text)
 await set('#anAuthor', 'Bob'); await settle(); r = await rows();
 check('作者 Bob: his two', r.length === 2 && r.every(x => /Bob/.test(x.text)) && /共 5 筆，顯示 2 筆/.test(await count()), {r:r.map(x => x.text), c:await count()});
 await set('#anAuthor', ''); await set('#anType', 'Text'); await settle(); r = await rows();
-check('類型 便利貼: the note and its reply', r.length === 2 && r.every(x => /便利貼/.test(x.text)), r.map(x => x.text));
+check('類型 便利貼: the note and its reply (named 回覆)', r.length === 2 && /便利貼/.test(r[0].text) && /回覆/.test(r[1].text), r.map(x => x.text));
 await set('#anType', ''); await set('#anQ', '確認'); await settle(); r = await rows();
 check('search 確認: the note and the reply', r.length === 2, r.map(x => x.text));
 await set('#anQ', 'quick'); await settle(); r = await rows();
