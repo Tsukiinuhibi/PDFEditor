@@ -320,6 +320,8 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .thumb.dragging{opacity:.35}
 #p-thumbs{position:relative}
 .th-mark{position:absolute;height:4px;margin-top:-2px;background:var(--seal-fill);border-radius:2px;pointer-events:none;z-index:2}
+.th-mark.says::after{content:attr(data-t);position:absolute;left:50%;bottom:6px;transform:translateX(-50%);background:var(--seal-fill);color:#fff;font-size:12px;font-weight:600;border-radius:10px;padding:2px 9px;white-space:nowrap}
+.th-mark.says.low::after{bottom:auto;top:6px}
 .th-ghost{position:fixed;z-index:95;pointer-events:none;opacity:.92;transform:translate(16px,-40%) rotate(-3deg);filter:drop-shadow(0 6px 12px rgba(0,0,0,.28))}
 .th-ghost canvas{display:block;background:#fff}
 .th-ghost.many canvas{box-shadow:5px 5px 0 -1px #fff,5px 5px 0 0 rgba(0,0,0,.35)}
@@ -563,6 +565,10 @@ svg.dsvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;ov
 .asel.fixed{cursor:default}
 .asel.noteMove{outline-color:#8a7f00}
 .asel .h{position:absolute;width:11px;height:11px;background:#fff;border:2px solid #1c64d9;border-radius:2px;margin:-5.5px 0 0 -5.5px;z-index:2}
+.asel .h.wd{width:8px;height:16px;border-radius:5px;margin:-8px 0 0 -4px}   /* (a text box's width) */
+.asel.low .h.wd[data-d=e]{margin-left:7px}
+.asel.low .h.wd[data-d=w]{margin-left:-15px}
+.asel .tbpv{left:0;top:0;outline:none;pointer-events:none;cursor:inherit;z-index:0}
 .asel .h[data-d=n],.asel .h[data-d=s]{cursor:ns-resize}
 .asel .h[data-d=e],.asel .h[data-d=w]{cursor:ew-resize}
 .asel .h[data-d=nw],.asel .h[data-d=se]{cursor:nwse-resize}
@@ -881,6 +887,9 @@ kbd{font-family:inherit;background:var(--surface);border:1px solid var(--line2);
 .toasts{position:fixed;bottom:40px;left:50%;transform:translateX(-50%);z-index:90;display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none}
 body:has(.ctx[style*="display: block"]) .toasts{z-index:69}   /* (an open menu is in front of the notices, not under them) */
 body:has(#mask.show) .toasts,body:has(.mask.pw-ask) .toasts{bottom:auto;top:6px}   /* (a window's buttons are at its foot) */
+.toast.back{padding:0;pointer-events:auto}
+.toast.back button{font:inherit;color:inherit;background:none;border:0;padding:8px 16px;border-radius:20px;cursor:pointer}
+.toast.back button:hover{background:#3a4048}
 .toast{background:#22262b;color:#fff;padding:8px 16px;border-radius:20px;font-size:12.5px;box-shadow:0 6px 18px rgba(0,0,0,.2);animation:tin .2s ease-out}
 .toast.err{background:var(--danger)}
 @keyframes tin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
@@ -982,6 +991,7 @@ html[data-page="sepia"] .tbveil{filter:sepia(.55) saturate(1.2) brightness(.95)}
 .tbveil{position:absolute;z-index:29;background:#fff;pointer-events:none}
 .tfmt{min-width:26px;height:26px;padding:0 6px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:var(--ink);font-size:13px;cursor:pointer}
 .tfmt:hover{background:#fff3bf;color:#1f2328}
+.tba{display:inline-flex;gap:2px}.tba .i{width:15px;height:15px;vertical-align:-2px}
 /* 字型: the button in the text box format bar and its menu */
 .fpick{height:26px;max-width:170px;padding:0 8px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:var(--ink);font-size:12.5px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fpick::after{content:" ▾";color:var(--ink3);font-family:var(--font)}
@@ -1313,7 +1323,7 @@ window.gifenc = { GIFEncoder, quantize, applyPalette };
 <script type="module">
 "use strict";
 import { imageBoxesOf as imageBoxesOf_, boxMeet, sameBox } from './imgboxes.mjs';
-import { rulesOf, gridsOf, cellsOf, selectionText } from './tables.mjs';
+import { rulesOf, gridsOf, cellAt, cellsOf, selectionText } from './tables.mjs';
 import { stripExif } from './jpeg.mjs';
 /* ====================================================================
    PDF 工作台 — reader + editor
@@ -1341,6 +1351,7 @@ const FONT = '"PDFE Sans","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans
 
 /* ---------------- icons ---------------- */
 const ICONS = {
+  txL:'M4 6h16M4 10h10M4 14h16M4 18h10', txC:'M4 6h16M7 10h10M4 14h16M7 18h10', txR:'M4 6h16M10 10h10M4 14h16M10 18h10',
   tick:'M4 12l5 6L21 5',
   bookmark:'M6 3h12v18l-6-4-6 4z',
   cross:'M6 6l12 12M18 6L6 18',
@@ -1819,6 +1830,66 @@ async function openInNewTab(bytes, name, handle, {t0 = null, ask = true} = {}){
   const pdf = S.pdf;
   pdf.getMetadata().then(m => { if (m && m.info && m.info.IsCollectionPresent) toast('這是 PDF 包：裡面的檔案在左側「附件」分頁，可以按〔開啟〕', 'long'); }).catch(() => {});
 }
+/* 重新開啟關閉的分頁 (Ctrl+Shift+T): the last tabs closed while the program runs. A file with nothing unsaved is read from the disk
+   again; one with changes let go, or that is no file (made here, dragged from a mail), is kept in memory with its undo steps, up to
+   CLOSED_BYTES in all (the oldest let go first; the last one closed always stays) */
+const CLOSED = [], CLOSED_MAX = 10, CLOSED_BYTES = 400e6;
+function keepClosed(d, at){
+  const f = k => docField(d, k), h = f('handle'), bytes = f('bytes'); if (!bytes || !bytes.length) return;
+  const path = h && h.path && !h.recovered && !h.word ? h.path : '', dirty = !!f('dirty'), x = {at, name:f('name'), path, dirty, zoom:{scale:f('scale'), mode:f('zoomMode')}, place:d === activeDoc() ? placeNow() : {i:f('current') || 0, dy:0, dx:null}, doc:null};
+  if (dirty || !path) x.doc = {bytes, pw:d.pw || '', pwAs:d.pwAs || '', keepPw:d.keepPw ?? null, name:x.name, dirty, signed:!!f('signed'), sigChecked:!!f('sigChecked'), current:0, handle:h && h.path ? h : null, undo:f('undo') || [], redo:f('redo') || []};
+  CLOSED.push(x); while (CLOSED.length > CLOSED_MAX) CLOSED.shift();
+  const size = o => o.doc ? o.doc.bytes.length + [...o.doc.undo, ...o.doc.redo].reduce((n, u) => n + stepSize(u), 0) : 0, over = () => CLOSED.reduce((n, o) => n + size(o), 0) > CLOSED_BYTES;
+  for (const o of CLOSED) if (over() && o.doc) { o.doc.undo = []; o.doc.redo = []; }
+  while (CLOSED.length > 1 && over()) CLOSED.shift();
+}
+async function reopenTab(){
+  if (isBusy() || $('#mask').classList.contains('show')) return;
+  const x = CLOSED.pop(); if (!x) { toast('沒有剛才關閉的分頁'); return; }
+  const was = new Set(docs), said = `已重新開啟「${x.name}」`;
+  if (!x.doc) {
+    if (DESK && DESK.fileExists && !(await DESK.fileExists(x.path).catch(() => true))) { toast(`「${x.name}」已經不在原來的位置，無法重新開啟`, 'err'); return; }
+    await openPath(x.path, {said, stay:true});
+  } else {
+    try { await adoptDoc(x.doc); toast(said + (x.dirty ? '，沒有儲存的修改也還在' : ''), x.dirty ? 'long' : undefined); }
+    catch (e) { console.error(e); if (e && e.name !== 'PasswordCancelled') { CLOSED.push(x); toast('無法重新開啟：' + (e.message || e), 'err'); } return; }
+  }
+  const d = activeDoc(); if (!d || was.has(d)) return;   // (open in another tab already: that one)
+  const to = clamp(x.at, 0, docs.length - 1); if (to !== active) moveTabTo(active, to);
+  if (/^fit/.test(x.zoom.mode)) setZoomMode(x.zoom.mode); else { S.scale = x.zoom.scale; S.zoomMode = x.zoom.mode; layout(); updateZoomUI(); }
+  goToPlace(x.place);
+}
+/* 回到剛才的位置 (Alt+←), and forward again (Alt+→): where one was before a link, a bookmark, a search result, an annotation of the list,
+   a page number typed or a thumbnail took one elsewhere. Each document has its own (d.nav); going from one search result to the next,
+   or through the thumbnails, counts as one. */
+function placeNow(){   // {i, dy, dx: the page at the top of the view, and how far into it the view begins (pt; dx null: as it comes)}
+  if (!isCont()) return {i:S.current, dy:viewer.scrollTop / S.scale, dx:viewer.scrollLeft / S.scale};
+  let i = S.current, best = -1; S.pos.forEach((p, k) => { if (p && p.y <= viewer.scrollTop + 60 && p.y > best) { best = p.y; i = k; } });
+  const p = S.pos[i] || {x:0, y:0}; return {i, dy:(viewer.scrollTop - p.y) / S.scale, dx:(viewer.scrollLeft - p.x) / S.scale, cur:S.current};
+}
+const samePlace = (a, b) => a.i === b.i && Math.abs(a.dy - b.dy) < 24;
+function goToPlace(q){
+  if (!S.pdf) return; const i = clamp(q.i, 0, S.pages.length - 1); scrollToPage(i); if (i !== q.i) return;
+  if (!isCont()) viewer.scrollTop = Math.max(0, q.dy * S.scale); else if (S.pos[i]) { viewer.scrollTop = Math.max(0, S.pos[i].y + q.dy * S.scale); if (q.dx != null) viewer.scrollLeft = Math.max(0, S.pos[i].x + q.dx * S.scale); if (q.cur != null && S.pages[q.cur]) S.current = q.cur; }
+  updatePager(); scheduleRender(0);
+}
+async function jump(kind, go){   // go() takes one elsewhere: remembered when the view has moved
+  const d = activeDoc(); if (!d || !S.pdf) return go();
+  const was = placeNow(), r = go(); await r; await new Promise(f => requestAnimationFrame(() => requestAnimationFrame(f)));
+  if (activeDoc() !== d) return r; const now = placeNow(), N = d.nav || (d.nav = {back:[], fwd:[], kind:'', at:null}); if (samePlace(was, now)) return r;
+  if (!((kind === 'find' || kind === 'thumb') && N.kind === kind && N.at && samePlace(N.at, was))) { N.back.push(was); if (N.back.length > 50) N.back.shift(); }
+  N.fwd = []; N.kind = kind; N.at = now; if ((kind === 'link' || kind === 'mark') && was.i !== now.i) backNote(was);
+  return r;
+}
+function goBack(dir = -1){
+  const d = activeDoc(), N = d && d.nav, from = N && (dir < 0 ? N.back : N.fwd); $$('.toast.back').forEach(t => t.remove());
+  while (from && from.length) { const q = from.pop(), now = placeNow(); if (samePlace(q, now)) continue; (dir < 0 ? N.fwd : N.back).push(now); N.kind = ''; N.at = null; goToPlace(q); return; }
+  toast(dir < 0 ? '沒有可以回去的位置' : '沒有可以往前的位置');
+}
+function backNote(was){   // (after a link or a bookmark: the way back, for a few seconds)
+  $$('.toast.back').forEach(t => t.remove()); const k = (BINDS.back || []).find(b => b && b.type === 'key'), t = document.createElement('div'), b = document.createElement('button'); t.className = 'toast back';
+  b.textContent = `↩ 回到第 ${(was.cur ?? was.i) + 1} 頁${k ? `（${bindLabel(k)}）` : ''}`; b.onclick = () => goBack(); t.append(b); $('#toasts').appendChild(t); setTimeout(() => t.remove(), 6500);
+}
 async function closeTab(i, {moved = false} = {}){   // (moved: into another window — nothing asked)
   const d = docs[i]; if (!d) return false;
   if (isBusy()) { toast('正在處理中，請稍後再關閉分頁', 'err'); return false; }
@@ -1828,9 +1899,11 @@ async function closeTab(i, {moved = false} = {}){   // (moved: into another wind
     const h = docField(d, 'handle'), over = DESK && DESK.saveOver && h && h.path && !h.word && /\.pdf$/i.test(h.path);   // (it can be saved over its file)
     const v = await openModal({title:'關閉分頁', body:`<div style="max-width:400px">「${esc(docField(d, 'name'))}」有尚未儲存的修改，要先儲存嗎？</div>`,
       buttons:[{label:'取消', value:null}, {label:'不儲存並關閉', value:'drop'}, ...(over ? [{label:'儲存', value:'over', primary:SAVE.mode === 'over'}] : []), {label:'另存新檔', value:'save', primary:!over || SAVE.mode !== 'over'}]});
-    if (!v) return false;
+    if (!v) return false; const name = docField(d, 'name');
+    if (v === 'drop') setTimeout(() => toast(`已關閉「${name}」，沒有儲存。關錯了可以按 Ctrl+Shift+T 重新開啟`, 'long'), 0);
     if (v === 'save' || v === 'over') { if (i !== active) switchTab(i); await new Promise(r => setTimeout(r, 50)); if (v === 'over' && !(await readyToSave())) return false; if (!(await (v === 'over' ? saveOver() : saveAsNew(S.bytes, '_已編輯')))) return false; i = active; }
   }
+  if (!moved) keepClosed(d, i);
   dropBackup(d);   // (closed: what was not saved is let go)
   const pdf = docField(d, 'pdf'), dver = docField(d, 'version');
   if (dver) rwDrop(dver);   // (the render worker lets its copy go)
@@ -1930,7 +2003,7 @@ function moveTabTo(from, to){
 }
 function showTabMenu(e, d){
   const can = !!(DESK && DESK.win), h = docField(d, 'handle'), fp = DESK && h && h.path && !h.recovered ? h.path : '';
-  ctx.innerHTML = `<div class="hd">${esc(docField(d, 'name'))}</div>${fp ? `<button data-tw="fav">${isFav(fp) ? '☆ 從我的最愛移除' : '★ 加入我的最愛'}</button><hr>` : ''}${can ? `<button data-tw="move">${icon('open')}移到新視窗</button><button data-tw="tile">${icon('vTwo')}在新視窗左右並排</button><hr>` : ''}${fp ? `<button data-tw="path">${icon('copy')}複製檔案路徑</button>${DESK.showInFolder ? `<button data-tw="folder">${icon('open')}開啟所在資料夾</button>` : ''}<hr>` : ''}<button data-tw="close">${icon('cross')}關閉分頁</button>${docs.length > 1 ? `<button data-tw="others">${icon('cross')}關閉其他分頁（${docs.length - 1}）</button>` : ''}`;
+  ctx.innerHTML = `<div class="hd">${esc(docField(d, 'name'))}</div>${fp ? `<button data-tw="fav">${isFav(fp) ? '☆ 從我的最愛移除' : '★ 加入我的最愛'}</button><hr>` : ''}${can ? `<button data-tw="move">${icon('open')}移到新視窗</button><button data-tw="tile">${icon('vTwo')}在新視窗左右並排</button><hr>` : ''}${fp ? `<button data-tw="path">${icon('copy')}複製檔案路徑</button>${DESK.showInFolder ? `<button data-tw="folder">${icon('open')}開啟所在資料夾</button>` : ''}<hr>` : ''}<button data-tw="close">${icon('cross')}關閉分頁</button>${docs.length > 1 ? `<button data-tw="others">${icon('cross')}關閉其他分頁（${docs.length - 1}）</button>` : ''}${CLOSED.length ? `<hr><button data-tw="reopen">${icon('undo')}重新開啟「${esc(CLOSED[CLOSED.length - 1].name.length > 18 ? CLOSED[CLOSED.length - 1].name.slice(0, 17) + '…' : CLOSED[CLOSED.length - 1].name)}」<kbd>Ctrl+Shift+T</kbd></button>` : ''}`;
   ctx.dataset.for = 'tm'; ctx.style.display = 'block'; ctxShownAt = performance.now();
   ctx.style.left = Math.max(8, Math.min(e.clientX, innerWidth - ctx.offsetWidth - 8)) + 'px'; ctx.style.top = Math.max(8, Math.min(e.clientY, innerHeight - ctx.offsetHeight - 8)) + 'px';
   ctx.onclick = ev => {
@@ -1939,6 +2012,7 @@ function showTabMenu(e, d){
     if (b.dataset.tw === 'path') { navigator.clipboard.writeText(fp).then(() => toast('已複製檔案路徑'), () => toast('無法複製，請再試一次', 'err')); return; }
     if (b.dataset.tw === 'folder') { DESK.showInFolder(fp).then(ok => { if (!ok) toast('找不到這個檔案：可能已經移走、改名，或在沒有連線的位置', 'err'); }, () => toast('無法開啟資料夾', 'err')); return; }
     if (b.dataset.tw === 'others') { closeOtherTabs(d); return; }
+    if (b.dataset.tw === 'reopen') { reopenTab(); return; }
     if (b.dataset.tw === 'close') { const k = docs.indexOf(d); if (k >= 0) closeTab(k); }
     else moveTabToWindow(d, {tile:b.dataset.tw === 'tile'});
   };
@@ -3845,7 +3919,7 @@ async function openAlready(p, name, {ask = true, bytes = null} = {}){
 }
 // t0: when opening began (檔案資訊; openPath: before the file was read from disk). Waiting for a change or the print
 // window to finish does not count. already: what openAlready said, when it was asked before
-async function openFile(file, handle = null, {rethrow = false, said = '', t0 = null, ask = true, already} = {}){
+async function openFile(file, handle = null, {rethrow = false, said = '', t0 = null, ask = true, already, stay = false} = {}){   // (stay: the caller goes to the place itself)
   if (!file) return;
   const w0 = performance.now();
   await whenIdle();   // (a file sent while a change is being made opens after it)
@@ -3867,7 +3941,7 @@ async function openFile(file, handle = null, {rethrow = false, said = '', t0 = n
       toast(`已載入「${file.name}」新的內容`); addRecent(handle.path); return;
     }
     if (said) toast(said, 'long'); else toastOpened(file.name, (SAVE.mode === 'over' && handle && handle.path ? '（按〔儲存〕會存回原檔，原檔會先備份）' : '（修改不會動到原檔，完成後請另存新檔）'));
-    if (handle && handle.path && DESK) { addRecent(handle.path); goToLastPage(handle.path); }
+    if (handle && handle.path && DESK) { addRecent(handle.path); if (!stay) goToLastPage(handle.path); }
   } catch (e) {
     if (!(e && e.name === 'PasswordCancelled')) console.error(e);
     if (e && e.name === 'PasswordCancelled') toast(`沒有輸入密碼，「${file.name || '檔案'}」沒有開啟`, 'err');
@@ -4800,14 +4874,24 @@ window.addEventListener('keydown', e => {
   close();
 }, true);
 // Ctrl+A: every object of the page in view (Chromium's own would mark all the words of the interface)
+// Ctrl+A: the objects of the page; again, or with none, all of its text; with some of its text selected, the rest of it too
 async function selectAllObjects(){
-  const i = S.current; if (!S.pages[i]) return;
+  const s = textSel(), i = s ? s.b.i : S.current; if (!S.pages[i]) return;
   if (S.tool !== 'select') setTool('select');
   if (NUDGE) await flushNudge();
-  const all = await getAnns(i), list = all.filter(movableAnn);
-  if (S.tool !== 'select' || !S.els[i]) return;
-  if (!list.length) { toast(`第 ${i + 1} 頁沒有可以選取的物件`); return; }
+  const all = await getAnns(i), list = all.filter(movableAnn), C = await textChars(i), v = S.version;
+  if (S.tool !== 'select' || !S.els[i] || v !== S.version) return;
+  const had = MS ? MS.i === i && MS.items.length >= list.length : !!AS && AS.i === i && list.length === 1 && AS.a.id === list[0].id, text = C.some(c => c.ch.trim());
+  if (text && (s ? !(s.all && list.length) : had || !list.length)) {
+    clearMulti(); deselectAnnot(); TS = Object.assign(selBetween(v, {i, k:0}, {i, k:C.length}), {all:true}); paintTextSel();
+    toast(`已選取第 ${i + 1} 頁的文字（${C.filter(c => c.ch.trim()).length} 個字）`); return;
+  }
+  if (!list.length) {
+    const pg = S.pages[i], scan = (await detectImages(i).catch(() => [])).reduce((n, b) => n + b.w * b.h, 0) > pg.w * pg.h * .5;
+    toast(scan ? `第 ${i + 1} 頁是掃描的圖片，沒有可以選取的文字。用〔文字辨識〕可以讀出來` : `第 ${i + 1} 頁沒有可以選取的物件或文字`, scan ? 'long' : undefined); return;
+  }
   setMulti(i, withGroups(i, all, list));
+  if (text && !had) toast(`已選取 ${MS ? MS.items.length : 1} 個物件，再按一次 Ctrl+A 改選這一頁的文字`);
 }
 window.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'a' && !isTyping(e)) e.preventDefault();   // (in a window, or with no file open, too)
@@ -4824,7 +4908,7 @@ window.addEventListener('keydown', e => {
   if (mod && !e.shiftKey && !e.altKey && e.code === 'KeyK' && !isTyping(e) && !findBinding(keyFromEvent(e))) { e.preventDefault(); findTools(); return; }
   if (mod && e.shiftKey && e.code === 'KeyO') { e.preventDefault(); actions.openUrl(); return; }
   if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); actions.open(); return; }
-  if (!S.pdf) return;
+  if (!S.pdf) { if (!isTyping(e) && (findBinding(keyFromEvent(e)) || {}).id === 'reopenTab') { e.preventDefault(); reopenTab(); } return; }
   if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); actions.save(); return; }
   if (mod && !e.shiftKey && e.code === 'KeyP') { e.preventDefault(); actions.print(); return; }
   const inBox = !isTyping(e) || /^(INPUT|SELECT)$/.test(e.target && e.target.tagName);   // (a field, not a text box or note being written)
@@ -4867,9 +4951,13 @@ window.addEventListener('keydown', e => {
   if (AS && mod && !e.altKey && (e.code === 'BracketRight' || e.code === 'BracketLeft')) {   // 上下層級, as in Office: Ctrl+] up, Ctrl+Shift+] to the top
     e.preventDefault(); stackObj(AS.i, AS.a.id, e.code === 'BracketRight' ? (e.shiftKey ? 'front' : 'forward') : (e.shiftKey ? 'back' : 'backward')); return;
   }
-  if (AS && AS.movable && /^Arrow/.test(e.key) && !mod) {
+  if (AS && AS.movable && /^Arrow/.test(e.key) && !mod && !e.altKey) {
     e.preventDefault(); const d = e.shiftKey ? 10 : 1;
     nudgeSelected(e.key === 'ArrowLeft' ? -d : e.key === 'ArrowRight' ? d : 0, e.key === 'ArrowUp' ? -d : e.key === 'ArrowDown' ? d : 0); return;
+  }
+  if (MS && /^Arrow/.test(e.key) && !mod && !e.altKey && S.tool === 'select') {   // (several selected: all of them)
+    e.preventDefault(); const d = e.shiftKey ? 10 : 1;
+    nudgeGroup(e.key === 'ArrowLeft' ? -d : e.key === 'ArrowRight' ? d : 0, e.key === 'ArrowUp' ? -d : e.key === 'ArrowDown' ? d : 0); return;
   }
   if (POLY && e.key === 'Enter') { e.preventDefault(); finishPoly(); return; }
   if (POLY && e.key === 'Escape') { e.preventDefault(); cancelPoly(); return; }
@@ -6585,17 +6673,44 @@ const reorderPages = (ord, label, cur, picked) => mutate(label, doc => {
 /* a thumbnail dragged to another place in the list on the left: its page moves there, with the others selected when it is one of
    them. A line shows where; near the ends the list scrolls; Esc, or let go beside the list, leaves all as it was. */
 let TH_DRAG = null;
+// between which thumbnails y (on the screen) is: before the first one whose middle is below it; and where the line that says so goes
+function thumbGap(panel, y){
+  const pr = panel.getBoundingClientRect(), th = [...panel.querySelectorAll('.thumb')], k = th.findIndex(t => { const r = t.getBoundingClientRect(); return y < r.top + r.height / 2; }), gap = k < 0 ? th.length : k;
+  const r = th[Math.min(gap, th.length - 1)].getBoundingClientRect();
+  return {gap, left:r.left + 6 - pr.left + panel.scrollLeft, width:r.width - 12, top:(gap < th.length ? r.top - 1 : r.bottom + 1) - pr.top + panel.scrollTop};
+}
+/* a PDF from outside let go on the thumbnails: its pages are put there. The same line shows where; near the ends the list scrolls */
+{
+  const panel = $('#p-thumbs'); let mark = null;
+  const off = () => { if (mark) mark.remove(); mark = null; };
+  const files = e => !!(e.dataTransfer && S.pdf && [...e.dataTransfer.items || []].some(t => t.kind === 'file' && (t.type === 'application/pdf' || !t.type))) && !!panel.querySelector('.thumb');   // (no type known: perhaps one)
+  panel.addEventListener('dragover', e => {
+    if (!files(e)) return; e.preventDefault(); e.stopPropagation(); viewer.classList.remove('drop');
+    const r = panel.getBoundingClientRect(), up = r.top + 45 - e.clientY, down = e.clientY - (r.bottom - 45); if (up > 0) panel.scrollTop -= Math.min(40, 8 + up); else if (down > 0) panel.scrollTop += Math.min(40, 8 + down);
+    const g = thumbGap(panel, e.clientY); if (!mark) { mark = document.createElement('div'); mark.className = 'th-mark says'; mark.dataset.t = '插入到這裡'; panel.appendChild(mark); }
+    mark.classList.toggle('low', !g.gap); Object.assign(mark.style, {display:'block', left:g.left + 'px', width:g.width + 'px', top:g.top + 'px'});
+  });
+  panel.addEventListener('dragenter', e => { if (files(e)) { e.preventDefault(); e.stopPropagation(); viewer.classList.remove('drop'); } });
+  panel.addEventListener('dragleave', e => { if (!e.relatedTarget || !panel.contains(e.relatedTarget)) off(); });
+  window.addEventListener('dragend', off); window.addEventListener('drop', off, true);
+  panel.addEventListener('drop', e => {
+    off(); const all = [...(e.dataTransfer && e.dataTransfer.files || [])], pdfs = all.filter(x => /\.pdf$/i.test(x.name) || x.type === 'application/pdf');
+    if (!S.pdf || !pdfs.length || !panel.querySelector('.thumb')) return;   // (other files: as anywhere else)
+    e.preventDefault(); e.stopPropagation(); viewer.classList.remove('drop');
+    if (isBusy()) { toast('正在處理中，請稍後再拖進來', 'err'); return; }
+    if (pdfs.length < all.length) toast(`這裡只能插入 PDF，沒有插入：${all.filter(x => !pdfs.includes(x)).map(x => x.name).join('、')}`, 'err');
+    insertPdfsAt(pdfs.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant', {numeric:true})), thumbGap(panel, e.clientY).gap);
+  });
+}
 function startThumbDrag(e, i){
   if (e.button !== 0 || e.pointerType === 'touch' || TH_DRAG || S.pages.length < 2 || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const panel = $('#p-thumbs'), v = S.version, d = TH_DRAG = {x:e.clientX, y:e.clientY, x0:e.clientX, y0:e.clientY, on:false, gap:-1, raf:0};
   const list = S.thumbSel.has(i) && S.thumbSel.size > 1 ? selectedPages() : [i], card = k => panel.querySelector(`.thumb[data-i="${k}"]`);
   let ghost = null, mark = null;
   const place = () => {   // before the first thumbnail whose middle is below the pointer
-    const pr = panel.getBoundingClientRect(), th = [...panel.querySelectorAll('.thumb')]; d.gap = -1;
-    if (d.x > pr.left - 30 && d.x < pr.right + 40 && d.y > pr.top - 60 && d.y < pr.bottom + 60) { const k = th.findIndex(t => { const r = t.getBoundingClientRect(); return d.y < r.top + r.height / 2; }); d.gap = k < 0 ? th.length : k; }
+    const pr = panel.getBoundingClientRect(), g = d.x > pr.left - 30 && d.x < pr.right + 40 && d.y > pr.top - 60 && d.y < pr.bottom + 60 ? thumbGap(panel, d.y) : null; d.gap = g ? g.gap : -1;
     ghost.style.left = d.x + 'px'; ghost.style.top = d.y + 'px'; ghost.classList.toggle('off', d.gap < 0); mark.style.display = d.gap < 0 ? 'none' : 'block'; if (d.gap < 0) return;
-    const r = d.gap < th.length ? th[d.gap].getBoundingClientRect() : th[th.length - 1].getBoundingClientRect(), y = d.gap < th.length ? r.top - 1 : r.bottom + 1;
-    mark.style.left = r.left + 6 - pr.left + panel.scrollLeft + 'px'; mark.style.width = r.width - 12 + 'px'; mark.style.top = y - pr.top + panel.scrollTop + 'px';
+    mark.style.left = g.left + 'px'; mark.style.width = g.width + 'px'; mark.style.top = g.top + 'px';
   };
   const tick = () => {
     if (TH_DRAG !== d) return; const r = panel.getBoundingClientRect();
@@ -6698,13 +6813,13 @@ async function readLocal(p, opts){
   READ_WAY = 'ipc';
   return DESK.readFile(p, opts);
 }
-async function openPath(p){
+async function openPath(p, opts = {}){
   if (OFFICE_EXT.test(p)) return openOfficePath(p);
   const t0 = performance.now();   // (檔案資訊: reading the file from disk counts)
   try {
     const st = DESK && DESK.statFile ? await DESK.statFile(p).catch(() => null) : null;   // (the file's time before it is read: a change after that is noticed by 直接儲存)
     const r = await readLocal(p), h = desktopHandle(p, r.name); if (st) h.stamp = st;
-    await openFile({name:r.name, bytes:r.data}, h, {t0});   // (the bytes as they are: not copied into a File and back)
+    await openFile({name:r.name, bytes:r.data}, h, {t0, ...opts});   // (the bytes as they are: not copied into a File and back)
   } catch (e) { toast('無法開啟檔案：' + (e.message || e), 'err'); }
 }
 // 開啟 Office 檔: Word, PowerPoint or Excel on this computer turns the file into a PDF (main.js word:open → word.js
@@ -6982,7 +7097,32 @@ async function needsRendering(bytes){
 }
 const XFA_WARN = '這個檔案是 XFA 動態表單：表單真正的內容要用 Adobe Acrobat 或 Adobe Reader 開啟才看得到，這裡只讀得到預留的頁面。'
   + '請先用 Adobe Reader 開啟它，按「列印」、印表機選「Microsoft Print to PDF」另存成一般 PDF，再插入存出來的檔案。';
-async function insertFromPdf(file){
+const cannotInsert = e => e && e.name === 'PasswordException' ? '受密碼保護，無法匯入' : e && e.name === 'UnsupportedEncryption' ? '加密方式無法處理，不能插入它的頁面' : e && e.name === 'InvalidPDFException' ? '不是 PDF，或檔案已經損壞' : '無法讀取：' + (e && e.message || e);
+// whole PDFs put before page `at` (0…n), one after another, as one step. A PDF portfolio or an XFA form, whose own pages are not what is
+// wanted, asks which pages instead
+async function insertPdfsAt(files, at){
+  if (!S.pdf) return;
+  const d0 = activeDoc(), srcs = [], ask = [], bad = [], worker = new pdfjsLib.PDFWorker();
+  busy(true, '讀取 PDF…');
+  for (const f of files) {
+    try {
+      const x = await insertSource(new Uint8Array(await f.arrayBuffer()), f.name, worker), m = await x.src.getMetadata().catch(() => null), info = m && m.info || {};
+      if (info.IsCollectionPresent || (info.IsXFAPresent && await needsRendering(x.bytes))) { ask.push(f); x.src.destroy().catch(() => {}); } else srcs.push(x);
+    } catch (e) { bad.push(`「${f.name}」${cannotInsert(e)}`); }
+  }
+  busy(false);
+  const n = srcs.reduce((k, x) => k + x.n, 0);
+  try {
+    if (n && activeDoc() === d0 && await mutate(srcs.length > 1 ? `已插入 ${srcs.length} 個 PDF，共 ${n} 頁` : `已從「${srcs[0].name}」插入 ${n} 頁`, async doc => {
+      let k = at;
+      for (const x of srcs) for (const p of (await pageTaker(await PDFDocument.load(x.bytes, {ignoreEncryption:true, updateMetadata:false})))(doc, Array.from({length:x.n}, (_, j) => j))) doc.insertPage(k++, p);
+      S.current = clamp(at, 0, doc.getPageCount() - 1);
+    }, {scrollToCurrent:true, highlight:{from:at, count:n, label:'插入的頁面'}})) at += n;
+  } finally { Promise.all(srcs.map(x => x.src.destroy().catch(() => {}))).then(() => worker.destroy()); }
+  bad.forEach(t => toast(t, 'err'));
+  for (const f of ask) if (activeDoc() === d0) await insertFromPdf(f, at);
+}
+async function insertFromPdf(file, drop = -1){   // (drop: let go before this page; asked with that place chosen)
   if (!S.pdf) return;
   busy(true, '讀取 PDF…');
   // the file's own pages, then the PDFs inside it: a PDF portfolio (PDF 包) keeps its documents as attached files and
@@ -7023,7 +7163,8 @@ async function insertFromPdf(file){
     skipped.length ? `不能插入：${skipped.join('、')}。` : ''].filter(Boolean);
   const footer = `<span class="flab">插入位置</span>
     <select data-x="pos">
-      <option value="after" selected>目前頁（第 ${cur} 頁）之後</option>
+      ${drop >= 0 ? `<option value="drop" selected>拖放的位置（${drop ? `第 ${drop} 頁之後` : '最前面'}）</option>` : ''}
+      <option value="after"${drop >= 0 ? '' : ' selected'}>目前頁（第 ${cur} 頁）之後</option>
       <option value="before">目前頁（第 ${cur} 頁）之前</option>
       <option value="start">文件最前面</option>
       <option value="end">文件最後面（第 ${tot} 頁之後）</option>
@@ -7048,7 +7189,8 @@ async function insertFromPdf(file){
   if (!res) return;
   const pos = res.extra.pos;
   let at;
-  if (pos === 'after') at = S.current + 1;
+  if (pos === 'drop') at = drop;
+  else if (pos === 'after') at = S.current + 1;
   else if (pos === 'before') at = S.current;
   else if (pos === 'start') at = 0;
   else if (pos === 'end') at = tot;
@@ -7087,7 +7229,7 @@ function thumbClick(e, i){
     S.thumbSel = new Set(); for (let k = Math.min(S.thumbAnchor, i); k <= Math.max(S.thumbAnchor, i); k++) S.thumbSel.add(k);
   } else { S.thumbSel = new Set([i]); S.thumbAnchor = i; }
   const keep = new Set(S.thumbSel);
-  scrollToPage(i);
+  jump('thumb', () => scrollToPage(i));
   S.thumbSel = keep; paintThumbSel();
   if (keep.size > 1) toast(`已選取 ${keep.size} 頁（${rangeText([...keep])}）`);
 }
@@ -8715,26 +8857,35 @@ function joinSoft(lines, box){
   return out;
 }
 const plainBox = box => { const {soft, wrap, ...b} = box || {}; return b; };
+/* 修改原文 keeps the look of the page's own text (box, for these only): lh the line height (times the size; 1.3 when none), gaps {k: how
+   much further down line k is than that (pt)}, align 'right' / 'center': then the place of the box is its right edge, or its middle */
+const sideOf = (box, vert = false) => vert || (box && box.align === 'right') ? 1 : box && box.align === 'center' ? .5 : 0;   // (how much of its width stands left of its place)
+// the gaps of wrapped lines, by paragraph
+function joinGaps(lines, box){
+  if (!box || !box.gaps || !box.soft) return box; const gaps = {}; let n = -1;
+  lines.forEach((l, k) => { if (typeof box.soft[k] !== 'string') { n++; if (box.gaps[k]) gaps[n] = box.gaps[k]; } }); return {...box, gaps};
+}
 // how wide the text at x of page i may get (its box, with the edges): to 12 pt from the page's edge; what was wrapped before stays
 // as wide as then. natural: how wide it is unwrapped, when it was there already (the file's own text near the edge is not wrapped)
 function wrapRoom(i, x, box, natural = 0){
-  const pg = S.pages[i], room = Math.max(60, pg.w - x - 12);
+  if (box && +box.width > 0) return +box.width;   // (set with the handles at its sides)
+  const pg = S.pages[i], side = sideOf(box), room = Math.max(60, side === 1 ? x - 12 : side ? 2 * Math.min(x - 12, pg.w - x - 12) : pg.w - x - 12);
   if (box && box.soft && +box.wrap > 0) return Math.max(60, Math.min(+box.wrap, room));
-  return Math.max(room, natural ? Math.max(Math.min(natural, 120), Math.min(natural + 1, pg.w - x)) : 120);
+  return Math.max(room, natural ? Math.max(Math.min(natural, 120), Math.min(natural + 1, side ? natural + 1 : pg.w - x)) : 120);
 }
 // the lines as they show when they may be max wide → {lines, box}
 function softWrap(lines, box, max, {real = false, size = 12} = {}){
   const el = document.createElement('div'), b = plainBox(box); el.className = 'tbed wrap' + (real ? ' real' : '');
-  el.style.cssText = `left:0;top:0;visibility:hidden;font-size:${size}px;max-width:${max}px`; el.innerHTML = runsToHTML(lines); document.body.appendChild(el);
+  el.style.cssText = `left:0;top:0;visibility:hidden;font-size:${size}px;max-width:${max}px`; el.innerHTML = runsToHTML(lines); document.body.appendChild(el); if (b.gaps) b.gaps = {...b.gaps};
   try {
     if (el.getBoundingClientRect().width < max - .05) return {lines, box:b};   // (the browser cuts a width down to a 64th)
-    const out = [], soft = {}, range = document.createRange();
+    const out = [], soft = {}, range = document.createRange(), gaps = {};
     const end = cur => {   // (the spaces at the break: kept for joining, not drawn)
       let j = ''; while (cur.length) { const r = cur[cur.length - 1], t = r.text.replace(/\s+$/, ''); j = r.text.slice(t.length) + j; if (t) { r.text = t; break; } cur.pop(); }
       out.push(cur); soft[out.length] = j;
     };
     lines.forEach((line, li) => {
-      const spans = el.children[li].children; let cur = [], last = null;
+      const spans = el.children[li].children; let cur = [], last = null; if (b.gaps && b.gaps[li]) gaps[out.length] = b.gaps[li];
       line.forEach((r, ri) => {
         const node = spans[ri].firstChild, t = r.text; let from = 0;
         for (let k = 0; k < t.length;) {
@@ -8749,7 +8900,7 @@ function softWrap(lines, box, max, {real = false, size = 12} = {}){
       });
       out.push(cur);
     });
-    return Object.keys(soft).length ? {lines:out, box:{...b, soft, wrap:Math.round(max * 100) / 100}} : {lines, box:b};
+    return Object.keys(soft).length ? {lines:out, box:{...b, ...(b.gaps ? {gaps} : {}), soft, wrap:Math.round(max * 100) / 100}} : {lines, box:b};
   } finally { el.remove(); }
 }
 // the editor is laid out in PDF points (1 CSS px = 1 pt) and scaled with the page zoom
@@ -8758,18 +8909,18 @@ function placeTBE(){
   const pg = S.pages[TBE.i];
   TBE.el.style.left = TBE.x / pg.w * 100 + '%'; TBE.el.style.top = TBE.y / pg.h * 100 + '%';
   // turned text: the editor turns about its corner; vertical text grows to the left from its top-right corner
-  TBE.el.style.transform = `scale(${S.scale})${TBE.rot ? ` rotate(${TBE.rot}deg)` : ''}${TBE.vert ? ' translateX(-100%)' : ''}`;
+  TBE.el.style.transform = `scale(${S.scale})${TBE.rot ? ` rotate(${TBE.rot}deg)` : ''}${TBE.side ? ` translateX(${-100 * TBE.side}%)` : ''}`;
   if (TBE.room) TBE.el.style.maxWidth = TBE.room + 'px';
 }
-function runsToHTML(lines){
-  return lines.map(line => `<div>${line.length ? line.map(r => {
+function runsToHTML(lines, gaps = null){
+  return lines.map((line, k) => `<div${gaps && gaps[k] ? ` style="margin-block-start:${gaps[k]}px"` : ''}>${line.length ? line.map(r => {
     const st = [`font-size:${r.size}px`, `color:${r.color}`, r.bg ? `background-color:${r.bg}` : '', r.bold ? 'font-weight:700' : '', r.italic ? 'font-style:italic' : '', r.underline ? 'text-decoration:underline' : '', r.font ? `font-family:${fontStack(r.font)}` : ''].filter(Boolean).join(';');
     return `<span style="${esc(st)}">${esc(r.text)}</span>`;
   }).join('') : '<br>'}</div>`).join('');
 }
 function htmlToRuns(root){
   // walk the editable DOM: block elements and <br> end a line; every text node becomes a styled run
-  const lines = [[]], real = root.classList && root.classList.contains('real');
+  const lines = [[]], gaps = {};   // (gaps: the lines set further down: see boxOf)
   const styleOf = node => {
     const el = node.parentElement, cs = getComputedStyle(el);
     let bg = '', underline = false;
@@ -8790,13 +8941,15 @@ function htmlToRuns(root){
     if (n.nodeName === 'BR') { lines.push([]); return; }
     const block = /^(DIV|P|LI)$/.test(n.nodeName) && n !== root;
     if (block && lines[lines.length - 1].length) lines.push([]);
+    if (block) { const g = parseFloat(n.style.marginBlockStart) || 0; if (g) gaps[lines.length - 1] = Math.round(g * 100) / 100; }
     n.childNodes.forEach(walk);
     if (block && lines[lines.length - 1].length) lines.push([]);
   };
   walk(root);
   while (lines.length > 1 && !lines[lines.length - 1].length) lines.pop();
   // merge neighbouring runs with identical style
-  return lines.map(l => l.reduce((acc, r) => { const p = acc[acc.length - 1]; if (p && ['size', 'color', 'bg', 'bold', 'italic', 'underline', 'font'].every(k => p[k] === r[k])) p.text += r.text; else acc.push({...r}); return acc; }, []));
+  const out = lines.map(l => l.reduce((acc, r) => { const p = acc[acc.length - 1]; if (p && ['size', 'color', 'bg', 'bold', 'italic', 'underline', 'font'].every(k => p[k] === r[k])) p.text += r.text; else acc.push({...r}); return acc; }, []));
+  if (Object.keys(gaps).some(k => k < out.length)) out.gaps = gaps; return out;
 }
 const runFont = (r, K) => `${r.italic ? 'italic ' : ''}${r.bold ? 700 : 400} ${r.size * K}px ${fontStack(r.font)}`;
 // lay the lines out the way the editor does (CSS line-height 1.3 on every run): each run's box comes from its own
@@ -8805,7 +8958,7 @@ const runFont = (r, K) => `${r.italic ? 'italic ' : ''}${r.bold ? 700 : 400} ${r
 const TB_LH = 1.3;
 let TB_OLD_SPLIT = false;   // (tests) the line spacing split evenly, as versions before 1.0.53 did
 // (font, size, bold) → that font's box in a line: top / bottom around the baseline, ascent a and descent d
-function fontBoxMeasurer(ctx){
+function fontBoxMeasurer(ctx, lh = TB_LH){
   const memo = new Map();
   return (font, size, bold) => {
     const k = `${bold ? 7 : 4}|${size}|${font || ''}`;
@@ -8813,24 +8966,26 @@ function fontBoxMeasurer(ctx){
       ctx.font = `${bold ? 700 : 400} ${size}px ${fontStack(font)}`;
       // (the leading split as Chrome lays a line out: the upper half rounded down, the rest below — measured, e.g. 13 px
       // 思源黑體: baseline 13 px below the line top, not 13.95)
-      const m = ctx.measureText('字Hg'), a = m.fontBoundingBoxAscent, d = m.fontBoundingBoxDescent, lead = size * TB_LH - (a + d), up = TB_OLD_SPLIT ? lead / 2 : Math.floor(lead / 2);
+      const m = ctx.measureText('字Hg'), a = m.fontBoundingBoxAscent, d = m.fontBoundingBoxDescent, lead = size * lh - (a + d), up = TB_OLD_SPLIT ? lead / 2 : Math.floor(lead / 2);
       memo.set(k, {top:-(a + up), bottom:d + lead - up, a, d, top0:-(a + lead / 2)});   // top0: the even split of versions before 1.0.53
     }
     return memo.get(k);
   };
 }
-function layoutRuns(lines, ctx, strut = {size:TB_STYLE.size, font:'', bold:false}){
-  const box = fontBoxMeasurer(ctx);
+// the lines set against the right, or in the middle of the widest
+const setSide = (rows, w, box) => { const f = sideOf(box); if (f) rows.forEach(r => { const l = r.items[r.items.length - 1], d = l ? (w - TB_PAD - l.x - l.w) * f : 0; if (d > .001) r.items.forEach(t => { t.x += d; }); }); };
+function layoutRuns(lines, ctx, strut = {size:TB_STYLE.size, font:'', bold:false}, look = null){
+  const box = fontBoxMeasurer(ctx, look && look.lh || undefined);
   const out = []; let y = TB_PAD, w = 0;
-  lines.forEach(line => {
-    const sb = box(strut.font, strut.size, strut.bold); let top = sb.top, bottom = sb.bottom, x = TB_PAD;
+  lines.forEach((line, k) => {
+    y += look && look.gaps && look.gaps[k] || 0; const sb = box(strut.font, strut.size, strut.bold); let top = sb.top, bottom = sb.bottom, x = TB_PAD;
     const items = line.map(r => {
       const b = box(r.font, r.size, r.bold); top = Math.min(top, b.top); bottom = Math.max(bottom, b.bottom);
       ctx.font = runFont(r, 1); const rw = ctx.measureText(r.text).width, it = {r, x, w:rw, a:b.a, d:b.d}; x += rw; return it;
     });
     out.push({y, lh:bottom - top, base:y - top, items}); y += bottom - top; w = Math.max(w, x + TB_PAD);
   });
-  return {rows:out, w:Math.max(20, w), h:Math.max(14, y + TB_PAD)};
+  w = Math.max(20, w, look && +look.width || 0); setSide(out, w, look); return {rows:out, w, h:Math.max(14, y + TB_PAD)};
 }
 // wait for the fonts a text box uses; each settles on its own, so one that cannot load (e.g. offline) does not cut the wait short
 async function textFontsReady(lines, strut = null){
@@ -8840,7 +8995,7 @@ async function textFontsReady(lines, strut = null){
 }
 async function renderTextBox(lines, box, strut){
   await textFontsReady(lines, strut);
-  const m = document.createElement('canvas').getContext('2d'), L = layoutRuns(lines, m, strut), K = 4;
+  const m = document.createElement('canvas').getContext('2d'), L = layoutRuns(lines, m, strut, box), K = 4;
   const c = document.createElement('canvas'); c.width = Math.ceil(L.w * K); c.height = Math.ceil(L.h * K);
   const g = c.getContext('2d'); g.scale(K, K);
   if (box.boxBg) { g.fillStyle = box.boxBg; g.fillRect(0, 0, L.w, L.h); }
@@ -8862,13 +9017,16 @@ function richTextXHTML(lines){
 function openTextEditor(i, x, y, {id = null, lines = null, box = null, veilBox = null, veilColor = null, edit = null, selectAll = false, real = false, rot = 0, vert = false} = {}){
   commitTextEditor();
   if (TBE) return;   // the open editor is still being checked (or was kept open): it stays
-  const given = lines, flows = !rot && !vert, pg = S.pages[i], el = document.createElement('div');   // flows: long text wraps (not turned or vertical text)
-  if (lines) lines = joinSoft(lines, box);
+  const given = lines, box0 = box, flows = !rot && !vert, pg = S.pages[i], el = document.createElement('div');   // flows: long text wraps (not turned or vertical text)
+  if (lines) { box = joinGaps(lines, box); lines = joinSoft(lines, box); }
   el.className = 'tbed' + (real ? ' real' : '') + (vert ? ' vert' : '') + (flows ? ' wrap' : ''); el.contentEditable = 'true'; el.spellcheck = false;
   const bx = box || {boxBg:TB_STYLE.boxBg, border:TB_STYLE.border};
   el.dataset.boxbg = bx.boxBg || ''; el.dataset.border = bx.border ? '1' : '';
   el.style.background = bx.boxBg || 'transparent'; el.style.outlineStyle = 'dashed';
   if (bx.border) el.style.boxShadow = '0 0 0 .8px rgba(0,0,0,.55) inset';
+  if (bx.lh) { el.dataset.lh = bx.lh; el.style.lineHeight = bx.lh; }
+  if (bx.align) { el.dataset.align = bx.align; el.style.textAlign = bx.align; }
+  if (bx.width) { el.dataset.width = bx.width; el.style.width = bx.width + 'px'; }
   const d = TB_STYLE;
   // the defaults for new text; an old box opened again keeps its own look (its runs only name what differs from plain)
   const sizes = lines ? lines.flat().map(r => +r.size).filter(v => v > 0) : [];
@@ -8878,7 +9036,7 @@ function openTextEditor(i, x, y, {id = null, lines = null, box = null, veilBox =
     el.style.textDecoration = d.underline ? 'underline' : 'none';
     if (d.font && !real) el.style.fontFamily = fontStack(d.font);
   }
-  el.innerHTML = lines ? runsToHTML(lines) : '<div><br></div>';
+  el.innerHTML = lines ? runsToHTML(lines, bx.gaps) : '<div><br></div>';
   S.els[i].appendChild(el); S.els[i].style.zIndex = 6;
   let veil = null;
   if (veilBox) {   // hide the old appearance while it is being edited
@@ -8890,8 +9048,8 @@ function openTextEditor(i, x, y, {id = null, lines = null, box = null, veilBox =
   // 「沒有改過」 is told by what the editor itself reads now and when it is left (htmlToRuns): the runs it was given name the same
   // things in another order, or in finer sizes, and never compared equal — text only opened was written again, in another font
   const now = JSON.stringify(htmlToRuns(el)), nowBox = JSON.stringify(boxOf(el));
-  if (edit && lines) { if (edit.orig === JSON.stringify(given)) edit.orig = now; if (box && edit.origBox === JSON.stringify(box)) edit.origBox = nowBox; }
-  TBE = {i, id, x, y, el, veil, range:null, orig:id && lines ? now + nowBox : null, edit, rot, vert, room:flows ? wrapRoom(i, x, box, lines ? el.offsetWidth : 0) : 0};
+  if (edit && lines) { if (edit.orig === JSON.stringify(given)) edit.orig = now; if (box && edit.origBox === JSON.stringify(box0)) edit.origBox = nowBox; }
+  TBE = {i, id, x, y, el, veil, range:null, orig:id && lines ? now + nowBox : null, edit, rot, vert, side:sideOf(box, vert), room:flows ? wrapRoom(i, x, box, lines ? el.offsetWidth : 0) : 0};
   placeTBE();
   try { document.execCommand('styleWithCSS', false, true); } catch (_) {}
   el.focus();
@@ -9024,9 +9182,15 @@ function textBarHTML(st = currentTBStyle(), obj = false){   // obj: the bar of a
     <span class="sb-h">顏色</span><button class="cpick" data-tbc="color" style="--c:${st.color}"><i></i>▾</button>
     <span class="sb-h">文字底色</span><button class="cpick${obj && st.bg ? '' : ' none'}" data-tbc="bg" data-none="1" style="--c:${obj && st.bg || 'transparent'}"><i></i>▾</button>
     <button class="tfmt${st.bold ? ' on' : ''}" data-tb="bold" title="粗體 (Ctrl+B)"><b>B</b></button><button class="tfmt${st.italic ? ' on' : ''}" data-tb="italic" title="斜體 (Ctrl+I)"><i>I</i></button><button class="tfmt${st.underline ? ' on' : ''}" data-tb="underline" title="底線 (Ctrl+U)"><u>U</u></button>
-    <span class="sb-h">方塊背景</span><button class="cpick${st.boxBg ? '' : ' none'}" data-tbc="boxBg" data-none="1" style="--c:${st.boxBg || 'transparent'}"><i></i>▾</button>
+    ${!obj && TBE && TBE.edit && TBE.el.classList.contains('real') && !TBE.vert && !TBE.edit.scan ? `<span class="tba">${[['', '靠左', 'txL'], ['center', '置中', 'txC'], ['right', '靠右', 'txR']].map(([k, t, ic]) => `<button class="tfmt${(TBE.el.dataset.align || '') === k ? ' on' : ''}" data-tba="${k}" title="${t}">${icon(ic)}</button>`).join('')}</span>` : ''}<span class="sb-h">方塊背景</span><button class="cpick${st.boxBg ? '' : ' none'}" data-tbc="boxBg" data-none="1" style="--c:${st.boxBg || 'transparent'}"><i></i>▾</button>
     <label class="sb-l"><input type="checkbox" data-tb="border"${st.border ? ' checked' : ''}>框線</label>
     <span class="sb-tip">${obj ? '套用到整個方塊・雙擊可修改文字' : TBE ? '反白文字即可個別修改字級、顏色與底色；Esc 或點空白處完成' : '在頁面上點一下即可在十字處輸入文字'}</span>`;
+}
+// the page's own text set against another side: it stays where it is, and grows the other way from now on
+function alignTBE(to){
+  const T = TBE; if (!T || !T.edit || T.vert || (T.el.dataset.align || '') === to) return; const w = T.el.offsetWidth, was = T.side, side = sideOf({align:to}), d = returnTurn({x:w * (side - was), y:0}, T.rot || 0);
+  T.x += d.x; T.y += d.y; T.side = side; if (to) T.el.dataset.align = to; else delete T.el.dataset.align; T.el.style.textAlign = to || '';
+  if (T.room) T.room = wrapRoom(T.i, T.x, to ? {align:to} : null, w); placeTBE(); syncTBBar();
 }
 function syncTBBar(){
   if (S.tool !== 'textbox') return;
@@ -9036,6 +9200,7 @@ $('#hint').addEventListener('pointerdown', e => { if (S.tool === 'textbox' && TB
 $('#hint').addEventListener('click', e => {
   if (S.tool !== 'textbox') return;
   const fb = e.target.closest('[data-tbfont]'); if (fb) { if (FM) { closeFontMenu(); restoreTBRange(); } else openFontMenu(fb); return; }
+  const ab = e.target.closest('[data-tba]'); if (ab) { alignTBE(ab.dataset.tba); return; }
   const b = e.target.closest('[data-tb]'); if (b && b.tagName === 'BUTTON') { const k = b.dataset.tb; applyTextFormat(k, !currentTBStyle()[k]); return; }
   const sm = e.target.closest('[data-szm]'); if (sm) { if (TBE && document.activeElement === TBE.el) saveTBRange(); showSizeMenu(sm, v => applyTextFormat('size', v)); return; }
   const c = e.target.closest('[data-tbc]'); if (c) showTextColorMenu(c, c.dataset.tbc);
@@ -9198,7 +9363,7 @@ FONTCAT.subs.add(() => {
 });
 
 let tbSaving = Promise.resolve();
-const boxOf = el => ({boxBg:el.dataset.boxbg || '', border:!!el.dataset.border});
+const boxOf = el => { const {lh, align, width} = el.dataset, gaps = lh || align || el.querySelector('div[style*="margin"]') ? htmlToRuns(el).gaps : null; return {boxBg:el.dataset.boxbg || '', border:!!el.dataset.border, ...(lh ? {lh:+lh} : {}), ...(gaps ? {gaps} : {}), ...(align ? {align} : {}), ...(width ? {width:+width} : {})}; };
 function commitTextEditor(){
   if (!TBE || TBE.checking) return tbSaving;
   // the PDF's own text in a font that lacks some characters: ask first, with the editor still open
@@ -9290,7 +9455,7 @@ async function applyPageText(doc, i, x, y, prep, box, edit, empty, strut, {quiet
     if (empty) return;
     if (real) { await writePageText(doc, i, x, y, lines, box, {rot:edit.rot || 0, vert:!!edit.vert, strut:strut && !edit.vert ? strut : realStrut(lines)}); return; }
     addAnnot(doc, i, {Type:'Annot', Subtype:'FreeText', T:PDFHexString.fromText(AUTHOR), CreationDate:nowStr(), Subj:PDFHexString.fromText('修改的文字'), F:4,
-      ...(await textBoxFields(doc, i, lines, box, r, {x, y, w:r.w, h:r.h}))});
+      ...(await textBoxFields(doc, i, lines, {...box, align:undefined}, r, {x:x - r.w * sideOf(box), y, w:r.w, h:r.h}))});
   }
 }
 // a text box's fields for its runs (lines), box style and rendering r (renderTextBox) placed at b (page view points)
@@ -10420,11 +10585,11 @@ async function subsetIsSound(fk, text){
 // lay the lines out exactly like the editor: each run in its own font (widths from that font's glyph advances, as the
 // PDF will draw them), line boxes from each font's ascent and descent plus the editor's own font (strut), 4 pt padding;
 // y grows downwards from the box top
-async function layoutReal(lines, strut = realStrut(lines)){
+async function layoutReal(lines, strut = realStrut(lines), look = null){
   await textFontsReady(lines, strut);
-  const box = fontBoxMeasurer(document.createElement('canvas').getContext('2d')), rows = []; let y = TB_PAD, w = 0;
-  for (const line of lines) {
-    const sb = box(strut.font, strut.size, strut.bold); let top = sb.top, bottom = sb.bottom, x = TB_PAD; const items = [];
+  const box = fontBoxMeasurer(document.createElement('canvas').getContext('2d'), look && look.lh || undefined), rows = []; let y = TB_PAD, w = 0;
+  for (const [k, line] of lines.entries()) {
+    y += look && look.gaps && look.gaps[k] || 0; const sb = box(strut.font, strut.size, strut.bold); let top = sb.top, bottom = sb.bottom, x = TB_PAD; const items = [];
     for (const r of line) {
       const fi = await realFontInfo(r.font || '', r.bold), b = box(r.font, r.size, r.bold);
       top = Math.min(top, b.top); bottom = Math.max(bottom, b.bottom);
@@ -10433,14 +10598,14 @@ async function layoutReal(lines, strut = realStrut(lines)){
     }
     rows.push({top:y, lh:bottom - top, base:y - top, items}); y += bottom - top; w = Math.max(w, x + TB_PAD);
   }
-  return {rows, w:Math.max(20, w), h:Math.max(14, y + TB_PAD)};
+  w = Math.max(20, w); setSide(rows, w, look); return {rows, w, h:Math.max(14, y + TB_PAD)};
 }
 // vertical text (直書, upright characters): columns right to left, each 1.3 em wide, characters going down by their
 // vertical advance in their own font (with the vertical forms of punctuation); x is measured from the box's right edge
-async function layoutRealV(lines){
+async function layoutRealV(lines, look = null){
   const cols = []; let x = TB_PAD, h = 0;
-  for (const line of lines) {
-    const fs = line.length ? Math.max(...line.map(r => r.size)) : TB_STYLE.size, lw = fs * REAL_LH;
+  for (const [k, line] of lines.entries()) {
+    const fs = line.length ? Math.max(...line.map(r => r.size)) : TB_STYLE.size, lw = fs * (look && look.lh || REAL_LH); x += look && look.gaps && look.gaps[k] || 0;
     let y = TB_PAD; const items = [];
     for (const r of line) {
       const f = (await realFontInfo(r.font || '', r.bold)).fk;
@@ -10484,10 +10649,10 @@ function appendPageContent(doc, i, text){
 // write `lines` as page text in a box whose top-left is (x, y) in page view coordinates
 // (x, y): the editor's anchor on screen, its top-left corner, or top-right for vertical text; rot: how the text is turned on screen
 async function writePageText(doc, i, x, y, lines, box, {rot = 0, vert = false, strut = realStrut(lines)} = {}){
-  const page = doc.getPage(i), ctx = doc.context, L = vert ? await layoutRealV(lines) : await layoutReal(lines, strut), N = k => PDFName.of(k), f2 = v => +(+v).toFixed(3);
+  const page = doc.getPage(i), ctx = doc.context, L = vert ? await layoutRealV(lines, box) : await layoutReal(lines, strut, box), side = sideOf(box, vert), N = k => PDFName.of(k), f2 = v => +(+v).toFixed(3);
   doc.registerFontkit(fontkit);
   const dx = returnTurn({x:1, y:0}, rot), up = returnTurn({x:0, y:-1}, rot);   // the box's own x and y (up) directions on screen
-  const tl = vert ? {x:x - dx.x * L.w, y:y - dx.y * L.w} : {x, y};
+  const tl = {x:x - dx.x * L.w * side, y:y - dx.y * L.w * side};
   const vp = S.pages[i].vp1, P = (a, b) => vp.convertToPdfPoint(a, b), o = P(tl.x, tl.y), px = P(tl.x + dx.x, tl.y + dx.y), py = P(tl.x + up.x, tl.y + up.y);
   const M = [px[0] - o[0], px[1] - o[1], py[0] - o[0], py[1] - o[1], o[0], o[1]];   // local (from the box top-left, x right, y up) → page
   // each (font, weight) is embedded once: as a subset (only the characters used), or whole when its licence asks for
@@ -10603,7 +10768,7 @@ async function readPageBlock(i, k){
     const corner = (lx, ly) => vp.convertToViewportPoint(M[0] * lx + M[2] * ly + M[4], M[1] * lx + M[3] * ly + M[5]);
     const q = [corner(0, 0), corner(sz[0], 0), corner(0, -sz[1]), corner(sz[0], -sz[1])], xs = q.map(v => v[0]), ys = q.map(v => v[1]), r = JSON.parse(rt.decodeText());
     const ang = Math.atan2(q[1][1] - q[0][1], q[1][0] - q[0][0]) * 180 / Math.PI, rot = ((Math.round(ang / 90) * 90) % 360 + 360) % 360;
-    let at = r.vert ? {x:q[1][0], y:q[1][1]} : {x:q[0][0], y:q[0][1]};   // vertical text: the editor hangs from the top-right corner
+    const side = sideOf(r.box, r.vert); let at = {x:q[0][0] + (q[1][0] - q[0][0]) * side, y:q[0][1] + (q[1][1] - q[0][1]) * side};   // vertical text: the editor hangs from the top-right corner (as does text set right)
     if (!r.vert && r.lay !== 2) {   // written before v1.0.53 (line spacing split evenly, its first baseline lower): the editor, and the
       const dy = await oldFirstBaselineDrop(r.lines), h = Math.hypot(q[2][0] - q[0][0], q[2][1] - q[0][1]);   // block written again, start lower by that much
       if (dy > 0 && h > 0) at = {x:at.x + (q[2][0] - q[0][0]) / h * dy, y:at.y + (q[2][1] - q[0][1]) / h * dy};
@@ -10769,7 +10934,7 @@ async function editPageText(i, items, {selectAll = false, all = null, plain = fa
   }
   const t = await pageTextEdit(i, items, null, alias);
   if (S.pages[i] !== page || S.tool !== 'textbox') return;
-  openTextEditor(i, t.at.x, t.at.y, {lines:t.lines, box:{boxBg:'', border:false}, veilBox:{x:t.vU.x - 1, y:t.vU.y - 1, w:t.vU.w + 2, h:t.vU.h + 2}, veilColor:t.col.bg,
+  openTextEditor(i, t.at.x, t.at.y, {lines:t.lines, box:t.box, veilBox:{x:t.vU.x - 1, y:t.vU.y - 1, w:t.vU.w + 2, h:t.vU.h + 2}, veilColor:t.col.bg,
     edit:{U:t.U, bg:t.col.bg, orig:JSON.stringify(t.lines), blocks, rot:t.rot, vert:t.vert}, selectAll, real:true, rot:t.rot, vert:t.vert});
   clearTextMarks();
 }
@@ -10802,19 +10967,63 @@ async function pageTextEdit(i, items, src = null, alias = false){
     return styles.get(key);
   };
   let lines = [];
+  const a0 = Math.min(...items.map(t => t.a0)), align = vert ? '' : await sideOfText(i, rows, items), sizeOf = t => Math.abs(t.fs - size) < size * .06 ? size : Math.round(t.fs * 10) / 10;
+  const wide = async (r, text) => { const fk = (await realFontInfo(r.font || '', r.bold)).fk; return fk.layout(text).glyphs.reduce((n, g) => n + g.advanceWidth, 0) / fk.unitsPerEm * r.size; };
   for (const r of rows) {
-    const runs = [];
-    for (const piece of joinRowPieces(r.items)) runs.push({text:piece.text, size, color:col.fg, bg:'', underline:false, ...(await styleOf(piece.font))});
+    const runs = []; let pen = 0;   // (pen: how far along the line the words so far come, as they will be written)
+    for (const [k, piece] of joinRowPieces(r.items).entries()) {
+      const t = r.items[k], run = {text:piece.text, size:sizeOf(t), color:col.fg, bg:'', underline:false, ...(await styleOf(piece.font))}, prev = r.items[k - 1], last = runs[runs.length - 1];
+      // a wide gap, or an indent, is filled with as many spaces as it takes (full-width ones beside Chinese), so that what comes after it stays where it is
+      if (!t.stacked && (prev ? t.a0 - prev.a1 > t.fs * .8 : !align && t.a0 - a0 > t.fs * .2)) {
+        if (prev && / $/.test(last.text) && !/ $/.test(prev.str)) { last.text = last.text.slice(0, -1); pen -= await wide(last, ' '); }
+        const by = last || run, gap = t.a0 - a0 - (align ? r.items[0].a0 - a0 : 0) - pen, full = CJK_RE.test(piece.text + (prev ? prev.str : '')) ? Math.max(0, Math.floor(gap / by.size + .12)) : 0, one = await wide(by, ' ');
+        const fill = '\u3000'.repeat(full) + ' '.repeat(Math.max(full ? 0 : 1, Math.round((gap - full * by.size) / one))); pen += full * by.size + (fill.length - full) * one;
+        if (last) last.text += fill; else run.text = fill + run.text;
+      }
+      pen += await wide(run, piece.text); runs.push(run);
+    }
     lines.push(runs);
   }
   lines = mergeRuns(await missingToDefault(mergeRuns(lines)));   // a matched font that lacks a character of its own piece: that character in 思源黑體
   // the editor (turned like the text) sits so its first line lands on the old one: the first baseline, or for vertical
   // text the first column's centre and top; for vertical text the anchor is its top-right corner
-  const a0 = Math.min(...items.map(t => t.a0)), fsz = rows[0].items[0].fs;
-  const firstBase = vert ? 0 : (await layoutReal(lines, realStrut(lines))).rows[0].base;
-  const anchor = vert ? {x:rows[0].base + fsz * REAL_LH / 2 + TB_PAD, y:a0 - TB_PAD} : {x:a0 - TB_PAD, y:Math.min(...rows[0].items.map(t => t.base)) - firstBase};
+  const fsz = rows[0].items[0].fs, a1 = Math.max(...items.map(t => t.a1)), box = {boxBg:'', border:false}, step = rows.slice(1).map((r, k) => Math.abs(r.base - rows[k].base)).sort((p, q) => p - q);
+  // the lines keep their distance: the usual one as the line height, what differs from it line by line
+  if (step.length) {
+    const lh = Math.round(step[step.length >> 1] / size * 1e4) / 1e4; if (lh > .85 && lh < 3) box.lh = lh;
+    const L = vert ? (await layoutRealV(lines, box)).cols.map(c => c.mid) : (await layoutReal(lines, realStrut(lines), box)).rows.map(r => r.base), gaps = {}; let off = 0;
+    rows.forEach((r, k) => { const d = Math.abs(r.base - rows[0].base) - (L[k] - L[0]) - off; if (k && Math.abs(d) > .3) { gaps[k] = Math.round(d * 100) / 100; off += gaps[k]; } }); if (off || Object.keys(gaps).length) box.gaps = gaps;
+  }
+  if (align) box.align = align;
+  const firstBase = vert ? 0 : (await layoutReal(lines, realStrut(lines), box)).rows[0].base;
+  const anchor = vert ? {x:rows[0].base + fsz * (box.lh || REAL_LH) / 2 + TB_PAD, y:a0 - TB_PAD} : {x:align === 'right' ? a1 + TB_PAD : align ? (a0 + a1) / 2 : a0 - TB_PAD, y:Math.min(...rows[0].items.map(t => t.base)) - firstBase};
   const at = returnTurn(anchor, rot);
-  return {items, lines, U, vU, col, rot, vert, at};
+  return {items, lines, U, vU, col, rot, vert, at, box};
+}
+// which side the page's own text is set against: '' (left), 'right' or 'center'. Several lines tell by their own edges; one line by the
+// cell of a table it stands in, else by the lines near it that share an edge or their middle with it, else by its place on the page
+async function sideOfText(i, rows, items){
+  const L = rows.map(r => ({a0:Math.min(...r.items.map(t => t.a0)), a1:Math.max(...r.items.map(t => t.a1))})), fs = items[0].fs, tol = Math.max(1.2, fs * .12), span = f => { const v = L.map(f); return Math.max(...v) - Math.min(...v); };
+  if (rows.length > 1) return span(l => l.a0) < tol ? '' : span(l => l.a1) < tol ? 'right' : span(l => l.a0 + l.a1) < tol * 2 ? 'center' : '';
+  const {a0, a1} = L[0], base = rows[0].base, mid = (a0 + a1) / 2, text = rows[0].items.map(t => t.str).join('').trim(), way = items[0], all = (await pageTextItems(i)).filter(t => sameWay(t, way) && !items.includes(t));
+  const money = /^[\s$＄NTUSD¥€£()（）+＋\-−－]*\d[\d,，]*([.．]\d+)?[\s%％元)）]*$/i.test(text) && /[,，.．$＄%％]/.test(text);
+  if (!way.rot) {
+    const y = base - fs * .35, c = (await pageGrids(i)).map(g => cellAt(g, mid, y)).filter(c => c && a0 > c.x0 - 1 && a1 < c.x1 + 1 && c.x1 - c.x0 < S.pages[i].w * .92).sort((p, q) => (p.x1 - p.x0) - (q.x1 - q.x0))[0];
+    if (c && !all.some(t => Math.abs(t.base - base) < fs * .5 && t.a0 > c.x0 - 1 && t.a1 < c.x1 + 1)) {   // (alone on its line of the cell)
+      const l = a0 - c.x0, r = c.x1 - a1; if (Math.abs(l - r) < Math.max(1.5, fs * .15) && l > fs * .9) return 'center'; if (r < fs * 1.1 && l > r + fs) return 'right'; if (l < fs * 1.1 && r > l + fs) return '';
+    }
+  }
+  const seg = [], left = new Set(all); while (left.size) { const l = lineOf([...left], left.values().next().value); l.forEach(t => left.delete(t)); seg.push({a0:Math.min(...l.map(t => t.a0)), a1:Math.max(...l.map(t => t.a1)), base:l[0].base}); }
+  const by = {l:0, r:0, c:0, both:0};
+  for (const s of seg) { if (Math.abs(s.base - base) > fs * 14 || Math.abs(s.base - base) < fs * .5) continue; const l = Math.abs(s.a0 - a0) < tol, r = Math.abs(s.a1 - a1) < tol, c = Math.abs((s.a0 + s.a1) / 2 - mid) < tol * .7; by[l && r ? 'both' : l ? 'l' : r ? 'r' : c ? 'c' : 'x']++; }
+  if (by.r > by.l && by.r >= by.c) return 'right'; if (money && by.both && !by.l && !by.c) return 'right'; if (by.c > by.l) return 'center'; if (by.l || by.both) return '';
+  // alone: in the middle of the page (or of what is written on it), or against its right edge
+  const pg = S.pages[i], c0 = unturn({x:0, y:0}, way.rot).x, c1 = unturn({x:pg.w, y:pg.h}, way.rot).x, p0 = Math.min(c0, c1), p1 = Math.max(c0, c1), m0 = seg.length ? Math.min(...seg.map(s => s.a0)) : p0, m1 = seg.length ? Math.max(...seg.map(s => s.a1)) : p1;
+  if (a0 - Math.min(m0, a0) > fs * 2 || (!seg.length && a0 - p0 > (p1 - p0) * .2)) {
+    if (Math.abs(mid - (p0 + p1) / 2) < tol || (seg.length > 2 && Math.abs(mid - (m0 + m1) / 2) < tol)) return 'center';
+    if (seg.length > 2 && (Math.abs(a1 - m1) < tol || Math.abs((p1 - a1) - (m0 - p0)) < tol) && a0 - m0 > (Math.max(m1, a1) - m0) * .35) return 'right';   // (as far from the right as the rest from the left)
+  }
+  return '';
 }
 // the installed family a PDF font name stands for ('ABCDEF+DejaVuSerif-Bold', 'DejaVuSerif-2000' → 'DejaVu Serif'): the face with that
 // PostScript name, else the family whose name without spaces is the name without its style; only an unambiguous match
@@ -11040,17 +11249,40 @@ function defaultImgSize(pg, img){
   let w = img.w * .75, h = img.h * .75;   // 96 dpi pixels → points
   const k = Math.min(1, pg.w * .6 / w, pg.h * .6 / h); return {w:w * k, h:h * k};
 }
+async function addPicture(doc, i, b, img){   // → its id
+  const g = visToPdf(i, b), ap = await pictureAP(doc, img, b, g.rot);
+  return addAnnot(doc, i, {Type:'Annot', Subtype:'Stamp', Rect:g.rect, Name:'Image', Contents:PDFHexString.fromText(img.name || '圖片'),
+    T:PDFHexString.fromText(AUTHOR), M:nowStr(), CreationDate:nowStr(), Subj:PDFHexString.fromText('圖片'), F:4, PDFE:true, AP:{N:ap}}).objectNumber + 'R';
+}
+// where several pictures go together: in rows of about as many as there are rows, around the place p; all smaller when the page has not
+// the room
+function picturePlaces(pg, imgs, p){
+  const GAP = 12, edge = Math.min(24, pg.w * .05, pg.h * .05), W = pg.w - 2 * edge, H = pg.h - 2 * edge, cols = Math.ceil(Math.sqrt(imgs.length)), most = Math.max(4, (W - GAP * (cols - 1)) / cols);
+  const size = imgs.map(im => { const d = defaultImgSize(pg, im), k = Math.min(1, most / d.w); return {w:d.w * k, h:d.h * k}; });
+  const lay = k => {
+    const rows = [[]]; let x = 0;
+    for (const d of size) { const w = d.w * k, h = d.h * k; if (x && x + w > W + .01) { rows.push([]); x = 0; } rows[rows.length - 1].push({x, w, h}); x += w + GAP; }
+    let y = 0, wide = 0; for (const r of rows) { const h = Math.max(...r.map(b => b.h)); r.forEach(b => { b.y = y + (h - b.h) / 2; }); y += h + GAP; wide = Math.max(wide, ...r.map(b => b.x + b.w)); }
+    return {b:rows.flat(), w:wide, h:y - GAP};
+  };
+  let k = 1, l = lay(k); while (l.h > H && k > .02) { k *= .95; l = lay(k); }
+  const x0 = clamp(p.x - l.w / 2, edge, Math.max(edge, pg.w - edge - l.w)), y0 = clamp(p.y - l.h / 2, edge, Math.max(edge, pg.h - edge - l.h));
+  return l.b.map(b => ({x:x0 + b.x, y:y0 + b.y, w:b.w, h:b.h}));
+}
+async function insertImages(i, p, imgs){   // one step; all of them selected after it, to be moved together
+  if (imgs.length < 2) return imgs.length ? insertImage(i, {cx:p.x, cy:p.y}, imgs[0]) : undefined;
+  const at = picturePlaces(S.pages[i], imgs, p), ids = [];
+  const ok = await mutate(`已插入 ${imgs.length} 張圖片`, async doc => { ids.length = 0; for (let k = 0; k < imgs.length; k++) ids.push(parseInt(await addPicture(doc, i, at[k], imgs[k]), 10)); });
+  if (!ok) return;
+  setTool('select'); const l = (await getAnns(i)).filter(a => ids.includes(parseInt(a.id, 10)));
+  if (l.length && S.els[i] && S.tool === 'select') setMulti(i, l);
+}
 async function insertImage(i, box, img){
   const pg = S.pages[i];
   let {w, h} = box.w > 8 ? {w:box.w, h:box.w * img.h / img.w} : defaultImgSize(pg, img);
   const b = {x:clamp(box.cx != null ? box.cx - w / 2 : box.x, 0, Math.max(0, pg.w - w)), y:clamp(box.cy != null ? box.cy - h / 2 : box.y, 0, Math.max(0, pg.h - h)), w, h};
   let newId = null;
-  const ok = await mutate('已插入圖片', async doc => {
-    const g = visToPdf(i, b), ap = await pictureAP(doc, img, b, g.rot);
-    const ref = addAnnot(doc, i, {Type:'Annot', Subtype:'Stamp', Rect:g.rect, Name:'Image', Contents:PDFHexString.fromText(img.name || '圖片'),
-      T:PDFHexString.fromText(AUTHOR), M:nowStr(), CreationDate:nowStr(), Subj:PDFHexString.fromText('圖片'), F:4, PDFE:true, AP:{N:ap}});
-    newId = ref.objectNumber + 'R';
-  });
+  const ok = await mutate('已插入圖片', async doc => { newId = await addPicture(doc, i, b, img); });
   if (ok) {   // select it right away so it can be dragged
     setTool('select');
     const a = (await getAnns(i)).find(x => parseInt(x.id, 10) === parseInt(newId, 10));
@@ -11059,12 +11291,13 @@ async function insertImage(i, box, img){
 }
 // drop image files straight onto a page
 viewer.addEventListener('drop', async e => {
-  const files = [...(e.dataTransfer && e.dataTransfer.files || [])].filter(f => /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(f.name));
-  if (!files.length || !S.pdf) return;
+  const files = [...(e.dataTransfer && e.dataTransfer.files || [])].filter(f => /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|svg|hei[cf])$/i.test(f.name));
+  if (!files.length || !S.pdf || isBusy()) return;
   const pel = e.target.closest && e.target.closest('.page'); if (!pel) return;
-  e.preventDefault(); e.stopPropagation();
-  const i = +pel.dataset.i, p = pagePointXY(i, e.clientX, e.clientY);
-  for (const f of files) { try { await insertImage(i, {cx:p.x, cy:p.y}, await loadImageFile(f)); } catch (err) { toast(err.message, 'err'); } }
+  e.preventDefault(); e.stopPropagation(); viewer.classList.remove('drop');
+  const i = +pel.dataset.i, p = pagePointXY(i, e.clientX, e.clientY), d0 = activeDoc(), imgs = [];
+  for (const f of files) { try { imgs.push(await loadImageFile(f)); } catch (err) { toast(files.length > 1 ? `「${f.name}」：${err.message}` : err.message, 'err'); } }
+  if (activeDoc() === d0 && S.pages[i]) { try { await insertImages(i, p, imgs); } catch (err) { toast(err.message, 'err'); } }
 }, true);
 
 /* ====================================================================
@@ -12764,7 +12997,7 @@ function pickUnder(e, a){
 }
 function clearMulti(){
   if (!MS) return;
-  MS.els.forEach(el => el.remove());
+  if (MS.ghost) MS.ghost.unghost(); MS.els.forEach(el => el.remove());
   if (S.els[MS.i]) S.els[MS.i].style.zIndex = '';
   MS = null; paintObjBar();
 }
@@ -12858,10 +13091,11 @@ function textBoxes({C, lo, hi}){
 }
 // a table in the selection is copied with a Tab between its columns (tables.mjs): the cells by the lines drawn on the page
 const TABLES = new WeakMap();   // the page's characters → promise of the cell each one is in
+const pageGrids = i => { const pg = S.pages[i]; return detectImages(i).then(l => l.reduce((s, b) => s + b.w * b.h, 0) > pg.w * pg.h * .5 ? [] : pg.page.getOperatorList({annotationMode:pdfjsLib.AnnotationMode.DISABLE}).then(ops => gridsOf(rulesOf(ops, pg.vp1.transform, pdfjsLib)))).catch(() => []); };
 function tableCells(i, C){
   if (TABLES.has(C)) return TABLES.get(C); const pg = S.pages[i];
   // (a scan with text over it: its lines are in the picture, which is not decoded for this)
-  const p = detectImages(i).then(l => l.reduce((s, b) => s + b.w * b.h, 0) > pg.w * pg.h * .5 ? [] : pg.page.getOperatorList({annotationMode:pdfjsLib.AnnotationMode.DISABLE}).then(ops => gridsOf(rulesOf(ops, pg.vp1.transform, pdfjsLib)))).catch(() => []).then(g => cellsOf(C, g, pg.w, pg.h));
+  const p = pageGrids(i).then(g => cellsOf(C, g, pg.w, pg.h));
   TABLES.set(C, p); return p;
 }
 // → {t, rows, cols (of the tables in it), all: it is a table and nothing else}; the pages one after the other
@@ -12883,7 +13117,9 @@ function paintTextSel(bar = true){
   d.innerHTML = TS_DO.map(([k, t, ic, tip]) => `<button data-ts="${k}" title="${tip}">${icon(ic)}${t}</button>`).join('');
   d.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); }); d.addEventListener('click', e => { const b = e.target.closest('button'); e.stopPropagation(); if (b) doTextSel(b.dataset.ts); });
   ovl.appendChild(d); const h = d.offsetHeight / S.scale, w = d.offsetWidth / S.scale, y = y1 + 6 / S.scale;   // (below the text; above it at the foot of the page)
-  d.style.left = clamp(x0, 0, Math.max(0, pg.w - w)) / pg.w * 100 + '%'; d.style.top = (y + h <= pg.h ? y : Math.max(0, y0 - h - 6 / S.scale)) / pg.h * 100 + '%';
+  let top = y + h <= pg.h ? y : Math.max(0, y0 - h - 6 / S.scale);
+  if (s.all) { const vr = viewer.getBoundingClientRect(), t = S.els[i].getBoundingClientRect().top, m = 14 / S.scale; top = clamp(top, Math.max(0, (vr.top - t) / S.scale) + m, Math.max(m, Math.min(pg.h, (vr.bottom - t) / S.scale) - h - m)); }   // (a whole page: where it can be seen)
+  d.style.left = clamp(x0, 0, Math.max(0, pg.w - w)) / pg.w * 100 + '%'; d.style.top = top / pg.h * 100 + '%';
 }
 const TS_DO = [['copy', '複製', 'copy', '複製選取的文字（Ctrl+C）'], ['hlText', '高亮', 'hlText', '把選取的文字畫上螢光'], ['underline', '底線', 'underline', '在選取的文字加底線'], ['strike', '刪除線', 'strike', '在選取的文字加刪除線'], ['note', '留言', 'note', '把選取的文字畫上螢光，並加上留言']];
 async function copyTextSel(more = ''){
@@ -12897,7 +13133,7 @@ async function doTextSel(k){
   clearTextSel(); if (k !== 'note') { await createTextMarks(l, k); return; }
   const was = new Set((await getAnns(i)).map(a => a.id)); await createTextMarks(l, 'hlText'); const a = (await getAnns(i)).find(a => a.subtype === 'Highlight' && !was.has(a.id)); if (a) await openNoteById(i, a.id);
 }
-function showTextSelMenu(e){ showEntries(e, '選取的文字', [[{label:'複製文字', ic:'copy', kb:'Ctrl+C', run:() => doTextSel('copy')}], TS_DO.slice(1).map(([k, t, ic]) => ({label:t, ic, run:() => doTextSel(k)}))]); }
+function showTextSelMenu(e){ showEntries(e, '選取的文字', [[{label:'複製文字', ic:'copy', kb:'Ctrl+C', run:() => doTextSel('copy')}], TS_DO.slice(1).map(([k, t, ic]) => ({label:t, ic, run:() => doTextSel(k)})), [{label:'加成書籤', ic:'bookmark', run:async () => { showTab('marks'); await buildMarksPanel(); bmStartAdd(); }}]]); }
 // a press on a character: true when it is one (its page's characters are read by then: the pointer was over the page)
 let TS_CLICK = {t:0, x:0, y:0, n:0};
 function startTextSel(i, e, at){
@@ -12990,15 +13226,61 @@ function startMarquee(i, e, add, at = null){
   window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
 }
 // several objects moved together (each by its own page view box ob → nb), one undo step; still selected afterwards
-async function moveObjects(i, moves, label){
+async function moveObjects(i, moves, label, opts = {}){
   moves = moves.filter(m => Math.abs(m.nb.x - m.ob.x) > .01 || Math.abs(m.nb.y - m.ob.y) > .01);
   if (!moves.length) return false;
-  const ids = MS && MS.i === i ? MS.items.map(a => a.id) : moves.map(m => m.a.id);
+  const ids = MS && MS.i === i ? MS.items.map(a => a.id) : moves.map(m => m.a.id), was = MS;
   if (MS) { releaseBar(); BAR_HOLD = setTimeout(() => { BAR_HOLD = 0; paintObjBar(); }, 4000); }   // (the group's bar kept as it is until it is selected again)
-  const ok = await mutate(label, doc => { for (const m of moves) if (!moveAnnotInDoc(doc, i, m.a.id, m.ob, m.nb)) { toast('找不到此註解', 'err'); return false; } });
-  if (S.tool === 'select' && S.els[i]) { const list = (await getAnns(i)).filter(x => ids.includes(x.id)); releaseBar(); setMulti(i, list); }
+  const ok = await mutate(label, doc => { for (const m of moves) if (!moveAnnotInDoc(doc, i, m.a.id, m.ob, m.nb)) { toast('找不到此註解', 'err'); return false; } }, opts);
+  if (S.tool === 'select' && S.els[i]) { const list = (await getAnns(i)).filter(x => ids.includes(x.id)); releaseBar(); setMulti(i, list);
+    if (NUDGE && NUDGE.ms === was && MS) { const {dx, dy} = NUDGE; startGroupNudge(); shiftGroup(dx, dy); } }   // (the keys pressed again meanwhile: the group goes on from here)
   else if (BAR_HOLD) { releaseBar(); paintObjBar(); }
   return ok;
+}
+// a picture of each object of a group goes with the pointer (or the arrow keys) and a veil covers where it was, and both stay on
+// screen until the page is drawn again with them moved (no jump back when the mouse is let go)
+function groupGhost(i, items, els){
+  const pg = S.pages[i]; let veils = [], on = false;
+  return {
+    begin(){
+      if (on || staleDrawing(i)) return; on = true;   // (outlines only)
+      const ovl = S.els[i].querySelector('.ovl');
+      items.forEach((a, k) => {
+        const g = snapshot(i, a); if (g) { g.className = 'aghost'; els[k].appendChild(g); }
+        const v = document.createElement('div'); v.className = 'aveil';
+        Object.assign(v.style, {left:a.x / pg.w * 100 + '%', top:a.y / pg.h * 100 + '%', width:a.w / pg.w * 100 + '%', height:a.h / pg.h * 100 + '%'});
+        ovl.insertBefore(v, ovl.firstChild); veils.push(v);
+      });
+      cleanMove(i, items.map(a => a.id), items.map((a, k) => ({b:{x:a.x, y:a.y, w:a.w, h:a.h}, el:els[k], veil:veils[k]})));
+    },
+    unghost(){ els.forEach(el => el.querySelectorAll('.aghost').forEach(g => g.remove())); veils.forEach(v => v.remove()); veils = []; on = false; },
+    cover(){ els.forEach(el => el.querySelectorAll('.aghost').forEach(g => g.remove())); veils.forEach(v => v.classList.add('hold')); veils = []; on = false; },   // (the old places only)
+    hold(at){   // the pictures (where they are now: at) and veils kept (class hold) when the group's outlines are taken away
+      const ovl = S.els[i].querySelector('.ovl');
+      at.forEach((a, k) => { const g = els[k].querySelector('.aghost'); if (!g) return;
+        const h = document.createElement('div'); h.className = 'asel hold';
+        Object.assign(h.style, {left:a.x / pg.w * 100 + '%', top:a.y / pg.h * 100 + '%', width:a.w / pg.w * 100 + '%', height:a.h / pg.h * 100 + '%'});
+        h.appendChild(g); ovl.appendChild(h); });
+      veils.forEach(v => v.classList.add('hold')); veils = []; on = false;
+    }
+  };
+}
+// the arrow keys move a group as they move one object (nudgeSelected): written once you stop pressing. NUDGE = {doc, i, ms (the group),
+// was (its objects where they were), dx, dy}; MS.items say where they are now
+function startGroupNudge(){
+  const m = MS; NUDGE = {doc:activeDoc(), i:m.i, ms:m, was:m.items, dx:0, dy:0};
+  (m.ghost || (m.ghost = groupGhost(m.i, m.items, m.els))).begin(); m.items = m.items.map(a => ({...a}));
+}
+function shiftGroup(dx, dy){   // as with the mouse, each keeps at least half of itself on the page
+  const m = MS, n = NUDGE, pg = S.pages[m.i], far = (d, k, z, all) => clamp(d, Math.min(0, Math.max(...n.was.map(a => -a[k] - a[z] / 2))), Math.max(0, Math.min(...n.was.map(a => all - a[z] / 2 - a[k]))));
+  n.dx = far(n.dx + dx, 'x', 'w', pg.w); n.dy = far(n.dy + dy, 'y', 'h', pg.h);
+  m.items.forEach((a, k) => { a.x = n.was[k].x + n.dx; a.y = n.was[k].y + n.dy; m.els[k].style.left = a.x / pg.w * 100 + '%'; m.els[k].style.top = a.y / pg.h * 100 + '%'; });
+}
+function nudgeGroup(dx, dy){
+  if (NUDGE && NUDGE.ms !== MS) flushNudge();
+  if (NUDGE && NUDGE.ms !== MS) return;   // (one still being written)
+  if (!NUDGE) startGroupNudge();
+  shiftGroup(dx, dy); clearTimeout(nudgeTimer); nudgeTimer = setTimeout(nudgeTick, 500);
 }
 // drag one of the selected objects: all of them move by the same amount
 function dragMulti(e, {onClick = null} = {}){
@@ -13017,33 +13299,11 @@ function dragMulti(e, {onClick = null} = {}){
       els.forEach(el => { el.style.visibility = xj >= 0 ? 'hidden' : ''; }); }
     const p = pagePointXY(i, ev.clientX, ev.clientY); dx = clamp(p.x - p0.x, xr[0], xr[1]); dy = clamp(p.y - p0.y, yr[0], yr[1]);
     if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 3) return;
-    if (!moved) begin();
+    if (!moved) G.begin();
     moved = true;
     els.forEach(el => { el.style.transform = `translate(${dx / pg.w * S.els[i].clientWidth}px, ${dy / pg.h * S.els[i].clientHeight}px)`; });
   };
-  // as with one object: a picture of each goes with the pointer and a veil covers where it was, and both stay on screen
-  // until the page is drawn again with them moved (no jump back when the mouse is let go)
-  const veils = [];
-  const begin = () => {
-    if (staleDrawing(i)) return;   // (outlines only)
-    const ovl = S.els[i].querySelector('.ovl');
-    items.forEach((a, k) => {
-      const g = snapshot(i, a); if (g) { g.className = 'aghost'; els[k].appendChild(g); }
-      const v = document.createElement('div'); v.className = 'aveil';
-      Object.assign(v.style, {left:a.x / pg.w * 100 + '%', top:a.y / pg.h * 100 + '%', width:a.w / pg.w * 100 + '%', height:a.h / pg.h * 100 + '%'});
-      ovl.insertBefore(v, ovl.firstChild); veils.push(v);
-    });
-    cleanMove(i, items.map(a => a.id), items.map((a, k) => ({b:{x:a.x, y:a.y, w:a.w, h:a.h}, el:els[k], veil:veils[k]})));
-  };
-  const unghost = () => { els.forEach(el => el.querySelectorAll('.aghost').forEach(g => g.remove())); veils.forEach(v => v.remove()); };
-  const hold = () => {   // the pictures and veils kept (class hold) when the group's outlines are taken away
-    const ovl = S.els[i].querySelector('.ovl');
-    items.forEach((a, k) => { const g = els[k].querySelector('.aghost'); if (!g) return;
-      const h = document.createElement('div'); h.className = 'asel hold';
-      Object.assign(h.style, {left:(a.x + dx) / pg.w * 100 + '%', top:(a.y + dy) / pg.h * 100 + '%', width:a.w / pg.w * 100 + '%', height:a.h / pg.h * 100 + '%'});
-      h.appendChild(g); ovl.appendChild(h); });
-    veils.forEach(v => v.classList.add('hold'));
-  };
+  const G = MS.ghost || (MS.ghost = groupGhost(i, items, els)), unghost = () => { if (!NUDGE || NUDGE.ms !== MS0) G.unghost(); };   // (moved by the keys just now: its pictures stay)
   const end = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('keydown', esc, true);
     window.removeEventListener('pointercancel', cancel); window.removeEventListener('blur', cancel); };
   const cancel = () => { end(); unghost(); if (xf) xf.remove(); els.forEach(el => { el.style.transform = ''; el.style.visibility = ''; }); };   // back where they were, still selected, nothing written
@@ -13059,13 +13319,13 @@ function dragMulti(e, {onClick = null} = {}){
       let ox = pj.x - p0.x, oy = pj.y - p0.y;
       ox = gx1 - gx0 <= pgj.w ? clamp(ox, -gx0, pgj.w - gx1) : -gx0; oy = gy1 - gy0 <= pgj.h ? clamp(oy, -gy0, pgj.h - gy1) : -gy0;
       const mv = items.map(a => ({id:a.id, nb:{x:a.x + ox, y:a.y + oy, w:a.w, h:a.h}}));
-      els.forEach(el => el.querySelectorAll('.aghost').forEach(g => g.remove())); veils.forEach(v => v.classList.add('hold'));   // (the old places stay covered until the page is drawn again)
+      G.cover();   // (the old places stay covered until the page is drawn again)
       els.forEach(el => { el.style.visibility = 'hidden'; });
       moveAcrossPages(i, xj, mv).then(ok => { if (!ok && MS === MS0) els.forEach(el => { el.style.transform = ''; el.style.visibility = ''; }); });
       return;
     }
     const n = items.length;
-    hold();
+    G.hold(items.map(a => ({...a, x:a.x + dx, y:a.y + dy})));
     moveObjects(i, items.map(a => ({a, ob:{x:a.x, y:a.y, w:a.w, h:a.h}, nb:{x:a.x + dx, y:a.y + dy, w:a.w, h:a.h}})), `已移動 ${n} 個物件`).then(ok => { if (!ok) clearHolds(i); });
   };
   window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('keydown', esc, true);
@@ -13075,6 +13335,7 @@ function dragMulti(e, {onClick = null} = {}){
 let MS_DEL = false;
 async function deleteMulti(){
   if (!MS || MS_DEL) return;
+  if (NUDGE) { await flushNudge(); if (!MS || MS_DEL) return; }
   const {i, items} = MS; MS_DEL = true;
   try {
     const ok = await mutate(`已刪除 ${items.length} 個物件`, doc => { deleteAnnots(doc, i, items.map(a => a.id)); });
@@ -13096,13 +13357,14 @@ function selectAnnot(i, a){
   const pg = S.pages[i], ovl = S.els[i].querySelector('.ovl');
   const movable = !NO_MOVE.has(a.subtype), resizable = movable && a.subtype !== 'Text';
   const el = document.createElement('div'); el.className = 'asel' + (movable ? '' : ' fixed') + (movable && ROT_BOX.has(a.subtype) ? ' geo-wait' : '');   // handles wait until its angle is known
-  if (resizable) el.innerHTML = (a.subtype === 'FreeText' ? ['nw', 'ne', 'se', 'sw'] : ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']).map(d => `<div class="h" data-d="${d}"></div>`).join('');   // (a text box: its corners, the text scales)
+  if (resizable) el.innerHTML = a.subtype === 'FreeText' ? ['nw', 'ne', 'se', 'sw', 'e', 'w'].map(d => `<div class="h${d.length > 1 ? '' : ' wd'}" data-d="${d}" title="${d.length > 1 ? '拖曳放大、縮小，文字一起變' : '拖曳調整寬度，文字重新換行（點兩下：寬度自動）'}"></div>`).join('')   // (a text box: its corners scale the text, its sides wrap it)
+    : ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map(d => `<div class="h" data-d="${d}"></div>`).join('');
   const bar = document.createElement('div'); bar.className = 'xbar abar';
   const snip = a.contents && a.subtype !== 'Stamp' ? `：${esc(a.contents.slice(0, 24))}${a.contents.length > 24 ? '…' : ''}` : '';
-  bar.innerHTML = `<span class="dim">${esc(a.label)}${snip}</span>${movable ? `<span class="dim hintk">拖曳移動${resizable ? '・把手調整大小' : ''}</span>` : ''}${a.subtype === 'FreeText' ? '<button data-x="edit">✎ 編輯文字</button>' : ''}${a.sig ? '' : zButtons()}${copyableAnn(a) ? '<button data-x="copy" title="複製 (Ctrl+C)，到任何頁面或其他分頁按 Ctrl+V 貼上">⧉ 複製</button>' : ''}<button data-x="del">🗑 刪除 (Del)</button>`;
+  bar.innerHTML = `<span class="dim">${esc(a.label)}${snip}</span>${movable ? `<span class="dim hintk">拖曳移動${!resizable ? '' : a.subtype === 'FreeText' ? '・四角調整大小・左右調整寬度' : '・把手調整大小'}</span>` : ''}${a.subtype === 'FreeText' ? '<button data-x="edit">✎ 編輯文字</button>' : ''}${a.sig ? '' : zButtons()}${copyableAnn(a) ? '<button data-x="copy" title="複製 (Ctrl+C)，到任何頁面或其他分頁按 Ctrl+V 貼上">⧉ 複製</button>' : ''}<button data-x="del">🗑 刪除 (Del)</button>`;
   if (canComment(a)) bar.querySelector('[data-x="del"]').insertAdjacentHTML('beforebegin', `<button data-x="note" title="${a.contents ? '看留言、回覆' : '在這裡加上留言'}（也可以點兩下）">💬 留言</button>`);
   if (canComment(a)) el.addEventListener('dblclick', e => { e.stopPropagation(); openNoteById(i, a.id); });
-  if (a.subtype === 'FreeText') el.addEventListener('dblclick', e => { e.stopPropagation(); const k = AS.i; deselectAnnot(); editTextBox(k, a); });
+  if (a.subtype === 'FreeText') el.addEventListener('dblclick', e => { e.stopPropagation(); if (!AS) return; const g = e.target.closest('.h'); if (g) { if (g.classList.contains('wd')) setBoxWidth(i, a, {x:a.x, y:a.y, w:a.w, h:a.h}, g.dataset.d, null); return; } const k = AS.i; deselectAnnot(); editTextBox(k, a); });
   ovl.appendChild(el); ovl.appendChild(bar); S.els[i].style.zIndex = 4;
   AS = {i, a, box:{x:a.x, y:a.y, w:a.w, h:a.h}, el, bar, movable, resizable, keep:a.subtype === 'Stamp'};
   const hp = {nw:[0, 0], n:[50, 0], ne:[100, 0], e:[100, 50], se:[100, 100], s:[50, 100], sw:[0, 100], w:[0, 50]};
@@ -13255,7 +13517,7 @@ function drawASel(){
   if (!AS) return;
   const {i, box} = AS, pg = S.pages[i];
   const pos = {left:box.x / pg.w * 100 + '%', top:box.y / pg.h * 100 + '%', width:box.w / pg.w * 100 + '%', height:box.h / pg.h * 100 + '%'};
-  Object.assign(AS.el.style, pos);
+  Object.assign(AS.el.style, pos); AS.el.classList.toggle('low', box.h * S.scale < 28);
   AS.el.style.transform = AS.rot ? `rotate(${AS.rot}deg)` : '';   // a turned object: the frame turns with it
   const f = turnedFrame(box, AS.rot), below = (f.y + f.h) / pg.h < .9;
   const wide = AS.bar.offsetWidth / S.scale; AS.bar.style.left = clamp(f.x, 0, Math.max(0, pg.w - wide)) / pg.w * 100 + '%';   // (an object at the right, as a signature often is: the bar with its 刪除 does not run off the page)
@@ -13272,7 +13534,7 @@ function dragAnnot(e, d, onDone){
   const {i} = AS, pg = S.pages[i], s0 = {...AS.box}, MIN = 4, AS0 = AS;   // (the selection let go or changed meanwhile, a right-click or Esc: the drag ends, nothing moves)
   const rot = AS.rot || 0, c0 = {x:s0.x + s0.w / 2, y:s0.y + s0.h / 2};   // a turned object is resized along its own axes
   let ptr = {x:e.clientX, y:e.clientY}, moved = false, shift = e.shiftKey;
-  const p0 = pagePointXY(i, ptr.x, ptr.y);
+  const p0 = pagePointXY(i, ptr.x, ptr.y), wide = AS.a.subtype === 'FreeText' && d.length === 1; let pv = null;   // (a text box's side: its width, the text wrapped again)
   const upd = () => {
     if (!AS || AS !== AS0) return;
     const p = pagePointXY(i, ptr.x, ptr.y), b = {...s0};
@@ -13292,7 +13554,11 @@ function dragAnnot(e, d, onDone){
       if (d.includes('n')) { const y = Math.min(sy.v, s0.y + s0.h - MIN); b.y = y; b.h = s0.y + s0.h - y; hy = sy.hit; }
       if (d.includes('s')) { b.h = Math.max(MIN, sy.v - s0.y); hy = sy.hit; }
       // the proportions kept: with Shift for every object, on every handle; a text box always; stamps and pictures on their corners
-      const keep = shift || AS.a.subtype === 'FreeText' || (AS.keep && d.length === 2);
+      if (wide) {
+        const x1 = s0.x + s0.w, least = pv ? pv.least : 24, w = clamp(b.w, Math.min(least, s0.w), Math.max(s0.w, d === 'e' ? pg.w - s0.x : x1)); if (w !== b.w) hx = null;
+        b.w = w; b.x = d === 'w' ? x1 - w : s0.x; if (pv) b.h = pv.height(w);
+      }
+      const keep = !wide && (shift || AS.a.subtype === 'FreeText' || (AS.keep && d.length === 2));
       if (keep && d.length === 2) {
         const ar = s0.w / s0.h, f = Math.max(Math.min(b.w / s0.w, b.h / s0.h), MIN / Math.min(s0.w, s0.h));   // (one factor for both: never smaller than MIN either way)
         b.w = s0.w * f; b.h = s0.h * f;
@@ -13318,7 +13584,8 @@ function dragAnnot(e, d, onDone){
     const v = document.createElement('div'); v.className = 'aveil';
     Object.assign(v.style, {left:s0.x / pg.w * 100 + '%', top:s0.y / pg.h * 100 + '%', width:s0.w / pg.w * 100 + '%', height:s0.h / pg.h * 100 + '%', transform:rot ? `rotate(${rot}deg)` : ''});
     S.els[i].querySelector('.ovl').insertBefore(v, AS.el); AS.veil = v;
-    if (!rot) cleanMove(i, [AS.a.id], [{b:s0, el:AS.el, veil:v}]);
+    if (!rot) cleanMove(i, [AS.a.id], [{b:s0, el:wide ? null : AS.el, veil:v}]);
+    if (wide) widthPreview(i, AS.a).then(p => { if (!p || AS !== AS0 || !AS.dragging) return; pv = p; AS.el.querySelectorAll('.aghost').forEach(g => g.remove()); AS.ghost = p.el; AS.el.prepend(p.el); upd(); });
   };
   let stop = () => {};
   let xj = -1, xf = null;   // (over another page: which, and the floating picture)
@@ -13349,7 +13616,7 @@ function dragAnnot(e, d, onDone){
     }
     const {a, box} = AS; AS.dragging = false;
     if (Math.abs(box.x - s0.x) < .05 && Math.abs(box.y - s0.y) < .05 && Math.abs(box.w - s0.w) < .05 && Math.abs(box.h - s0.h) < .05) { selectAnnot(i, a); return; }
-    await commitAnnotBox(i, a, s0, box);
+    if (wide) await setBoxWidth(i, a, s0, d, box.w); else await commitAnnotBox(i, a, s0, box);
     onDone && onDone(true);
   };
   // Esc, the window losing the focus or the pointer cancelled while moving: the floating picture goes, nothing moves
@@ -13696,7 +13963,7 @@ async function scaleTextBox(i, a, ob, nb, opts = {}){
     const s0 = rt.lines.flat().map(r => +r.size || TB_STYLE.size); if (s0.length) f = clamp(f, 4 / Math.min(...s0), 400 / Math.max(...s0));
     const k0 = f, lines = rt.lines.map(l => l.map(r => ({...r, size:clamp(Math.round((+r.size || TB_STYLE.size) * f * 10) / 10, 4, 400)})));
     if (lines.flat().every((r, k) => Math.abs(r.size - s0[k]) < .05)) { same = true; return false; }   // (no size changes: nothing written)
-    const box = {boxBg:'', border:false, ...rt.box, ...(rt.box && +rt.box.wrap > 0 ? {wrap:+(rt.box.wrap * k0).toFixed(2)} : {})}, sz = lines.flat().map(r => +r.size).filter(v => v > 0);
+    const box = {boxBg:'', border:false, ...rt.box, ...(rt.box && +rt.box.wrap > 0 ? {wrap:+(rt.box.wrap * k0).toFixed(2)} : {}), ...(rt.box && +rt.box.width > 0 ? {width:+(rt.box.width * k0).toFixed(2)} : {})}, sz = lines.flat().map(r => +r.size).filter(v => v > 0);
     const r = await renderTextBox(lines, box, {size:sz.length ? Math.min(...sz) : TB_STYLE.size, font:'', bold:false});   // (as when it is opened again)
     const x = Math.abs(nb.x - ob.x) < .01 ? nb.x : nb.x + nb.w - r.w, y = Math.abs(nb.y - ob.y) < .01 ? nb.y : nb.y + nb.h - r.h;
     Object.entries(await textBoxFields(doc, i, lines, box, r, {x, y, w:r.w, h:r.h})).forEach(([k, v]) => dict.set(N_(k), doc.context.obj(v)));
@@ -13707,6 +13974,30 @@ async function scaleTextBox(i, a, ob, nb, opts = {}){
     const a2 = (await getAnns(i)).find(x => x.id === id);
     if (a2 && S.els[i]) selectAnnot(i, a2);
   }
+}
+// a text box's width set with the handle at its side d (w null: as wide as its text again); the letters stay as large as they are and
+// are wrapped again; its other side stays where it was
+async function setBoxWidth(i, a, ob, d, w){
+  holdSelection();
+  const ok = await mutate(w ? '已調整文字方塊的寬度' : '文字方塊的寬度改回自動', async doc => {
+    const ref = findAnnotRef(doc, i, a.id), dict = ref && doc.context.lookup(ref, PDFDict), rt = dict && readRT(dict);
+    if (!rt) { toast(dict ? '這個文字方塊不是用 PDF 工作台做的，不能調整寬度' : '找不到此註解', 'err'); return false; }
+    let lines = joinSoft(rt.lines, rt.box), {width, ...box} = plainBox(rt.box); const sz = lines.flat().map(r => +r.size).filter(v => v > 0), size = sz.length ? Math.min(...sz) : TB_STYLE.size;
+    if (w) box.width = Math.round(w * 100) / 100; else if (!width) return false;
+    await textFontsReady(lines); ({lines, box} = softWrap(lines, box, wrapRoom(i, ob.x, box), {size}));
+    const r = await renderTextBox(lines, box, {size, font:'', bold:false}), x = d === 'w' ? ob.x + ob.w - r.w : ob.x;
+    Object.entries(await textBoxFields(doc, i, lines, box, r, {x, y:ob.y, w:r.w, h:r.h})).forEach(([k, v]) => dict.set(N_(k), doc.context.obj(v)));
+  });
+  if (!ok) clearHolds(i);
+  if (S.tool === 'select') { const a2 = (await getAnns(i)).find(x => x.id === a.id); if (a2 && S.els[i]) selectAnnot(i, a2); }
+}
+// the box as it will be while its side is dragged: its text laid out by the browser, as in the editor. → {el, least (how narrow it may
+// get), height(w)}; null when it was not made here
+async function widthPreview(i, a){
+  const doc = await geoDoc(), ref = findAnnotRef(doc, i, a.id), dict = ref && doc.context.lookup(ref, PDFDict), rt = dict && readRT(dict); if (!rt) return null;
+  const lines = joinSoft(rt.lines, rt.box), sz = lines.flat().map(r => +r.size).filter(v => v > 0), el = document.createElement('div'); await textFontsReady(lines);
+  el.className = 'tbed wrap tbpv'; el.innerHTML = runsToHTML(lines); Object.assign(el.style, {fontSize:(sz.length ? Math.min(...sz) : TB_STYLE.size) + 'px', transform:`scale(${S.scale})`, background:rt.box && rt.box.boxBg || 'transparent', boxShadow:rt.box && rt.box.border ? '0 0 0 .8px rgba(0,0,0,.55) inset' : ''});
+  return {el, least:Math.max(20, Math.max(0, ...sz) * 1.1 + 2 * TB_PAD), height:w => { el.style.width = el.style.maxWidth = w + 'px'; return el.offsetHeight; }};
 }
 /* ---------------- rotate lines / arrows / polylines / pen strokes; drag a line's end points ---------------- */
 const ROT_SUBS = new Set(['Line', 'PolyLine', 'Polygon', 'Ink']);
@@ -13951,7 +14242,8 @@ function noteIconDown(ev, i, a){
 let nudgeTimer = 0, NUDGE = null, NUDGE_RUN = null, NUDGE_DELAY = 0;   // NUDGE_DELAY: (tests) ms a write waits before it starts   // NUDGE: {doc, i, id, ob (where it was), nb (where it goes)}; NUDGE_RUN: the one being written
 function nudgeSelected(dx, dy){
   if (!AS || !AS.movable) return;
-  if (NUDGE && (NUDGE.i !== AS.i || NUDGE.id !== AS.a.id)) flushNudge();
+  if (NUDGE && (NUDGE.ms || NUDGE.i !== AS.i || NUDGE.id !== AS.a.id)) flushNudge();
+  if (NUDGE && NUDGE.ms) return;   // (a group's, still being written)
   if (!NUDGE) {
     NUDGE = {doc:activeDoc(), i:AS.i, id:AS.a.id, ob:{...AS.box}};
     // as when dragged: a picture of it moves with the keys and a veil covers where it was, until the page is drawn again
@@ -13987,6 +14279,13 @@ async function flushNudge(){
   if (!n || n.doc !== activeDoc()) return;
   const run = (async () => {
     if (NUDGE_DELAY) await new Promise(r => setTimeout(r, NUDGE_DELAY));
+    if (n.ms) {   // (a group)
+      if (!n.dx && !n.dy) { if (n.ms.ghost) n.ms.ghost.unghost(); return; }
+      const now = n.was.map(a => ({x:a.x + n.dx, y:a.y + n.dy, w:a.w, h:a.h})), moves = n.was.map((a, k) => ({a, ob:{x:a.x, y:a.y, w:a.w, h:a.h}, nb:now[k]})), label = `已移動 ${moves.length} 個物件`;
+      if (MS === n.ms) { n.ms.ghost.hold(now); const ok = await moveObjects(n.i, moves, label, {nudge:true}); if (!ok) clearHolds(n.i); return; }
+      let was = null; const ok = await mutate(label, doc => { was = pageSel(); for (const m of moves) if (!moveAnnotInDoc(doc, n.i, m.a.id, m.ob, m.nb)) { toast('找不到此註解', 'err'); return false; } }, {nudge:true});
+      if (ok) await reselect(was); return;
+    }
     if (AS && AS.i === n.i && AS.a.id === n.id) return commitAnnotBox(n.i, AS.a, n.ob, n.nb, {nudge:true});   // still selected: it stays selected where it went
     let was = null;   // (let go meanwhile: what is selected now stays selected)
     const ok = await mutate('已移動', doc => { was = pageSel(); if (!moveAnnotInDoc(doc, n.i, n.id, n.ob, n.nb)) { toast('找不到此註解', 'err'); return false; } }, {nudge:true});
@@ -16169,7 +16468,7 @@ function drawAnnList(){
       + (r.text ? `<div class="tx">${esc(r.text.slice(0, 200))}${r.text.length > 200 ? '…' : ''}</div>` : r.marked ? '' : '<div class="tx none">（無文字）</div>');
     d.onclick = async () => {
       list.querySelectorAll('.annitem.on').forEach(x => x.classList.remove('on')); d.classList.add('on');
-      scrollToPage(i); setTool('select');
+      jump('ann', () => scrollToPage(i)); setTool('select');
       await new Promise(res => requestAnimationFrame(res));
       const o = r.root.a, b = (await getAnns(i)).find(x => x.id === o.id);
       if (b && S.els[i] && S.pdf) selectAnnot(i, b);
@@ -16463,24 +16762,45 @@ async function bmAction(a){
     if (!p.list.length) q.node.open = false; });
   if (a === 'here') return bmEdit(`已把書籤指到第 ${S.current + 1} 頁`, (tree, doc) => { const p = bmAt(tree, at); if (!p) return false; p.node.dest = bmDestHere(doc); return at; });
 }
-// ＋: a row to type the new bookmark's name in, after the one chosen (or last); Enter writes it, Esc drops it
+// the title of page i, for a new bookmark ('' when it has none): the largest line, when larger than the text, in its upper part; or a line
+// numbered as a heading (第二章, 三、, 附件一…) that the page begins with. What stands at the same place of a page nearby (the name of the
+// company at the top) is no title
+const HEADING = /^(第\s*[\d０-９一二三四五六七八九十百零〇壹貳參肆伍陸柒捌玖拾]+\s*[章節篇編部條回課卷]|附\s*[錄件表圖]|[一二三四五六七八九十]+\s*[、.．]|[壹貳參肆伍陸柒捌玖拾]+\s*[、.．]|\d{1,2}(\.\d{1,2}){0,4}\s*[、.．\s]\s*[^\d\s年月日時分]|(chapter|section|appendix)\s+\w)/i;
+const asName = t => { t = realChars(t).replace(/\s+/g, ' ').trim(); if (/^(?:[\u2e80-\u9fff\uf900-\ufaff] )+[\u2e80-\u9fff\uf900-\ufaff]$/.test(t)) t = t.replace(/ /g, ''); const c = [...t]; return c.length > 40 ? c.slice(0, 39).join('') + '…' : t; };
+async function pageTitle(i){
+  const near = (await Promise.all([-3, -2, -1, 1, 2, 3].map(d => i + d).filter(k => S.pages[k]).map(findLines))).flat(), pg = S.pages[i];
+  const all = (await findLines(i)).map(l => ({t:asName(l.text), fs:l.fs, y:l.top, up:!l.items[0].rot && !l.items[0].vert, n:[...l.text.replace(/\s/g, '')].length})).filter(l => l.up && l.n);
+  const lines = all.filter(l => !near.some(o => Math.abs(o.top - l.y) < 4 && asName(o.text) === l.t)), chars = all.reduce((n, l) => n + l.n, 0); if (!lines.length) return '';
+  let k = 0, text = 0; for (const l of [...all].sort((a, b) => a.fs - b.fs)) { k += l.n; text = l.fs; if (k >= chars / 2) break; }   // (the size most of it is in)
+  const can = l => l.n > 1 && /[\p{L}]/u.test(l.t) && !/[。；;，,：:]$/.test(l.t), few = chars <= 60;
+  const big = lines.filter(l => can(l) && l.y < pg.h * .7 && l.n <= 40 && (few || l.fs >= text * 1.2)), most = Math.max(0, ...big.map(l => l.fs));
+  const at = lines.findIndex(l => big.includes(l) && l.fs >= most * .95), first = lines.slice(0, 2).findIndex(l => can(l) && l.n <= 30 && l.y < pg.h * .5 && HEADING.test(l.t));
+  const n = at >= 0 && !(first >= 0 && first < at && lines[first].fs >= most * .85) ? at : first; if (n < 0) return '';
+  const l = lines[n], next = lines[n + 1];   // (第二章 and its name on the line below)
+  return next && HEADING.test(l.t) && l.n <= 5 && can(next) && next.n <= 30 && next.fs >= l.fs * .85 && next.fs >= text * 1.1 && next.y - l.y < l.fs * 3 ? asName(l.t + ' ' + next.t) : l.t;
+}
+// ＋: a row to type the new bookmark's name in, after the one chosen (or last); Enter writes it, Esc drops it. Its name is there already: the
+// words selected on the page (the bookmark points at them), or the page's title
 function bmStartAdd(){
   if (!S.pdf) return;
-  const panel = $('#p-marks'), page = S.current, sel = bmSel(), after = sel != null && panel.querySelector(`.bm-row[data-id="${sel}"]`);
+  const s = textSel(), on = s && !s.all && S.els[s.parts[0].i], seen = on && on.getBoundingClientRect(), vr = viewer.getBoundingClientRect(), part = seen && seen.bottom > vr.top && seen.top < vr.bottom && textBoxes(s.parts[0])[0] ? s.parts[0] : null;
+  const words = part ? asName(selectionText(part.C, [], part.lo, part.hi).t) : '', y = words ? Math.max(0, textBoxes(part)[0].y - 6) : 0;
+  const panel = $('#p-marks'), page = words ? part.i : S.current, sel = bmSel(), after = sel != null && panel.querySelector(`.bm-row[data-id="${sel}"]`);
   panel.querySelector('.empty-note')?.remove();
   const row = document.createElement('div'); row.className = 'bm-row on'; row.style.paddingLeft = after ? after.style.paddingLeft : '4px';
-  const inp = document.createElement('input'), dflt = `第 ${page + 1} 頁`; inp.className = 'bm-ren'; inp.value = dflt;
+  const inp = document.createElement('input'), v = S.version; let dflt = words || `第 ${page + 1} 頁`; inp.className = 'bm-ren'; inp.value = dflt;
   row.innerHTML = '<span class="bm-c"></span>'; row.appendChild(inp);
   if (after) { let last = after; const d = +after.dataset.depth; for (let n = after.nextElementSibling; n && n.classList.contains('bm-row') && +n.dataset.depth > d; n = n.nextElementSibling) last = n; last.after(row); }
   else panel.querySelector('.bm-list').appendChild(row);
   inp.focus(); inp.select();
   let done = false;
+  if (!words) pageTitle(page).then(t => { if (t && !done && inp.isConnected && S.version === v && inp.value === dflt) { inp.value = dflt = t; inp.select(); } }).catch(e => console.warn('title', e));
   const fin = ok => {
     if (done) return; done = true;
     const title = inp.value.trim();
     if (!ok || !title) { buildMarksPanel(); return; }
     bmEdit('已新增書籤', (tree, doc) => {
-      const node = {dict:null, title, dest:doc.context.obj([doc.getPage(page).ref, N_('XYZ'), null, +S.pages[page].vp1.convertToPdfPoint(0, 0)[1].toFixed(2), null]), open:false, kids:[]};
+      const node = {dict:null, title, dest:doc.context.obj([doc.getPage(page).ref, N_('XYZ'), null, +S.pages[page].vp1.convertToPdfPoint(0, y)[1].toFixed(2), null]), open:false, kids:[]};
       const p = sel != null ? bmAt(tree, sel) : null;
       if (p) { p.list.splice(p.k + 1, 0, node); return (p.parent ? p.parent + '.' : '') + (p.k + 1); }
       tree.push(node); return String(tree.length - 1);
@@ -16527,11 +16847,11 @@ function wireMarksPanel(){
     const doc = await geoDoc(), at = bmAt(bmRead(doc), id); if (!at) return;
     const t = bmTarget(doc, at.node.dict, true);
     if (t == null) { toast('這個書籤沒有指到這份文件的頁面'); return; }
-    scrollToPage(t.i);
-    if (t.top != null && isCont() && S.pos[t.i]) {   // (the place on the page it names: there, near the top of the view)
+    jump('mark', () => {
+      scrollToPage(t.i); if (t.top == null || !isCont() || !S.pos[t.i]) return;   // (the place on the page it names: there, near the top of the view)
       const y = S.pages[t.i].vp1.convertToViewportPoint(t.left ?? 0, t.top)[1];
       if (y > 0) viewer.scrollTop = Math.max(0, S.pos[t.i].y + y * S.scale - 12);
-    }
+    });
   });
   p.addEventListener('dblclick', e => { const t = e.target.closest('.bm-t'); if (t) bmRename(t.closest('.bm-row')); });
 }
@@ -16971,7 +17291,7 @@ async function deleteObjs(oids){
 async function gotoObj(oid){
   const lm = await layerModel(), o = lm.byId.get(oid); if (!o) return;
   const l = o.layer && lm.layers.find(x => x.id === o.layer);
-  scrollToPage(o.i); setTool('select');
+  jump('ann', () => scrollToPage(o.i)); setTool('select');
   if (o.hidden || (l && !l.visible)) { toast('這個物件目前隱藏中'); return; }
   if (l && l.locked) { toast('這個圖層已鎖定，解鎖後才能編輯'); return; }
   setTimeout(async () => { const a = (await getAnns(o.i)).find(x => x.id === oid); if (a && S.els[o.i]) selectAnnot(o.i, a); }, 250);
@@ -17781,7 +18101,9 @@ async function searchDoc(){
   const a = FIND.after; FIND.after = null;   // a match was just replaced: the next one after its place
   const onLine = h => { const t = h.line.items && h.line.items[0]; return !!t && a.base != null && t.rot === a.rot && Math.abs(t.base - a.base) <= 1; };
   const next = a ? FIND.hits.findIndex(h => h.i > a.i || (h.i === a.i && (onLine(h) ? h.s >= a.s : h.li > a.li))) : -1;
-  FIND.cur = !FIND.hits.length ? -1 : same >= 0 ? same : next >= 0 ? next : Math.max(0, FIND.hits.findIndex(h => h.i >= S.current));
+  const near = FIND.near; FIND.near = null;   // (the words selected on the page: the match that is there)
+  const here = near ? FIND.hits.findIndex(h => h.i === near.i && h.boxes.some(b => near.x >= b.x && near.x <= b.x + b.w && near.y >= b.y && near.y <= b.y + b.h)) : -1;
+  FIND.cur = !FIND.hits.length ? -1 : here >= 0 ? here : same >= 0 ? same : next >= 0 ? next : Math.max(0, FIND.hits.findIndex(h => h.i >= S.current));
   paintFind(); buildFindPanel();
   if (FIND.cur >= 0 && same < 0) showHit(FIND.cur);
   if (!o.scans && scans.length) unreadScans(scans, seq);
@@ -18009,7 +18331,7 @@ async function lineJob(i, hits, repl, o, q, memo){
   const ln = hits[0].line, t = await pageTextEdit(i, ln.items, await pageSample(i, memo)); if (t.lines.length !== 1) return null;
   const ranges = placesIn(t.lines[0].map(x => x.text).join(''), ln.text, hits, o, q); if (!ranges.length || (ranges.length < hits.length && hits.some(h => h.whole))) return null;
   const runs = replaceInLine(t.lines[0], ranges, repl), lines = [runs], empty = !runs.some(x => x.text.trim());
-  const edit = {U:t.U, bg:t.col.bg, orig:'', blocks:[], rot:t.rot, vert:t.vert}, box = {boxBg:'', border:false}, strut = realStrut(lines);
+  const edit = {U:t.U, bg:t.col.bg, orig:'', blocks:[], rot:t.rot, vert:t.vert}, box = t.box, strut = realStrut(lines);
   const prep = await preparePageText(lines, box, edit, empty, strut); if (!prep) return null;
   return {i, x:t.at.x, y:t.at.y, prep, box, edit, empty, strut, hits, n:ranges.length - hits.length + hitCount(hits)};
 }
@@ -18180,21 +18502,30 @@ function paintFindPage(i){
 // the current match in view (its page shown first in one-page views)
 function showHit(k){
   const h = FIND.hits[k]; if (!h || !S.els[h.i]) return;
-  const el = S.els[h.i]; if (!el.isConnected || el.style.display === 'none') scrollToPage(h.i);
-  requestAnimationFrame(() => {
+  jump('find', () => { const el = S.els[h.i]; if (!el.isConnected || el.style.display === 'none') scrollToPage(h.i);
+  return new Promise(res => requestAnimationFrame(() => {
     const b = h.boxes[0] || {x:0, y:0, w:0, h:0}, r = el.getBoundingClientRect(), vr = viewer.getBoundingClientRect();
     const y = r.top + b.y * S.scale - vr.top, x = r.left + b.x * S.scale - vr.left;
     if (y < 40 || y + b.h * S.scale > vr.height - 40) viewer.scrollTop += y - vr.height / 3;
-    if (x < 20 || x + b.w * S.scale > vr.width - 20) viewer.scrollLeft += x - vr.width / 3;
-  });
+    if (x < 20 || x + b.w * S.scale > vr.width - 20) viewer.scrollLeft += x - vr.width / 3; res();
+  })); });
 }
 function stepFind(d){
   if (!FIND.hits.length) return;
   FIND.cur = (FIND.cur + d + FIND.hits.length) % FIND.hits.length;
   paintFind(); showHit(FIND.cur);
 }
+// what is selected on the page as one line to look for (a line's end: a space between Latin letters, nothing in Chinese); '' when none,
+// or too long to be meant
+function wordsToFind(){
+  const s = textSel(); if (!s || s.all) return '';
+  const t = realChars(s.parts.map(p => selectionText(p.C, [], p.lo, p.hi).t).join('\n')).trim().replace(/([^\s])[^\S\n]*\n\s*(?=([^\s]))/g, (m, a, b) => a + (/[\u0021-\u024f]/.test(a) && /[\u0021-\u024f]/.test(b) ? ' ' : '')).replace(/\s+/g, ' ');
+  return [...t].length <= 80 ? t : '';
+}
 function openFind(){
   if (!S.pdf) return;
+  const words = wordsToFind();
+  if (words) { const p = textSel().parts[0], c = p.C.slice(p.lo, p.hi).find(c => c.ch.trim()); FIND.q = $('#findQ').value = $('#fdQ').value = words; FIND.near = {i:p.i, x:c.x + c.w / 2, y:c.y + c.h / 2}; FIND.ocrStopped = null; clearTextSel(); }
   const bar = $('#findBar'), q = $('#findQ'); FIND.open = true; bar.hidden = false;
   bar.querySelectorAll('[data-fo]').forEach(b => b.classList.toggle('on', !!FIND.opts[b.dataset.fo]));
   if (q.value !== FIND.q) q.value = FIND.q || '';   // (typed in the 搜尋 panel)
@@ -18455,7 +18786,7 @@ function handClick(e){   // (the press and the release at the same place)
   if (S.linkCache.get(i) && S.linkCache.get(i).now) go(); else pageLinks(i).then(go);
 }
 function followLink(l){
-  if (l.page != null) { if (l.page < S.pages.length) scrollToPage(l.page); return; }
+  if (l.page != null) { if (l.page < S.pages.length) jump('link', () => scrollToPage(l.page)); return; }
   const u = l.href || '';   // (as pdf.js checked it; l.url is the address as written)
   if (!/^(https?:\/\/|mailto:)/i.test(u)) { toast(l.url ? '這個連結不能開啟：' + l.url.slice(0, 80) : '這種連結不支援', 'err'); return; }
   if (/^https?:/i.test(u)) {   // a web address: asked first, as other readers do (the link may not go where its text says)
@@ -19541,17 +19872,16 @@ document.addEventListener('click', e => {
 $('#fOpen').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; openFile(f); });
 $('#coverChk').addEventListener('change', e => { S.cover = e.target.checked; setView(S.view); });
 $('#pageFilter').addEventListener('change', e => { setPageFilter(e.target.value); e.target.blur(); });
-$('#pgIn').addEventListener('keydown', e => { if (e.key === 'Enter') { const n = parseInt(e.target.value, 10); if (n >= 1) scrollToPage(n - 1); e.target.blur(); } });
+$('#pgIn').addEventListener('keydown', e => { if (e.key === 'Enter') { const n = parseInt(e.target.value, 10); if (n >= 1) jump('page', () => scrollToPage(n - 1)); e.target.blur(); } });
 $('#pgIn').addEventListener('focus', e => e.target.select());
 $('#pgIn').addEventListener('blur', updatePager);
 $('#zIn').addEventListener('keydown', e => { if (e.key === 'Enter') { const n = parseFloat(e.target.value); if (n > 0) zoomTo(n / 100 * PX); e.target.blur(); } });
 $('#zIn').addEventListener('focus', e => e.target.select());
 $('#zIn').addEventListener('blur', updateZoomUI);
-['dragenter', 'dragover'].forEach(ev => window.addEventListener(ev, e => { e.preventDefault(); viewer.classList.add('drop'); }));
+['dragenter', 'dragover'].forEach(ev => window.addEventListener(ev, e => { e.preventDefault(); if (!$('#mask').classList.contains('show')) viewer.classList.add('drop'); }));
 ['dragleave', 'drop'].forEach(ev => window.addEventListener(ev, e => { e.preventDefault(); if (ev === 'dragleave' && e.relatedTarget) return; viewer.classList.remove('drop'); }));
 // files that are no documents dropped with nothing open: photos make a PDF, a text file too; anything else: what can be dropped
 function dropOther(f){
-  if ($('#mask').classList.contains('show')) return;
   const pics = f.filter(x => /^image\//.test(x.type) || /\.(png|jpe?g|webp|gif|bmp|svg|hei[cf])$/i.test(x.name)), txt = f.find(x => /\.(txt|md|markdown|html?)$/i.test(x.name));
   if (pics.length) { showImagesToPdf(pics); return; }
   if (txt) { documentAction(() => importTextPdf(txt), false)(); return; }
@@ -19560,6 +19890,9 @@ function dropOther(f){
 window.addEventListener('drop', e => {
   if (isBusy()) { toast('正在處理中，請稍後再拖進來', 'err'); return; }
   const f = [...(e.dataTransfer && e.dataTransfer.files || [])];
+  if ($('#mask').classList.contains('show')) {   // (a window open: nothing changes behind it)
+    if (f.length || (e.dataTransfer && [...e.dataTransfer.types].includes('text/uri-list'))) toast('請先關閉目前開著的視窗，再把檔案拖進來', 'err'); return;
+  }
   if (!f.length && e.dataTransfer) {   // a link dragged in from a browser: download it (the window shows how it goes)
     const u = (e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain') || '').split(/\r?\n/).map(x => x.trim()).find(x => x && !x.startsWith('#'));
     // a picture dragged from a web page (its address, or the <img> it came from): inserted as a picture into the open PDF
@@ -19628,10 +19961,13 @@ updateUI();
 const BIND_ACTIONS = [
   {id:'prevPage', label:'上一頁', run:() => goPage(-1)},
   {id:'nextPage', label:'下一頁', run:() => goPage(1)},
-  {id:'firstPage', label:'第一頁', run:() => scrollToPage(shownPages()[0])},
-  {id:'lastPage', label:'最後一頁', run:() => { const v = shownPages(); scrollToPage(v[v.length - 1]); }},
+  {id:'firstPage', label:'第一頁', run:() => jump('page', () => scrollToPage(shownPages()[0]))},
+  {id:'lastPage', label:'最後一頁', run:() => { const v = shownPages(); jump('page', () => scrollToPage(v[v.length - 1])); }},
   {id:'prevTab', label:'上一個分頁', run:() => docs.length > 1 && switchTab((active - 1 + docs.length) % docs.length)},
   {id:'nextTab', label:'下一個分頁', run:() => docs.length > 1 && switchTab((active + 1) % docs.length)},
+  {id:'back', label:'回到剛才的位置', late:true, run:() => goBack(-1)},
+  {id:'forward', label:'再往前到下一個位置', late:true, run:() => goBack(1)},
+  {id:'reopenTab', label:'重新開啟關閉的分頁', late:true, run:() => reopenTab()},
   {id:'checkmark', label:'打勾', run:() => setTool('checkmark')},
   ...[['select', '選取'], ['hand', '手形'], ['note', '便利貼'], ['textbox', '文字方塊'], ['hlText', '高亮文字'], ['underline', '底線文字'], ['strike', '刪除線文字'], ['highlight', '區域螢光筆'], ['redact', '塗黑'],
     ['pen', '畫筆'], ['eraser', '橡皮擦'], ['arrow', '箭頭'], ['line', '線條'], ['rect', '矩形'], ['ellipse', '橢圓形'], ['fill', '填色'], ['stamp', '戳記'], ['extract', '擷取圖片'], ['ocr', '文字辨識'], ['link', '連結']]
@@ -19643,7 +19979,7 @@ const DEFAULT_BINDS = {
   prevPage:[K('ArrowLeft', '←'), K('PageUp', 'Page Up'), MB(3)],
   nextPage:[K('ArrowRight', '→'), K('PageDown', 'Page Down'), MB(4)],
   firstPage:[K('Home', 'Home')], lastPage:[K('End', 'End')],
-  prevTab:[], nextTab:[], checkmark:[K('KeyK','K',{ctrl:1,shift:1})],
+  prevTab:[], nextTab:[], back:[K('ArrowLeft', '←', {alt:1})], forward:[K('ArrowRight', '→', {alt:1})], reopenTab:[K('KeyT', 'T', {ctrl:1, shift:1})], checkmark:[K('KeyK','K',{ctrl:1,shift:1})],
   ...Object.fromEntries(BIND_ACTIONS.filter(a => a.tool).map(a => [a.id, []])), ...Object.fromEntries([...'V:select H:hand N:note T:textbox L:hlText U:underline P:pen E:eraser A:arrow'.matchAll(/(.):(\w+)/g)].map(m => ['t:' + m[2], [K('Key' + m[1], m[1])]])),
 };
 const sameBind = (a, b) => a && b && a.type === b.type && (a.type === 'mouse' ? a.button === b.button : a.code === b.code && a.ctrl === b.ctrl && a.shift === b.shift && a.alt === b.alt);
@@ -19654,7 +19990,7 @@ function withDefaultBinds(custom){
   // Keep an existing assignment of Ctrl+Shift+K.
   if (!custom.checkmark && Object.values(custom).some(list => Array.isArray(list) &&
     list.some(b => b?.code === 'KeyK' && b.ctrl && b.shift && !b.alt))) merged.checkmark = [];
-  for (const a of BIND_ACTIONS) if (a.tool && !custom[a.id]) merged[a.id] = merged[a.id].filter(b => !Object.values(custom).some(l => Array.isArray(l) && l.some(x => sameBind(x, b))));   // (a letter already set for something else stays there)
+  for (const a of BIND_ACTIONS) if ((a.tool || a.late) && !custom[a.id]) merged[a.id] = merged[a.id].filter(b => !Object.values(custom).some(l => Array.isArray(l) && l.some(x => sameBind(x, b))));   // (a letter already set for something else stays there)
   return merged;
 }
 let BINDS = (() => {

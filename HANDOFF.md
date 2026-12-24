@@ -1,6 +1,6 @@
 # PDF 工作台（PDFEditor）交接文件
 
-這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新為 2026-12-24，目前開發版本為 **v4.41.1**。
+這份文件寫給接手開發的人或 Claude，讓你不必翻過去的對話就能繼續做。最後更新為 2026-12-24，目前開發版本為 **v4.42.0**。
 
 ---
 
@@ -971,6 +971,17 @@ npm start          # 開啟程式（開發模式不會檢查更新）
 - **放到其他頁**：`spreadObjects`，和貼上共用 `putObjects`。頁面大小不同時，保持和同一個邊角一樣的距離。
 - 測試：`save-fails`、`modal-keep`、`reopen-changed`、`close-unsaved`、`textbox-wrap`、`select-pages`、`thumb-drag`、`find-loose`、`blank-pages`、`object-spread`（Chromium＋替身），`save-fails-main`、`close-unsaved-main`（真正的 `main.js`＋替身 Electron，共用 `_main.mjs`）。真正的 Windows 上，存檔失敗和關閉流程沒有實測；空白頁沒有用真的掃描機掃出來的檔案測過。
 
+### 3.9.84 修改原文的間距與對齊、多選移動、拖曳插入、調整寬度、重開分頁、回到原處（v4.42.0）
+- **修改原文的間距與對齊**：打開時記下每一行的行高、字和字之間的大空格與對齊（文字方塊的 `lh`、`gaps`、`align`）。對齊由 `sideOfText` 判斷：先看表格的格子（`tables.mjs` 的 `cellAt`），再看其他行和頁面左右的空白。判斷不出來就是靠左。
+- **多選移動**：`nudgeGroup` 和單一物件共用 `NUDGE`，停下來才寫進文件，算一步。移動中的畫面是 `groupGhost`。
+- **拖曳檔案**：視窗（`#mask`）開著時不接受。拖到 `#p-thumbs` 時由 `insertPdfsAt` 插入，位置用 `thumbGap` 算，和拖曳縮圖換順序共用。一次多張圖片用 `insertImages`，位置由 `picturePlaces` 排。
+- **文字方塊的寬度**：左右把手（`e`、`w`）改 `box.width`，由 `setBoxWidth` 重新換行，`widthPreview` 是拖曳時的預覽。`box.width` 沒有值就是自動寬度。
+- **Ctrl+A、Ctrl+F**：`selectAllObjects` 在物件和整頁文字之間切換；`wordsToFind` 取選取的字，`FIND.near` 讓選取的那一個成為目前的結果。
+- **重新開啟分頁**：`CLOSED` 只放在記憶體，最多 10 個、共約 400 MB。沒有改過、有路徑的檔案重新從磁碟讀；有修改沒存或沒有路徑的，整份連同復原紀錄留著，用 `adoptDoc` 打開（和「移到新視窗」共用）。
+- **回到剛才的位置**：每份文件一份 `d.nav`。會把畫面帶到別處的動作都要包在 `jump(種類, 動作)` 裡；連續的搜尋結果和縮圖只算一次。`back`、`forward`、`reopenTab` 是可以自訂的快速鍵，使用者已經把同一個按鍵給別的功能時會讓給使用者的設定（`late`）。
+- **書籤名稱**：`pageTitle` 找標題：比內文大的字，或開頭是「第N章」「一、」「1.」「附件」的行。前後三頁同一個位置也有的行（公司名稱、頁首）不算。
+- 測試：`edit-keeps-look`、`group-nudge`、`drop-places`、`textbox-width`、`find-select-all`、`reopen-back`、`bookmark-name`（Chromium＋替身）。從檔案總管拖檔案到縮圖上，沒有在真正的 Windows 上實測。
+
 ### 3.10 其他
 - 工具列（v1.0.23）：同一類的動作用 `ACTION_MENUS`（輸出、加頁、旋轉、簽署）做成分段按鈕：按鈕本體執行上次用過的那一項（`LAST_ACT`，存 `pdfeditor.lastact.v1`），▾ 列出全部。顯示模式、頁面色彩、按鍵、軟體更新都在 `openSettings(tab)` 的設定視窗裡（`actions.themeMenu／keySettings／checkUpdate` 都導到對應的頁）；按鍵頁是 `keyEditor()`，修改後立即存檔。「只顯示圖示」存在 `pdfeditor.ribbon.v1`，加上 `#ribbon.icons-only`。工具列超出寬度時滾輪會左右捲動。新增工具列按鈕時，盡量放進現有的分段按鈕，不要讓工具列再變長。
 - 檢視列（v1.0.25）：`#viewbar` 的項目不會被壓縮（`flex-shrink:0`）。`fitViewbar()`（ResizeObserver）在放不下時依序加上 `c1`～`c5`：拿掉「縮放」「檢視」小標籤、縮放按鈕只留圖示、檢視模式只留圖示（「封面單獨」→「封面」）、輔助工具與圖層只留圖示、縮小間距；還是放不下就用滾輪左右捲動（`wheelSideways`，和上方工具列共用）。按鈕文字包在 `<span class="vt">` 裡，新增按鈕時也要這樣包。
@@ -1109,6 +1120,13 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | find-loose | 搜尋與取代忽略千分位逗號、中文之間的空格（Chromium）|
 | blank-pages | 選取空白頁：一般頁與掃描頁（Chromium）|
 | object-spread | 物件放到其他頁的同一個位置，一次復原（Chromium）|
+| edit-keeps-look | 修改原文後的間距、行距、縮排、靠右與置中（Chromium）|
+| group-nudge | 多選物件用方向鍵一起移動，一次復原（Chromium）|
+| drop-places | 視窗開著時拖檔案、PDF 拖到縮圖上、一次多張圖片（Chromium）|
+| textbox-width | 文字方塊左右把手調整寬度並重新換行（Chromium）|
+| find-select-all | Ctrl+F 帶入選取的字、Ctrl+A 選整頁文字（Chromium）|
+| reopen-back | 重新開啟關閉的分頁、回到剛才的位置（Chromium）|
+| bookmark-name | 新增書籤時自動帶入名稱（Chromium）|
 | word-layout | 轉存 Word 保留原本版面：每行一個文字方塊、表格每格分開、樣式與顏色、斜放的字留在背景、頁面大小；LibreOffice 排版後每個字在 3 pt 內、像素相近；記住選擇、一般段落照舊 |
 | office-main | word.js 的 officeToPdf：種類、PowerPoint 與 Excel 腳本、副本、有密碼的 zip 格式直接說（權限保護檔、改名的舊檔不算）、程式忙碌的訊息、取消與逾時關掉對的程式（有視窗的不關）|
 | ocr | 文字辨識：PDF 文字一字不差、剪貼簿內容、乾淨掃描（橫書、直書）與低品質掃描的辨識率、強制影像辨識、Esc 關閉 |
@@ -1234,6 +1252,7 @@ node tests/e2e/run.mjs layers         # 只跑檔名包含 layers 的腳本
 | 4.35.0 | 工作台改版、工具搜尋、拍照掃描與辨識強化（見 3.9.65）|
 | 4.36.0 | PP-OCRv5 mobile 與 Tesseract 雙引擎（見 3.9.66）|
 | 4.37.0 | 框選原位改字與本機字型比對（見 3.9.67）|
+| 4.42.0 | 修改原文保持間距與對齊、多選用方向鍵移動、PDF 拖到縮圖上插入、多張圖片排開、文字方塊調整寬度、Ctrl+F／Ctrl+A、重新開啟分頁、回到剛才的位置、書籤自動命名（見 3.9.84）|
 | 4.41.1 | 修正文字方塊有時不會自動換行（見 3.9.83）|
 | 4.41.0 | 存檔失敗說明原因、關閉時一起儲存、視窗內容不會不見、自動換行、跨頁選字、拖曳縮圖換順序、選取空白頁、放到其他頁、搜尋忽略千分位與空格（見 3.9.83）|
 | 4.40.0 | 複製表格貼進 Excel、高亮留言與回覆、搜尋結果全部標示、工具快速鍵、右鍵選單、掃描檔提示、瀏覽器列印的 PDF 可以搜尋（見 3.9.82）|

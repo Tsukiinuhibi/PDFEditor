@@ -1,0 +1,26 @@
+// Ctrl+F with words selected on the page: those words are looked for, starting at the place they are at. Ctrl+A: the page's objects,
+// again (or with none) all of its text.
+import { start, makePdf, check, done } from './_files.mjs';
+const o = await start(), {pg, Ev, W} = o; pg.setDefaultTimeout(4000);
+await o.open('手冊.pdf', await makePdf([[['第一章 總則', 60, 80], ['本工程由承包商負責施工', 60, 120], ['承包商應於期限內完工', 60, 160], ['General terms of the', 60, 220], ['service agreement', 60, 238]], [['第二章 施工', 60, 80], ['承包商每日填寫紀錄', 60, 120]], []]));
+const marks = () => Ev(() => document.querySelectorAll('.tsel').length), objs = () => Ev(() => document.querySelectorAll('.asel').length);
+const find = () => Ev(() => ({open:!document.querySelector('#findBar').hidden, q:document.querySelector('#findQ').value, side:document.querySelector('#fdQ').value, focus:document.activeElement.id, all:document.querySelector('#findQ').selectionEnd - document.querySelector('#findQ').selectionStart, label:document.querySelector('#findBar').innerText.replace(/\s+/g, ' ')}));
+const place = async (i, t, n = 0) => Ev(async ([i, t, n]) => { const pg = window.__pdfapp.S.pages[i], c = await pg.page.getTextContent(), it = c.items.filter(x => x.str.includes(t))[n], k = it.str.indexOf(t), w = it.width / it.str.length, [x, y] = pg.page.getViewport({scale:1}).convertToViewportPoint(it.transform[4], it.transform[5]); return {x0:x + w * k + 1, x1:x + w * (k + t.length) - 1, y:y - 4}; }, [i, t, n]);
+const drag = async (i, a, b) => { const p = await o.at(i, a.x0, a.y), q = await o.at(i, b.x1, b.y); await pg.mouse.move(...p); await W(200); await pg.mouse.down(); await pg.mouse.move((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, {steps:3}); await pg.mouse.move(...q, {steps:3}); await pg.mouse.up(); await W(150); };
+await o.tool('select'); await W(300);
+let a = await place(0, '承包商', 1); await drag(0, a, a); check('（選了第二行的「承包商」）', await marks() === 1);
+await pg.keyboard.press('Control+f'); await W(700); let f = await find();
+check('選了字再按 Ctrl+F：搜尋框帶入選取的字，馬上搜尋', f.open && f.q === '承包商' && f.side === '承包商' && /3/.test(f.label), f); check('　從選取的那一個開始（第 2 筆）', /第 ?2 ?／ ?3/.test(f.label), f.label); check('　游標在搜尋框，字全選，直接打就換掉', f.focus === 'findQ' && f.all === 3, f);
+await pg.keyboard.press('Escape'); await W(200); await pg.keyboard.press('Control+f'); await W(300); f = await find(); check('沒有選字：還是上次搜尋的字', f.q === '承包商', f); await pg.keyboard.press('Escape'); await W(200);
+a = await place(0, 'General'); { const b = await place(0, 'service'); await drag(0, {x0:(await place(0, 'terms')).x0, y:a.y}, b); await pg.keyboard.press('Control+f'); await W(600); f = await find(); check('選到跨行的英文：接成一行，中間有空格，找得到', f.q === 'terms of the service' && /1/.test(f.label) && !/找不到|沒有/.test(f.label), f); await pg.keyboard.press('Escape'); await W(200); }
+// 全選
+await pg.mouse.click(...await o.at(0, 400, 500)); await W(200); await o.clear(); await pg.keyboard.press('Control+a'); await W(400); const n = await marks(); check('這一頁沒有物件，按 Ctrl+A：選取整頁的文字', n === 5 && (await o.toasts()).some(t => /文字/.test(t)), [n, await o.toasts()]);
+await Ev(() => { window.__clip = null; navigator.clipboard.writeText = async t => { window.__clip = t; }; }); await pg.keyboard.press('Control+c'); await W(300); { const t = await Ev(() => window.__clip); check('　Ctrl+C 複製整頁的文字', /^第一章 總則\n本工程由承包商負責施工\n承包商應於期限內完工\n/.test(t || '') && /agreement$/.test(t || ''), t); }
+{ const b = await Ev(() => { const r = document.querySelector('.tsbar'); if (!r) return null; const q = r.getBoundingClientRect(), v = document.querySelector('#viewer').getBoundingClientRect(); return q.top >= v.top && q.bottom <= v.bottom; }); check('　小工具列在看得到的地方', b === true, b); }
+await pg.mouse.click(...await o.at(0, 400, 500)); await W(200); check('　點空白處取消', await marks() === 0);
+await o.tool('rect'); for (const y of [300, 400]) { const p = await o.at(0, 300, y), q = await o.at(0, 380, y + 50); await o.change(async () => { await pg.mouse.move(...p); await W(200); await pg.mouse.down(); await pg.mouse.move(...q, {steps:4}); await pg.mouse.up(); }); } await o.tool('select'); await pg.mouse.click(...await o.at(0, 450, 600)); await W(300);
+await o.clear(); await pg.keyboard.press('Control+a'); await W(400); check('有物件：先選取物件，說明再按一次可以選文字', await objs() === 2 && await marks() === 0 && (await o.toasts()).some(t => /再按一次.*文字/.test(t)), [await objs(), await marks(), await o.toasts()]);
+await pg.keyboard.press('Control+a'); await W(400); check('　再按一次：改選整頁的文字', await objs() === 0 && await marks() === 5, [await objs(), await marks()]); await pg.keyboard.press('Control+a'); await W(400); check('　再按：回到物件', await objs() === 2 && await marks() === 0, [await objs(), await marks()]);
+await pg.keyboard.press('Escape'); a = await place(0, '承包商', 1); await drag(0, a, a); await pg.keyboard.press('Control+a'); await W(400); check('已經選了幾個字：直接延伸成整頁的文字', await marks() === 5 && await objs() === 0, [await marks(), await objs()]);
+await pg.keyboard.press('Escape'); await Ev(() => window.__pdfapp.scrollToPage(2)); await W(700); await o.clear(); await pg.keyboard.press('Control+a'); await W(400); check('空白頁：說明沒有可以選取的', await marks() === 0 && await objs() === 0 && (await o.toasts()).some(t => /第 3 頁沒有/.test(t)), await o.toasts());
+await done(o);

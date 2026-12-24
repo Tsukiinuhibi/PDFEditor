@@ -81,9 +81,9 @@ await A(() => window.__pdfapp.setTool('select')); await win.waitForTimeout(300);
 const b0 = await box();
 { const p = await at(b0.x + b0.w / 2, b0.y + b0.h / 2); await win.mouse.click(p.x, p.y); await win.waitForTimeout(700); }
 const hs = await A(() => [...document.querySelectorAll('.asel .h')].map(h => h.dataset.d).sort());
-check('a selected text box has four corner handles', JSON.stringify(hs) === JSON.stringify(['ne', 'nw', 'se', 'sw']), hs);
+check('a selected text box has its four corners and a handle at each side', JSON.stringify(hs) === JSON.stringify(['e', 'ne', 'nw', 'se', 'sw', 'w']), hs);
 const drag = async (from, to) => { await win.mouse.move(from.x, from.y); await win.mouse.down(); await win.mouse.move(to.x, to.y, {steps:8}); await win.mouse.up(); await win.waitForTimeout(2500); };
-if (hs.length === 4) {
+if (hs.length === 6) {
   // the bottom-right corner pulled out to 1.5 times: the text 1.5 times bigger, the top-left corner where it was
   await drag(await at(b0.x + b0.w, b0.y + b0.h), await at(b0.x + b0.w * 1.5, b0.y + b0.h * 1.5));
   const b1 = await box(), s1 = await sizes();

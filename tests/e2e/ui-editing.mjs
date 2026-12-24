@@ -35,7 +35,7 @@ async function texts(){
 async function rest(){
   const {browser, pg, Ev, W, act, tool, ver, toasts, clear, at, step, errors} = await start();
   const picked = () => Ev(() => document.querySelectorAll('.asel').length), sel = () => Ev(() => String(getSelection()).length), hint = () => Ev(() => document.querySelector('#hint').innerText);
-  await step('empty page', async () => { await pg.keyboard.press('Control+a'); await W(400); check('Ctrl+A on a page with no objects: says so, the interface is not marked', await sel() === 0 && (await toasts()).some(t => /沒有可以選取的物件/.test(t)), [await sel(), await toasts()]); await clear(); });
+  await step('empty page', async () => { await pg.keyboard.press('Control+a'); await W(400); check('Ctrl+A on a page with no objects: the text of the page is selected, the interface is not marked', await sel() === 0 && (await toasts()).some(t => /已選取第 1 頁的文字/.test(t)), [await sel(), await toasts()]); await pg.keyboard.press('Escape'); await clear(); });
   await step('objects', async () => { for (const x of [100, 250, 400]) { await tool('rect'); await pg.mouse.move(...await at(x, 400)); await pg.mouse.down(); await pg.mouse.move(...await at(x + 80, 460), {steps:4}); await pg.mouse.up(); await W(900); }
     await pg.keyboard.press('Control+a'); await W(700); check('Ctrl+A (another tool in use): all three picked', await picked() === 3 && /3 個物件/.test(await hint()) && await sel() === 0, [await picked(), await sel()]);
     await tool('select'); await pg.keyboard.press('Escape'); await W(200); await pg.mouse.click(...await at(101, 430)); await W(400);

@@ -31,7 +31,7 @@ const n0 = (await anns(1)).length; await rc(1, 200, 420); await pick('貼上'); 
 
 // turning: that page alone, whatever is chosen in the thumbnails
 await Ev(() => { window.__pdfapp.S.thumbSel = new Set([0, 2]); }); await rc(1, 300, 640); await x.change(() => pick('向右轉')); { const d = await lib.PDFDocument.load(await x.bytes()); check('向右轉: that page only', [0, 1, 2].map(i => d.getPage(i).getRotation().angle).join() === '0,90,0', [0, 1, 2].map(i => d.getPage(i).getRotation().angle)); await x.undo(); }
-await rc(1, 300, 640); await pick('書籤'); await W(600); check('加書籤: the panel with a name to type, for that page', await Ev(() => document.querySelector('#p-marks').classList.contains('on') && !!document.querySelector('.bm-ren') && document.querySelector('.bm-ren').value === '第 2 頁'), await Ev(() => (document.querySelector('.bm-ren') || {}).value)); await x.esc();
+await rc(1, 300, 640); await pick('書籤'); await W(600); check('加書籤: the panel with a name to type, for that page', await Ev(() => document.querySelector('#p-marks').classList.contains('on') && !!document.querySelector('.bm-ren') && document.querySelector('.bm-ren').value === '第二頁的內容'), await Ev(() => (document.querySelector('.bm-ren') || {}).value)); await x.esc();
 m = await rc(2, 300, 400); check('an empty page: nothing about its words', !!m && !m.some(b => /文字$|辨識/.test(b) && !/文字方塊/.test(b)), m); await x.esc();
 
 // a scan: reading it instead of copying

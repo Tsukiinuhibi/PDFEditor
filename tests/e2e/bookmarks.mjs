@@ -65,7 +65,7 @@ await Ev(() => window.__pdfapp.goPage(2)); await win.waitForTimeout(800);
 await row('Ch1'); await win.waitForTimeout(400); await Ev(() => window.__pdfapp.goPage(2)); await win.waitForTimeout(600);
 await btn('add'); await win.waitForTimeout(800);
 { const inp = await Ev(() => { const i = document.querySelector('#p-marks input.bm-ren'); return i ? i.value : null; });
-  check('＋: a new bookmark named after its page, its name ready to type', inp === '第 3 頁', inp); }
+  check('＋: a new bookmark named after what its page says, its name ready to type', inp === 'Page 3', inp); }
 await Ev(() => { const i = document.querySelector('#p-marks input.bm-ren'); i.value = '附錄'; i.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true})); }); await settle();
 { const o = await outline(); check('…written: 附錄 → page 3, after Ch1 (at Ch1\'s level)', JSON.stringify(o.map(x => [x.t, x.depth, x.pg])) === JSON.stringify([['Ch1', 0, 0], ['1.1', 1, 1], ['附錄', 0, 2], ['Ch2', 0, null], ['Ch3', 0, 4]]), o); }
 // rename by double-click

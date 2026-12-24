@@ -44,7 +44,7 @@ export function gridsOf({h, v}){
   return [...by.values()].map(l => ({h:l.filter(s => s.h), v:l.filter(s => !s.h)})).filter(g => g.h.length > 1 && g.v.length > 1).map(g => ({...g, xs:marks(g.v), ys:marks(g.h)})).filter(g => g.xs.length > 2 || g.ys.length > 2);
 }
 // the cell a point is in: {row, col, x0, x1, y0, y1}, or null (not between four lines of it)
-function cellAt(g, x, y){
+export function cellAt(g, x, y){
   let l = null, r = null, t = null, b = null;
   for (const s of g.v) if (y > s.a - 1 && y < s.b + 1) { if (s.at <= x && (!l || s.at > l.at)) l = s; if (s.at > x && (!r || s.at < r.at)) r = s; }
   for (const s of g.h) if (x > s.a - 1 && x < s.b + 1) { if (s.at <= y && (!t || s.at > t.at)) t = s; if (s.at > y && (!b || s.at < b.at)) b = s; }
