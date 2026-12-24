@@ -8727,7 +8727,7 @@ function softWrap(lines, box, max, {real = false, size = 12} = {}){
   const el = document.createElement('div'), b = plainBox(box); el.className = 'tbed wrap' + (real ? ' real' : '');
   el.style.cssText = `left:0;top:0;visibility:hidden;font-size:${size}px;max-width:${max}px`; el.innerHTML = runsToHTML(lines); document.body.appendChild(el);
   try {
-    if (el.getBoundingClientRect().width < max - .01) return {lines, box:b};
+    if (el.getBoundingClientRect().width < max - .05) return {lines, box:b};   // (the browser cuts a width down to a 64th)
     const out = [], soft = {}, range = document.createRange();
     const end = cur => {   // (the spaces at the break: kept for joining, not drawn)
       let j = ''; while (cur.length) { const r = cur[cur.length - 1], t = r.text.replace(/\s+$/, ''); j = r.text.slice(t.length) + j; if (t) { r.text = t; break; } cur.pop(); }

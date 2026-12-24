@@ -73,7 +73,7 @@ if (sb0 && sb0.tag === 'INPUT') {
   check('sizes typed as １４, 13. and 12pt are read as 14, 13 and 12', fw === '14' && tp === '13' && pt2 === '12', {fw, tp, pt2});
   await setSize('13.5');
 }
-await win.keyboard.press('Escape'); await win.waitForTimeout(2500);
+await win.keyboard.press('Escape'); await win.waitForTimeout(500); for (let k = 0; k < 60 && !(await sizes()); k++) await win.waitForTimeout(250);   // (the first change of a file takes seconds on a busy computer)
 check('saved with the size 13.5', JSON.stringify(await sizes()) === '[13.5]', await sizes());
 
 // ---- part 2: four corners -----------------------------------------------------------------------------------------------

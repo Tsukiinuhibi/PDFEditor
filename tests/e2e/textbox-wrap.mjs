@@ -42,4 +42,8 @@ await o.tool('textbox');
 if (s) { await pg.keyboard.press('Control+End'); await pg.keyboard.insertText('，' + ZH); await W(150); s = await seen(); check('修改原文變長：編輯時就換行', s.lines.length > 1 && s.over <= 0, s); await put(); await W(300);
   const r = await Ev(async () => { const p = window.__pdfapp.S.pages[0], c = await p.page.getTextContent(); return c.items.filter(t => t.str.trim()).map(t => ({s:t.str, r:Math.round(t.transform[4] + t.width)})); });
   check('　存下來的字都在頁面裡', Math.max(...r.map(t => t.r)) <= 595 && r.some(t => /四小時/.test(t.s) || /派員/.test(t.s)), r); } else check('修改原文打得開', false, await o.S('tool'));
+// a real A4 page (595.28 wide), upright and turned: the room is seldom a whole number of the browser's 1/64
+{ const d = await PDFDocument.load(await makePdf([1, 2].map(k => [[`第 ${k} 頁`, 60, 60, 14]]), {size:[595.28, 841.89]})); d.getPage(1).setRotation(lib.degrees(90)); await o.open('A4.pdf', Buffer.from(await d.save()));
+  const out = []; for (const i of [0, 1]) for (let k = 0; k < 6; k++) { await box(90 + k * 13.37, 200, ZH, {i}); const n = (await seen()).lines.length; await put(); const a = (await anns(i))[0], w = await Ev(i => window.__pdfapp.S.pages[i].w, i); out.push([i + 1, n, Math.round(a.h), a.x + a.w <= w + .5 && a.h > 14 * n]); await o.undo(); }
+  check('A4 頁面的 12 個位置：存下來都有換行', out.every(r => r[3]), out); }
 await done(o);
